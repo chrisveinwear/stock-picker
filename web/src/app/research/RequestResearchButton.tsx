@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MODEL_OPTIONS, providerRunningLabel, type ReportProvider } from "./model-options";
+import { readOptions, MODEL_OPTIONS, providerRunningLabel, type ReportProvider } from "./model-options";
 
 type ReportType = "stock" | "metal" | "commodity";
 
@@ -44,7 +44,7 @@ export default function RequestResearchButton() {
       const res = await fetch("/api/research/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ticker: tickerUpper, type, name: name.trim() || undefined, provider }),
+        body: JSON.stringify({ commentary: readOptions(), ticker: tickerUpper, type, name: name.trim() || undefined, provider }),
       });
 
       if (!res.ok) {

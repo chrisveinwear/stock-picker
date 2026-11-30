@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { MODEL_OPTIONS, providerRunningLabel, type ReportProvider } from "./model-options";
+import { readOptions, MODEL_OPTIONS, providerRunningLabel, type ReportProvider } from "./model-options";
 
 type ReportType = "stock" | "metal" | "commodity";
 
@@ -52,7 +52,7 @@ export default function RegenerateReportButton({
       const res = await fetch("/api/research/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ticker, type, name: name?.trim() || undefined, provider: chosen }),
+        body: JSON.stringify({ commentary: readOptions(), ticker, type, name: name?.trim() || undefined, provider: chosen }),
       });
 
       if (!res.ok) {

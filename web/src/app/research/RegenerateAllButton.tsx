@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { MODEL_OPTIONS, providerRunningLabel, type ReportProvider } from "./model-options";
+import { readOptions, MODEL_OPTIONS, providerRunningLabel, type ReportProvider } from "./model-options";
 
 type ReportType = "stock" | "metal" | "commodity";
 export type RegenTarget = { ticker: string; type: ReportType; name: string | null };
@@ -43,7 +43,7 @@ export default function RegenerateAllButton({ targets }: { targets: RegenTarget[
     const res = await fetch("/api/research/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ticker: t.ticker, type: t.type, name: t.name ?? undefined, provider }),
+      body: JSON.stringify({ commentary: readOptions(), ticker: t.ticker, type: t.type, name: t.name ?? undefined, provider }),
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));

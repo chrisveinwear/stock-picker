@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import Link from "next/link";
+import CommentaryPicker from "./CommentaryPicker";
 import RequestResearchButton from "./RequestResearchButton";
 import MorningstarImportButton from "./MorningstarImportButton";
 import RegenerateReportButton from "./RegenerateReportButton";
@@ -117,6 +118,8 @@ export default async function ResearchPage() {
           <RequestResearchButton />
         </div>
       </div>
+
+      <CommentaryPicker />
 
       {reportsByTicker.length === 0 ? (
         <Card className="bg-zinc-900 border-zinc-800">

@@ -84,7 +84,10 @@ async function generate(target: RefreshTarget): Promise<{ ok: boolean; message: 
   const req = new Request("http://localhost/api/research/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ticker, type: target.type, name: target.name ?? undefined }),
+    body: JSON.stringify({
+      ticker, type: target.type, name: target.name ?? undefined,
+      commentary: { model: "auto-online", allowPaid: false, capUsd: 0 },
+    }),
   });
 
   const res = await POST(req as never);

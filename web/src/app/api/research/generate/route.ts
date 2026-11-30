@@ -10,6 +10,7 @@ import { changeReportFiles, filesForTicker, getReportPath, validTicker } from "@
 import { converted, FX_SOURCE, getReferenceRate, type FxRate } from "@/lib/fx";
 import { commodityModelInAud } from "@/lib/report-currency";
 import matter from "gray-matter";
+import { commentary } from "@/lib/ai/commentary";
 import { and, eq, gte } from "drizzle-orm";
 import { getDb } from "@/db";
 import { researchReports, alertLog } from "@/db/schema";
@@ -611,11 +612,12 @@ function extractReport(raw: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const { ticker, type: requestedType, name, provider = "auto" } = (await req.json()) as {
+  const { ticker, type: requestedType, name, commentary: requestedCommentary, provider = "auto" } = (await req.json()) as {
     ticker: string;
     type: "stock" | "metal" | "commodity";
     name?: string;
     provider?: ReportProvider;
+    commentary?: Parameters<typeof commentary>[0];
   };
 
   const tickerUpper = typeof ticker === "string" ? ticker.trim().toUpperCase().replace(/\s+/g, "_") : "";
@@ -937,6 +939,14 @@ export async function POST(req: NextRequest) {
               divergencePct,
               savedAt: new Date().toISOString(),
             };
+          }
+
+          if (typeof requestedCommentary?.model === "string" && requestedCommentary.model !== "off") {
+            const parsed = matter(reportContent);
+            const result = await commentary(requestedCommentary, parsed.content)
+              .catch(() => ({ status: "Commentary unavailable." }));
+            reportContent = matter.stringify(parsed.content, { ...parsed.data, commentary: result });
+            emit("model" in result ? `Commentary by ${result.model}.\n` : `${result.status}\n`);
           }
 
           changeReportFiles([

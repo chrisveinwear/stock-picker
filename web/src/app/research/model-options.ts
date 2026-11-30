@@ -16,3 +16,20 @@ export function providerRunningLabel(provider: ReportProvider): string {
     ? "nemotron-3-ultra (free)"
     : "auto (claude → nemotron)";
 }
+
+export type CommentaryOptions = { model: string; allowPaid: boolean; capUsd: number };
+export type CommentaryModel = { id: string; label: string; input: number; output: number };
+export type ModelCatalog = { models: CommentaryModel[]; status: string[] };
+
+export const defaults: CommentaryOptions = { model: "auto", allowPaid: false, capUsd: 0 };
+export const preferenceKey = "research-commentary-v1";
+export function readOptions(): CommentaryOptions {
+  try {
+    const value = JSON.parse(localStorage.getItem(preferenceKey) ?? "null");
+    if (typeof value?.model === "string") return {
+      model: value.model, allowPaid: value.allowPaid === true,
+      capUsd: Number.isFinite(value.capUsd) ? value.capUsd : 0,
+    };
+  } catch { /* Storage may be unavailable. */ }
+  return defaults;
+}
