@@ -1,0 +1,272 @@
+{
+  "model": {
+    "kind": "equity",
+    "modelVersion": "dcf-v2",
+    "ticker": "DXS.AX",
+    "runAt": "2026-11-30T06:47:26.175Z",
+    "ok": true,
+    "currency": "AUD",
+    "price": 6.02,
+    "codeIvLow": 6.0972871060250675,
+    "codeIvHigh": 11.814987332563472,
+    "codeFairValue": 9.760912205111968,
+    "discountRate": 0.08612,
+    "qualityTier": "narrow",
+    "ownerEarningsMultiple": 10,
+    "exitMultiple": 10,
+    "stage1Growth": 0.042872727272727174,
+    "netDebt": 4596600000,
+    "methods": {
+      "dcf": 9.760912205111968,
+      "ownerEarningsMultiple": 6.0972871060250675,
+      "graham": 10.757707001169253,
+      "impliedGrowth": -0.0725375331244949
+    },
+    "analystTargetMean": 6.4704,
+    "baseOwnerEarnings": 648549725.42996,
+    "baseBasis": "forwardNI=610,099,451 · histMedianFCF=687,000,000 -> median 648,549,725 AUD",
+    "sensitivity": {
+      "ivLow": 8.405373204165157,
+      "ivHigh": 11.814987332563472,
+      "central": 9.760912205111968,
+      "swingPct": 34.931306180713705,
+      "lowConfidence": true
+    },
+    "assumptions": {
+      "riskFreeRate": {
+        "value": 0.043,
+        "source": "default"
+      },
+      "equityRiskPremium": {
+        "value": 0.055,
+        "source": "default"
+      },
+      "terminalGrowth": {
+        "value": 0.025,
+        "source": "default"
+      },
+      "taxRate": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "costOfDebtFallback": {
+        "value": 0.06,
+        "source": "default"
+      },
+      "stage1Growth": {
+        "value": 0.042872727272727174,
+        "source": "derived",
+        "note": "analyst forward vs trailing EPS, clamped"
+      },
+      "exitMultiple": {
+        "value": 10,
+        "source": "derived",
+        "note": "quality tier \"narrow\" multiple, clamped"
+      },
+      "marginOfSafety": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "discountRateFloor": {
+        "value": 0.08,
+        "source": "default"
+      },
+      "discountRateCeiling": {
+        "value": 0.16,
+        "source": "default"
+      },
+      "betaFloor": {
+        "value": 0.6,
+        "source": "default"
+      },
+      "betaCap": {
+        "value": 2.5,
+        "source": "default"
+      },
+      "stage1GrowthMin": {
+        "value": -0.05,
+        "source": "default"
+      },
+      "stage1GrowthMax": {
+        "value": 0.12,
+        "source": "default"
+      },
+      "exitMultipleMin": {
+        "value": 7,
+        "source": "default"
+      },
+      "exitMultipleMax": {
+        "value": 15,
+        "source": "default"
+      }
+    },
+    "inputsProvenance": {
+      "price": {
+        "value": 6.02,
+        "source": "Yahoo Finance quote",
+        "asOf": "2026-11-30T05:10:24.000Z"
+      },
+      "sharesOutstanding": {
+        "value": 1063669324,
+        "source": "yahoo quote"
+      },
+      "beta": {
+        "value": 0.784,
+        "source": "yahoo"
+      },
+      "taxRate": {
+        "value": 0.1,
+        "source": "history median"
+      },
+      "costOfDebt": {
+        "value": 0.03783247793791684,
+        "source": "history median"
+      },
+      "netDebt": {
+        "value": 4596600000,
+        "source": "Yahoo Finance annual statements"
+      },
+      "epsTrailing": {
+        "value": 0.55,
+        "source": "yahoo, verified vs price/PE"
+      },
+      "epsForward": {
+        "value": 0.57358,
+        "source": "Yahoo Finance analyst forecast, verified vs price/PE"
+      },
+      "returnOnEquityPct": {
+        "value": 4.8499998,
+        "source": "Yahoo Finance financial data"
+      },
+      "profitMarginsPct": {
+        "value": 46.096,
+        "source": "Yahoo Finance financial data"
+      },
+      "revenueTTM": {
+        "value": 1324199936,
+        "source": "Yahoo Finance financial data · trailing revenue converted to quote currency"
+      },
+      "baseOwnerEarnings": {
+        "value": 648549725.42996,
+        "source": "median(forwardNI,histMedianFCF)"
+      }
+    },
+    "history": [
+      {
+        "date": "2022-06-30",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": null,
+        "interestExpense": null,
+        "taxProvision": null,
+        "pretaxIncome": null,
+        "netIncome": null,
+        "operatingCashFlow": null,
+        "capitalExpenditure": null,
+        "freeCashFlow": null,
+        "totalDebt": null,
+        "cashAndCashEquivalents": null,
+        "stockholdersEquity": null,
+        "ordinarySharesNumber": null
+      },
+      {
+        "date": "2023-06-30",
+        "totalRevenue": 837700000,
+        "operatingIncome": 417300000,
+        "ebit": -591300000,
+        "ebitda": -582900000,
+        "depreciationAndAmortization": 8400000,
+        "interestExpense": 150200000,
+        "taxProvision": 11200000,
+        "pretaxIncome": -741500000,
+        "netIncome": -685200000,
+        "operatingCashFlow": null,
+        "capitalExpenditure": -8000000,
+        "freeCashFlow": 762900000,
+        "totalDebt": 5345800000,
+        "cashAndCashEquivalents": 123900000,
+        "stockholdersEquity": 12264300000,
+        "ordinarySharesNumber": 1075565246
+      },
+      {
+        "date": "2024-06-30",
+        "totalRevenue": 880900000,
+        "operatingIncome": 324200000,
+        "ebit": -1425100000,
+        "ebitda": -1411200000,
+        "depreciationAndAmortization": 13900000,
+        "interestExpense": 168400000,
+        "taxProvision": -9700000,
+        "pretaxIncome": -1593500000,
+        "netIncome": -1578900000,
+        "operatingCashFlow": null,
+        "capitalExpenditure": -2400000,
+        "freeCashFlow": 611100000,
+        "totalDebt": 5004500000,
+        "cashAndCashEquivalents": 54000000,
+        "stockholdersEquity": 10164800000,
+        "ordinarySharesNumber": 1075565246
+      },
+      {
+        "date": "2025-06-30",
+        "totalRevenue": 921200000,
+        "operatingIncome": 403600000,
+        "ebit": 337600000,
+        "ebitda": 355700000,
+        "depreciationAndAmortization": 18100000,
+        "interestExpense": 202900000,
+        "taxProvision": -1400000,
+        "pretaxIncome": 134700000,
+        "netIncome": 156500000,
+        "operatingCashFlow": null,
+        "capitalExpenditure": -13200000,
+        "freeCashFlow": 798100000,
+        "totalDebt": 4829200000,
+        "cashAndCashEquivalents": 65300000,
+        "stockholdersEquity": 9898100000,
+        "ordinarySharesNumber": 1075565246
+      },
+      {
+        "date": "2026-06-30",
+        "totalRevenue": 662100000,
+        "operatingIncome": 222800000,
+        "ebit": 708300000,
+        "ebitda": 729700000,
+        "depreciationAndAmortization": 21400000,
+        "interestExpense": 227900000,
+        "taxProvision": -1800000,
+        "pretaxIncome": 480400000,
+        "netIncome": 610400000,
+        "operatingCashFlow": null,
+        "capitalExpenditure": -33500000,
+        "freeCashFlow": 512000000,
+        "totalDebt": 4654400000,
+        "cashAndCashEquivalents": 57800000,
+        "stockholdersEquity": 9947200000,
+        "ordinarySharesNumber": 1072589964
+      }
+    ],
+    "warnings": [
+      "High leverage: net debt is 72% of market cap — the CAPM discount rate relies on beta capturing this; treat the IV with extra margin of safety.",
+      "IV swings 35% across the sensitivity grid — low confidence; widen margin of safety."
+    ]
+  },
+  "market": {
+    "symbol": "DXS.AX",
+    "price": 6.02,
+    "currency": "AUD",
+    "asOf": "2026-11-30T05:10:24.000Z",
+    "instrument": "equity"
+  },
+  "fx": {
+    "base": "AUD",
+    "quote": "AUD",
+    "rate": 1,
+    "date": "2026-11-30"
+  },
+  "dbThresholds": null,
+  "divergencePct": null,
+  "savedAt": "2026-11-30T06:47:26.735Z"
+}

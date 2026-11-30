@@ -1,0 +1,309 @@
+{
+  "model": {
+    "kind": "equity",
+    "modelVersion": "dcf-v2",
+    "ticker": "WDS.AX",
+    "runAt": "2026-11-30T06:48:02.947Z",
+    "ok": true,
+    "currency": "AUD",
+    "price": 31.53,
+    "codeIvLow": 20.884431253072254,
+    "codeIvHigh": 62.077621070334075,
+    "codeFairValue": 38.86713598693179,
+    "discountRate": 0.08,
+    "qualityTier": "narrow",
+    "ownerEarningsMultiple": 10,
+    "exitMultiple": 10,
+    "stage1Growth": 0.12,
+    "netDebt": 12011796000,
+    "methods": {
+      "dcf": 49.55745231267847,
+      "ownerEarningsMultiple": 20.884431253072254,
+      "graham": 38.86713598693179,
+      "impliedGrowth": 0.009997528485213514
+    },
+    "analystTargetMean": 35.055058,
+    "baseOwnerEarnings": 3970339524.168933,
+    "baseBasis": "forwardNI=5,598,683,078 · marginNorm=4,985,717,248 · histMedianOE=2,954,961,800 · histMedianFCF=1,348,890,200 -> median 3,970,339,524 AUD",
+    "sensitivity": {
+      "ivLow": 41.78729039022654,
+      "ivHigh": 62.077621070334075,
+      "central": 49.55745231267847,
+      "swingPct": 40.94304636987278,
+      "lowConfidence": true
+    },
+    "assumptions": {
+      "riskFreeRate": {
+        "value": 0.043,
+        "source": "default"
+      },
+      "equityRiskPremium": {
+        "value": 0.055,
+        "source": "default"
+      },
+      "terminalGrowth": {
+        "value": 0.025,
+        "source": "default"
+      },
+      "taxRate": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "costOfDebtFallback": {
+        "value": 0.06,
+        "source": "default"
+      },
+      "stage1Growth": {
+        "value": 0.12,
+        "source": "derived",
+        "note": "analyst forward vs trailing EPS, clamped"
+      },
+      "exitMultiple": {
+        "value": 10,
+        "source": "derived",
+        "note": "quality tier \"narrow\" multiple, clamped"
+      },
+      "marginOfSafety": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "discountRateFloor": {
+        "value": 0.08,
+        "source": "default"
+      },
+      "discountRateCeiling": {
+        "value": 0.16,
+        "source": "default"
+      },
+      "betaFloor": {
+        "value": 0.6,
+        "source": "default"
+      },
+      "betaCap": {
+        "value": 2.5,
+        "source": "default"
+      },
+      "stage1GrowthMin": {
+        "value": -0.05,
+        "source": "default"
+      },
+      "stage1GrowthMax": {
+        "value": 0.12,
+        "source": "default"
+      },
+      "exitMultipleMin": {
+        "value": 7,
+        "source": "default"
+      },
+      "exitMultipleMax": {
+        "value": 15,
+        "source": "default"
+      }
+    },
+    "inputsProvenance": {
+      "fxFinToPrice": {
+        "value": 1.4996,
+        "source": "ECB via Frankfurter USD/AUD 2026-11-27"
+      },
+      "price": {
+        "value": 31.53,
+        "source": "Yahoo Finance quote",
+        "asOf": "2026-11-30T05:21:09.000Z"
+      },
+      "sharesOutstanding": {
+        "value": 1901100143,
+        "source": "yahoo quote"
+      },
+      "beta": {
+        "value": 0.6,
+        "source": "yahoo -0.2 clamped"
+      },
+      "taxRate": {
+        "value": 0.2861034208132679,
+        "source": "history median"
+      },
+      "costOfDebt": {
+        "value": 0.024086981628310557,
+        "source": "history median"
+      },
+      "netDebt": {
+        "value": 12011796000,
+        "source": "Yahoo Finance annual statements"
+      },
+      "epsTrailing": {
+        "value": 2.37,
+        "source": "yahoo, verified vs price/PE"
+      },
+      "epsForward": {
+        "value": 2.9449701,
+        "source": "Yahoo Finance analyst forecast, verified vs price/PE"
+      },
+      "returnOnEquityPct": {
+        "value": 7.678,
+        "source": "Yahoo Finance financial data"
+      },
+      "profitMarginsPct": {
+        "value": 22.211,
+        "source": "Yahoo Finance financial data"
+      },
+      "revenueTTM": {
+        "value": 20754464000,
+        "source": "Yahoo Finance financial data · trailing revenue converted to quote currency"
+      },
+      "baseOwnerEarnings": {
+        "value": 3970339524.168933,
+        "source": "median(forwardNI,marginNorm,histMedianOE,histMedianFCF)"
+      }
+    },
+    "history": [
+      {
+        "date": "2021-12-31",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": null,
+        "interestExpense": null,
+        "taxProvision": null,
+        "pretaxIncome": null,
+        "netIncome": null,
+        "operatingCashFlow": null,
+        "capitalExpenditure": null,
+        "freeCashFlow": null,
+        "totalDebt": null,
+        "cashAndCashEquivalents": null,
+        "stockholdersEquity": null,
+        "ordinarySharesNumber": null
+      },
+      {
+        "date": "2022-12-31",
+        "totalRevenue": 16817000000,
+        "operatingIncome": 10277000000,
+        "ebit": 9305000000,
+        "ebitda": 12253000000,
+        "depreciationAndAmortization": 2948000000,
+        "interestExpense": 131000000,
+        "taxProvision": 2599000000,
+        "pretaxIncome": 9174000000,
+        "netIncome": 6498000000,
+        "operatingCashFlow": 8811000000,
+        "capitalExpenditure": -3136000000,
+        "freeCashFlow": 5675000000,
+        "totalDebt": 6772000000,
+        "cashAndCashEquivalents": 6189000000,
+        "stockholdersEquity": 36336000000,
+        "ordinarySharesNumber": 1898749771
+      },
+      {
+        "date": "2023-12-31",
+        "totalRevenue": 13994000000,
+        "operatingIncome": 6475000000,
+        "ebit": 3531000000,
+        "ebitda": 7670000000,
+        "depreciationAndAmortization": 4139000000,
+        "interestExpense": 258000000,
+        "taxProvision": 1551000000,
+        "pretaxIncome": 3273000000,
+        "netIncome": 1660000000,
+        "operatingCashFlow": 6145000000,
+        "capitalExpenditure": -5291000000,
+        "freeCashFlow": 854000000,
+        "totalDebt": 6498000000,
+        "cashAndCashEquivalents": 1740000000,
+        "stockholdersEquity": 34399000000,
+        "ordinarySharesNumber": 1898749771
+      },
+      {
+        "date": "2024-12-31",
+        "totalRevenue": 13179000000,
+        "operatingIncome": 5678000000,
+        "ebit": 4704000000,
+        "ebitda": 9466000000,
+        "depreciationAndAmortization": 4762000000,
+        "interestExpense": 335000000,
+        "taxProvision": 723000000,
+        "pretaxIncome": 4369000000,
+        "netIncome": 3573000000,
+        "operatingCashFlow": 5847000000,
+        "capitalExpenditure": -4902000000,
+        "freeCashFlow": 945000000,
+        "totalDebt": 11620000000,
+        "cashAndCashEquivalents": 3923000000,
+        "stockholdersEquity": 35399000000,
+        "ordinarySharesNumber": 1898749771
+      },
+      {
+        "date": "2025-12-31",
+        "totalRevenue": 12984000000,
+        "operatingIncome": 4536000000,
+        "ebit": 4109000000,
+        "ebitda": 9354000000,
+        "depreciationAndAmortization": 5245000000,
+        "interestExpense": 260000000,
+        "taxProvision": 1112000000,
+        "pretaxIncome": 3849000000,
+        "netIncome": 2718000000,
+        "operatingCashFlow": 7192000000,
+        "capitalExpenditure": -7974000000,
+        "freeCashFlow": -782000000,
+        "totalDebt": 13722000000,
+        "cashAndCashEquivalents": 5712000000,
+        "stockholdersEquity": 35914000000,
+        "ordinarySharesNumber": 1901100143
+      }
+    ],
+    "warnings": [
+      "Beta -0.20 outside [0.6, 2.5] — clamped to 0.60.",
+      "Cost of equity 7.6% adjusted to 8.0% (policy band 8–16%).",
+      "IV swings 41% across the sensitivity grid — low confidence; widen margin of safety."
+    ]
+  },
+  "market": {
+    "symbol": "WDS.AX",
+    "price": 31.53,
+    "currency": "AUD",
+    "asOf": "2026-11-30T05:21:09.000Z",
+    "instrument": "equity"
+  },
+  "fx": {
+    "base": "AUD",
+    "quote": "AUD",
+    "rate": 1,
+    "date": "2026-11-30"
+  },
+  "statementRates": {
+    "2021-12-31": {
+      "date": "2021-12-31",
+      "base": "USD",
+      "quote": "AUD",
+      "rate": 1.3787
+    },
+    "2022-12-31": {
+      "date": "2022-12-30",
+      "base": "USD",
+      "quote": "AUD",
+      "rate": 1.4713
+    },
+    "2023-12-31": {
+      "date": "2023-12-29",
+      "base": "USD",
+      "quote": "AUD",
+      "rate": 1.4718
+    },
+    "2024-12-31": {
+      "date": "2024-12-31",
+      "base": "USD",
+      "quote": "AUD",
+      "rate": 1.6144
+    },
+    "2025-12-31": {
+      "date": "2025-12-31",
+      "base": "USD",
+      "quote": "AUD",
+      "rate": 1.4963
+    }
+  },
+  "dbThresholds": null,
+  "divergencePct": null,
+  "savedAt": "2026-11-30T06:48:03.458Z"
+}
