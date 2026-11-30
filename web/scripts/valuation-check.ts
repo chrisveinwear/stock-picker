@@ -5,6 +5,7 @@
  *   npx tsx scripts/valuation-check.ts WDS.AX
  *   npx tsx scripts/valuation-check.ts GOLD --commodity
  */
+import { modelThresholdDecision } from "@/lib/verified-report";
 import { runEquityValuation } from "@/lib/valuation";
 import { runCommodityValuation } from "@/lib/valuation/commodity";
 
@@ -21,14 +22,21 @@ async function main() {
     ? await runCommodityValuation(ticker)
     : await runEquityValuation(ticker);
 
-  console.log(JSON.stringify(result, null, 2));
+  const decision = modelThresholdDecision(result);
+  console.log(JSON.stringify({ ...result, thresholds: decision.thresholds, thresholdWithheldReason: decision.reason }, null, 2));
 
   if (result.kind === "equity") {
-    const mos = result.assumptions.marginOfSafety?.value ?? 0.3;
+    if (!result.ok) {
+      console.error(`[summary] ${result.ticker} valuation withheld. ${decision.reason}`);
+      return;
+    }
+    const thresholdText = decision.thresholds
+      ? `buy ≤ ${decision.thresholds.buyBelow.toFixed(2)} · sell ≥ ${decision.thresholds.sellAbove.toFixed(2)}`
+      : `thresholds withheld. ${decision.reason}`;
     console.error(
       `\n[summary] ${result.ticker} price ${result.currency} ${result.price.toFixed(2)} · fair value ${result.codeFairValue.toFixed(2)} ` +
         `(range ${result.codeIvLow.toFixed(2)}–${result.codeIvHigh.toFixed(2)}) · ` +
-        `buy < ${(result.codeFairValue * (1 - mos)).toFixed(2)} · sell > ${(result.codeFairValue * (1 + mos)).toFixed(2)} · ` +
+        `${thresholdText} · ` +
         `discount ${(result.discountRate * 100).toFixed(1)}% · growth ${(result.stage1Growth * 100).toFixed(1)}% · ` +
         `${result.warnings.length} warning(s)`
     );

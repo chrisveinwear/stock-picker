@@ -101,7 +101,7 @@ reportDate: YYYY-MM-DD
 verdict: watch          # buy | watch | hold | avoid
 intrinsicValueLow: 140
 intrinsicValueHigh: 160
-marginOfSafety: 12.5    # % discount to midpoint IV at time of report
+marginOfSafety: 12.5    # % discount to the published model fair value at the observed price. Archived narrative reports used the range midpoint.
 ---
 ```
 

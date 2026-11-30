@@ -133,7 +133,7 @@ export default function ActionAlertsPage() {
       <section className="space-y-3">
         <div className="flex items-center justify-end">
           <span className="text-xs text-zinc-500">
-            {alertsLoading ? "Loading…" : `${alerts.length} report${alerts.length !== 1 ? "s" : ""} with price zones`}
+            {alertsLoading ? "Loading…" : `${alerts.length} report${alerts.length !== 1 ? "s" : ""} in the watch list`}
           </span>
         </div>
 
@@ -144,7 +144,7 @@ export default function ActionAlertsPage() {
             <CardContent className="pt-5">
               <p className="text-zinc-400 text-sm">No research reports with price zones yet.</p>
               <p className="text-zinc-500 text-xs mt-1">
-                Generate a new report — Claude will analyse each lens and set consensus buy/sell prices automatically.{" "}
+                Generate a report to check whether the model can establish buy and sell thresholds.{" "}
                 <Link href="/research" className="text-zinc-400 underline">Go to Research</Link>
               </p>
             </CardContent>
@@ -195,26 +195,25 @@ export default function ActionAlertsPage() {
                     </div>
                   </div>
 
+                  {a.thresholdWithheldReason && <p className="text-xs text-zinc-400">{a.thresholdWithheldReason}</p>}
                   {/* Price range chart */}
                   {a.consensusBuyBelow != null && a.consensusSellAbove != null && (a.priceLenses && a.priceLenses.length > 0 ? (
                     <PriceRangeChart
                       lenses={a.priceLenses}
                       consensusBuyBelow={a.consensusBuyBelow}
                       consensusSellAbove={a.consensusSellAbove}
-                      intrinsicValueLow={a.intrinsicValueLow}
-                      intrinsicValueHigh={a.intrinsicValueHigh}
+                      fairValue={a.fairValue}
                       currentPrice={a.currentPrice ?? undefined}
                       currency={a.currency}
                     />
                   ) : (
                     <div>
-                      <p className="text-xs text-zinc-500 mb-1.5">AI Consensus</p>
+                      <p className="text-xs text-zinc-500 mb-1.5">Model thresholds</p>
                       <PriceRangeChart
                         lenses={[]}
                         consensusBuyBelow={a.consensusBuyBelow}
                         consensusSellAbove={a.consensusSellAbove}
-                        intrinsicValueLow={a.intrinsicValueLow}
-                        intrinsicValueHigh={a.intrinsicValueHigh}
+                        fairValue={a.fairValue}
                         currentPrice={a.currentPrice ?? undefined}
                         currency={a.currency}
                         mini

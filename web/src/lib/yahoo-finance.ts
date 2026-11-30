@@ -13,6 +13,7 @@ import { priceCache } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 import { converted, getReferenceRate, historyInAud } from "./fx";
+import { ASX_BENCHMARK, type BetaEvidence, type MonthlyPrice } from "./valuation/beta-check";
 
 const CACHE_TTL_MINUTES = 15;
 
@@ -121,6 +122,11 @@ export async function getQuotes(tickers: string[], exactSymbol = false): Promise
 // sanity check against the model's own intrinsic value).
 export type EquityFundamentals = {
   ticker: string;
+  priceAsOf: string | null;
+  companyName?: string | null;
+  quoteType?: string | null;
+  lastSplitDate?: string | null;
+  latestFinancialPeriodEnd?: string | null;
   sector: string | null;
   industry: string | null;
   priceCurrency: string | null;
@@ -169,48 +175,103 @@ export type FinancialYear = {
   pretaxIncome: number | null;
   netIncome: number | null;
   operatingCashFlow: number | null;
+  operatingCashFlowDirect?: number | null;
+  operatingCashFlowContinuing?: number | null;
+  operatingCashFlowDiscontinued?: number | null;
+  operatingCashFlowSource?: string;
   capitalExpenditure: number | null; // negative as reported
   freeCashFlow: number | null;
   totalDebt: number | null;
   cashAndCashEquivalents: number | null;
   stockholdersEquity: number | null;
   ordinarySharesNumber: number | null;
+  // Monetary field currencies as actually reported. Shares are unit counts.
+  fieldCurrencies?: Partial<Record<ProviderStatementMetric, string>>;
+  filing?: { issuer: string; url: string; reference: string; publishedAt: string; start: string; fields: string[] };
 };
 
-export async function getFinancialTimeSeries(
-  ticker: string,
-  years = 6
-): Promise<FinancialYear[]> {
-  const normTicker = normaliseTicker(ticker);
-  const period1 = new Date();
-  period1.setFullYear(period1.getFullYear() - years);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows: any = await yahooFinance.fundamentalsTimeSeries(normTicker, {
-    period1,
-    type: "annual",
-    module: "all",
-  });
-  const arr = Array.isArray(rows) ? rows : [];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return arr.map((r: any) => ({
-    date: r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date ?? ""),
-    totalRevenue: r.totalRevenue ?? null,
-    operatingIncome: r.operatingIncome ?? null,
-    ebit: r.EBIT ?? null,
-    ebitda: r.EBITDA ?? r.normalizedEBITDA ?? null,
-    depreciationAndAmortization: r.depreciationAndAmortization ?? r.reconciledDepreciation ?? null,
-    interestExpense: r.interestExpense ?? null,
-    taxProvision: r.taxProvision ?? null,
-    pretaxIncome: r.pretaxIncome ?? null,
-    netIncome: r.netIncome ?? null,
-    operatingCashFlow: r.operatingCashFlow ?? null,
-    capitalExpenditure: r.capitalExpenditure ?? null,
-    freeCashFlow: r.freeCashFlow ?? null,
-    totalDebt: r.totalDebt ?? null,
-    cashAndCashEquivalents: r.cashAndCashEquivalents ?? null,
-    stockholdersEquity: r.stockholdersEquity ?? r.commonStockEquity ?? null,
-    ordinarySharesNumber: r.ordinarySharesNumber ?? null,
-  }));
+// Preserve the observation date, exact field currency and reported zeros before
+// yahoo-finance2's flattened time-series transformation discards them.
+const statementFields = {
+  totalRevenue: ["TotalRevenue"], operatingIncome: ["OperatingIncome"], ebit: ["EBIT"],
+  ebitda: ["EBITDA", "NormalizedEBITDA"],
+  depreciationAndAmortization: ["DepreciationAndAmortization", "ReconciledDepreciation"],
+  interestExpense: ["InterestExpense"], taxProvision: ["TaxProvision"], pretaxIncome: ["PretaxIncome"],
+  netIncome: ["NetIncomeCommonStockholders", "NetIncome"], operatingCashFlow: ["OperatingCashFlow"],
+  capitalExpenditure: ["CapitalExpenditure"], freeCashFlow: ["FreeCashFlow"],
+  totalDebt: ["TotalDebt"], cashAndCashEquivalents: ["CashAndCashEquivalents"],
+  stockholdersEquity: ["CommonStockEquity", "StockholdersEquity"], ordinarySharesNumber: ["OrdinarySharesNumber"],
+} as const;
+
+// Preserve separate stated totals and components so normalization can check
+// period, currency, consolidation scope and conflicting values before using one.
+const providerFields = {
+  ...statementFields,
+  operatingCashFlowDirect: ["CashFlowsfromusedinOperatingActivitiesDirect"],
+  operatingCashFlowContinuing: ["CashFlowFromContinuingOperatingActivities"],
+  operatingCashFlowDiscontinued: ["CashFromDiscontinuedOperatingActivities"],
+} as const;
+type ProviderStatementMetric = keyof typeof providerFields;
+export type StatementMetric = keyof typeof statementFields;
+export const statementMetrics = Object.keys(statementFields) as StatementMetric[];
+
+export function emptyFinancialYear(date: string): FinancialYear {
+  return { date, ...Object.fromEntries(statementMetrics.map(k => [k, null])) } as FinancialYear;
+}
+
+type YahooStatementSeries = {
+  meta?: { symbol?: string[] };
+  [key: string]: unknown;
+};
+type YahooStatementPoint = {
+  asOfDate?: string; periodType?: string; currencyCode?: string; reportedValue?: { raw?: number };
+};
+
+export function parseYahooAnnualStatements(ticker: string, series: YahooStatementSeries[], asOf: string): FinancialYear[] {
+  const years = new Map<string, FinancialYear>();
+  // Iterate aliases in precedence order to preserve genuine zeros and avoid mixing dates.
+  for (const metric of Object.keys(providerFields) as ProviderStatementMetric[]) {
+    for (const alias of providerFields[metric]) {
+      for (const group of series) {
+        if (!group.meta?.symbol?.includes(ticker)) continue;
+        const entries = group[`annual${alias}`];
+        if (!Array.isArray(entries)) continue;
+        for (const point of entries as (YahooStatementPoint | null)[]) {
+          const date = point?.asOfDate;
+          const value = point?.reportedValue?.raw;
+          if (!point || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > asOf.slice(0, 10) ||
+              (point.periodType && point.periodType !== "12M") || typeof value !== "number" || !Number.isFinite(value)) continue;
+          if (!(metric in statementFields) && point.periodType !== "12M") continue;
+          const row = years.get(date) ?? emptyFinancialYear(date);
+          if (row[metric] != null) continue;
+          row[metric] = value;
+          if (point.currencyCode && metric !== "ordinarySharesNumber") {
+            (row.fieldCurrencies ??= {})[metric] = point.currencyCode;
+          }
+          years.set(date, row);
+        }
+      }
+    }
+  }
+  return [...years.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export async function getFinancialTimeSeries(ticker: string, years = 6): Promise<FinancialYear[]> {
+  const symbol = normaliseTicker(ticker);
+  const now = new Date();
+  const start = new Date(now);
+  start.setUTCFullYear(start.getUTCFullYear() - years);
+  const url = new URL(`https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(symbol)}`);
+  url.searchParams.set("type", Object.values(providerFields).flat().map(k => `annual${k}`).join(","));
+  url.searchParams.set("period1", String(Math.floor(start.getTime() / 1000)));
+  url.searchParams.set("period2", String(Math.ceil(now.getTime() / 1000)));
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000),
+    headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" } });
+  if (!res.ok) throw new Error(`Yahoo annual statements returned HTTP ${res.status} for ${symbol}`);
+  const payload = await res.json();
+  const series = payload?.timeseries?.result;
+  if (payload?.timeseries?.error || !Array.isArray(series)) throw new Error(`Invalid annual statement response for ${symbol}`);
+  return parseYahooAnnualStatements(symbol, series, now.toISOString());
 }
 
 // A single report generation hits fundamentals 3+ times (snapshot, valuation
@@ -248,7 +309,7 @@ async function fetchEquityFundamentals(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .catch(() => null) as Promise<any>,
     ]);
-    if (!q) return null;
+    if (!q || q.symbol !== normTicker) return null;
     const fd = s?.financialData ?? {};
     const ks = s?.defaultKeyStatistics ?? {};
     const sd = s?.summaryDetail ?? {};
@@ -257,11 +318,16 @@ async function fetchEquityFundamentals(
 
     return {
       ticker: normTicker,
+      quoteType: q.quoteType ?? null,
+      lastSplitDate: marketTimestamp(ks.lastSplitDate)?.slice(0,10) ?? null,
+      latestFinancialPeriodEnd: marketTimestamp(ks.mostRecentQuarter)?.slice(0,10) ?? null,
       sector: sp.sector ?? null,
       industry: sp.industry ?? null,
       priceCurrency: q.currency ?? null,
       financialCurrency: q.financialCurrency ?? null,
-      price: q.regularMarketPrice ?? fd.currentPrice ?? null,
+      price: q.regularMarketPrice ?? null,
+      priceAsOf: marketTimestamp(q.regularMarketTime),
+      companyName: q.longName ?? q.shortName ?? null,
       previousClose: q.regularMarketPreviousClose ?? null,
       marketCap: q.marketCap ?? null,
       sharesOutstanding: q.sharesOutstanding ?? ks.sharesOutstanding ?? null,
@@ -397,11 +463,45 @@ export type PriceHistory = {
   volume: number;
 };
 
+let benchmarkCache: {month:string; prices:Promise<MonthlyPrice[]>} | undefined;
+/** Adjusted close includes splits and distributions. Both legs are in AUD. */
+export async function captureAsxBetaEvidence(ticker:string, currency:string | null | undefined, asOf:string): Promise<BetaEvidence | null> {
+  if (!ticker.endsWith(".AX") || currency !== "AUD") return null;
+  const month = asOf.slice(0,7);
+  const end = new Date(month + "-01T00:00:00Z");
+  const start = new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()-62,1));
+  const load = async (symbol:string):Promise<MonthlyPrice[]> => {
+    const data = await yahooFinance.chart(symbol,{period1:start,period2:end,interval:"1mo"});
+    if (data.meta.symbol !== symbol || data.meta.currency !== currency) return [];
+    const zone = data.meta.exchangeTimezoneName ?? "Australia/Sydney";
+    const format = new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit"});
+    const prices = new Map<string,number>();
+    for (const quote of data.quotes) {
+      const adjusted = quote.adjclose;
+      if (adjusted == null || !Number.isFinite(adjusted) || adjusted<=0) continue;
+      const parts = format.formatToParts(quote.date);
+      const observed = parts.find(p=>p.type==="year")?.value+"-"+parts.find(p=>p.type==="month")?.value;
+      if (observed < month) prices.set(observed,adjusted);
+    }
+    return [...prices].map(([month,adjusted])=>({month,adjusted}));
+  };
+  try {
+    if (!benchmarkCache || benchmarkCache.month !== month) benchmarkCache={month,prices:load(ASX_BENCHMARK)};
+    const [stock,market]=await Promise.all([load(ticker),benchmarkCache.prices]);
+    if (!market.length) benchmarkCache=undefined;
+    return {benchmark:ASX_BENCHMARK,currency,stock,market};
+  } catch {
+    benchmarkCache=undefined;
+    return null;
+  }
+}
+
 export async function getPriceHistory(
   ticker: string,
   period: "1mo" | "3mo" | "6mo" | "1y" | "2y" | "5y" = "1y",
   interval?: "1d" | "1wk",
   aud = false,
+  expectedCurrency?: string,
 ): Promise<PriceHistory[]> {
   const normTicker = normaliseTicker(ticker);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -410,6 +510,7 @@ export async function getPriceHistory(
     interval: interval ?? (period === "1mo" ? "1d" : period === "3mo" ? "1d" : "1wk"),
   });
 
+  if (expectedCurrency && (result.meta?.symbol !== normTicker || result.meta?.currency !== expectedCurrency)) return [];
   const points: PriceHistory[] = (result.quotes ?? [])
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .filter((q: any) => q.close != null)

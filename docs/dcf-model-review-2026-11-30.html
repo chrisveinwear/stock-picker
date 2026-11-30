@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equity DCF model review · 30 November 2026</title>
+<style>
+:root{color-scheme:light;--ink:#182d32;--soft:#506268;--line:#ccd9da;--accent:#075c61}
+*{box-sizing:border-box}body{font:16px/1.55 "Source Sans 3",system-ui,sans-serif;color:var(--ink);margin:0;border-top:6px solid var(--accent);background:#fbfcfa}main{max-width:1020px;margin:auto;padding:38px clamp(18px,5vw,64px) 72px}h1,h2,h3{line-height:1.15}h1,h2{font-family:"Source Serif 4",Georgia,serif;letter-spacing:-.025em}h1{font-size:clamp(36px,5vw,56px);margin:8px 0 18px}h2{font-size:29px;margin:40px 0 14px;border-top:1px solid var(--line);padding-top:20px}h3{font-size:18px;margin:22px 0 6px}p{margin:7px 0 12px}header p:first-child,.source,caption{color:var(--soft);font-size:14px}header .lead{font-size:19px}.tablebox{overflow:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:15px;margin:12px 0}th,td{text-align:left;vertical-align:top;padding:9px;border-bottom:1px solid var(--line)}thead th{color:var(--accent);background:#edf4f2}tbody th{font-weight:650}caption{text-align:left;padding:4px 0}a{color:#07565c;text-underline-offset:3px}ol,ul{padding-left:1.4rem}li{padding:3px 0}details{margin:15px 0}summary{font-weight:650;color:var(--accent);cursor:pointer}pre{font:13px/1.5 "IBM Plex Mono",monospace;overflow:auto;padding:16px;background:#edf3f1;border-radius:4px}nav{display:flex;flex-wrap:wrap;gap:.35rem 1.2rem;margin:18px 0;font-size:14px}code{font-size:.92em}strong{font-weight:670}body a:focus,summary:focus{outline:2px solid var(--accent)}@media print{body{background:white;font-size:11pt}main{padding:0;max-width:none}h2,h3{break-after:avoid}tr{break-inside:avoid}nav,details .download{display:none}a{color:inherit}}
+</style>
+</head>
+<body><main>
+<header><p>Stock Picker · Technical review · 30 November 2026</p>
+<h1>Equity DCF model review</h1>
+<p class="lead"><strong>The discounting arithmetic is reproducible. The published valuations are suitable for research screening only.</strong> Issuer records contradict inputs used by the model, different screens assign different fair values to the same share, and every equity in the current batch fails the confidence rule.</p>
+</header>
+<nav aria-label="Contents"><a href="#filings">Filing checks</a><a href="#decisions">Fair value and alerts</a><a href="#economics">Model design</a><a href="#operations">Data and storage</a><a href="#work">Implementation order</a><a href="#evidence">Evidence and replay</a></nav>
+<p>The review covers the working tree based on commit <code>061e93d</code>, including local changes. The November 30 cohort contains 22 equities and 109 annual statement rows. Four physical-commodity reports use a separate cost-curve model and are excluded from the DCF comparisons. SQLite was inspected read-only. Publication and failure tests used disposable data. Three targeted issuer checks establish specific failures and a passing reconciliation. They do not estimate an error rate for the universe.</p>
+
+<h2 id="filings">What the filings show</h2>
+<div class="tablebox"><table><thead><tr><th>Issuer</th><th>Evidence</th><th>Consequence for valuation</th></tr></thead><tbody>
+<tr><th scope="row">Brambles<br>BXB.AX</th><td>The saved FY25 row contains a share count and no income or cash-flow figures. The FY26 statutory accounts include the prior-year comparatives. FY26 vendor free cash flow does reconcile to filed operating cash less purchases of property and intangibles, at US$845.5m.</td><td>Filling five FY25 fields raised the earnings base from A$999.64m to A$1,139.66m, the DCF from A$19.61 to A$22.35, and the headline value from A$16.56 to A$18.88 per share (+14.0%). All other inputs were held fixed. <a href="../web/reports/BXB.AX/2026-11-30.md">Saved report</a> · <a href="https://www.brambles.com/Content/cms/FY26-Results/pdf/Brambles-FY26-Full-Year-Statutory-Accounts.pdf">Filed accounts</a></td></tr>
+<tr><th scope="row">Inghams<br>ING.AX</th><td>The FY26 row records A$313.7m as free cash flow, with operating cash flow and capex missing. Inghams reports A$313.7m of operating cash and A$77.4m of capex. It classifies lease principal and interest payments under financing.</td><td>Operating cash less capex is A$236.3m before those financing outflows. The vendor figure enters the historical FCF median and the historical-support check. A reconciliation to equity cash flow also has to account for financing policy. <a href="../web/reports/ING.AX/2026-11-30.md">Saved report</a> · <a href="https://www.listcorp.com/asx/ing/inghams-group/news/fy26-investor-presentation-3392995.html">Issuer results, p. 15</a></td></tr>
+<tr><th scope="row">EBOS<br>EBO.AX</th><td>The historical table labels FY26 revenue A$16.407bn and net income A$273.95m. EBOS filed A$13.487bn in revenue and A$225.19m in profit attributable to owners. The report’s own trailing revenue agrees with the filing.</td><td>Both historical amounts are 21.65% above the filed amounts. The adapter applies a quote-level statement currency and stores no field currency that could resolve the discrepancy. Its exact upstream cause and effect on the final fair value are unverified. <a href="../web/reports/EBO.AX/2026-11-30.md">Saved report</a> · <a href="https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf">Audited income statement, p. 38</a></td></tr>
+</tbody></table></div>
+<p>Only 16 of 88 vendor FCF observations have both operating cash flow and capex available locally. All 16 reconcile within the replay tolerance. Operating cash flow is absent in 93 of 109 annual rows and in every period for 18 of 22 issuers. Nineteen rows contain a date and no populated financial fields. A fresh final year can pass the model’s 550-day check despite missing intervening periods. These counts distinguish absent supporting data from a proven misstatement. <a href="../web/src/lib/yahoo-finance.ts">Annual statement adapter</a> · <a href="../web/src/lib/valuation/inputs.ts">Input eligibility</a></p>
+
+<h2 id="decisions">Fair value, margin of safety and alerts</h2>
+<h3>High priority · One valuation produces conflicting decision signals</h3>
+<p>The model publishes the median of its valuation methods. The watchlist and fair-value history use the midpoint of the range spanning those methods and the sensitivity grid. The report also computes margin of safety from that midpoint, while any eligible alert thresholds use the method median. The midpoint can move when a single extreme estimate moves, even if the central estimate holds steady. Six equities change the sign of their margin of safety between definitions. Three change whether they clear the stated 30% hurdle.</p>
+<div class="tablebox"><table><caption>Three cases crossing the 30% hurdle, using the saved AUD quote and unrounded valuations.</caption><thead><tr><th>Equity</th><th>Quote</th><th>Headline fair value</th><th>Reported margin</th><th>Margin to headline value</th></tr></thead><tbody><tr><th>EDV.AX</th><td>A$3.25</td><td>A$2.07</td><td>+31.6%</td><td>−56.8%</td></tr><tr><th>EBO.AX</th><td>A$17.45</td><td>A$20.34</td><td>+44.9%</td><td>+14.2%</td></tr><tr><th>SPK.AX</th><td>A$1.71</td><td>A$1.98</td><td>+33.1%</td><td>+13.5%</td></tr></tbody></table></div>
+<p>Store one named central estimate per run. Use it for the report, history, watchlist, MOS and thresholds. Preserve range endpoints and the legacy midpoint as separately labelled fields. For existing reports, backfill central value only where the method and source are recoverable. EDV at A$3.25 should produce the same −56.8% margin across all current-model surfaces if A$2.0732 remains its central value. <a href="../web/reports/EDV.AX/2026-11-30.md">EDV report</a> · <a href="../web/src/lib/verified-report.ts">Publication</a> · <a href="../web/src/lib/watchlist.ts">Watchlist</a> · <a href="../web/src/lib/report-history.ts">History and change alerts</a></p>
+<h3>High priority · The confidence rule cannot distinguish ordinary cases in the tested policy range</h3>
+<p>The equity rule blocks thresholds when the full sensitivity width exceeds 15% of the central DCF. All 22 current equities produced widths of 27.68–42.04%, received “watch”, and had null thresholds. A separate sweep of 5,832 valid combinations across the default discount-rate, growth and exit-multiple settings yielded 15.164–42.042%. Every tested combination failed. This is a finite sweep at the default terminal growth rate of 2.5%.</p>
+<p>Keep abstention for bad data. Record input eligibility, valuation sensitivity and method disagreement separately. Calibrate the decision rule against historical forecast error and downside scenarios. Show why a threshold was withheld. The valuation-check CLI currently prints theoretical buy/sell prices even when production suppresses them. A watchlist equity with previously eligible thresholds has no expiry in the shared trust check, while the portfolio view imposes three months. Test expiry after failed refreshes and use the same decision function everywhere. <a href="../web/src/lib/valuation/model-template.ts">Grid policy</a> · <a href="../web/src/lib/verified-report.ts">Thresholds</a> · <a href="../web/scripts/valuation-check.ts">CLI</a> · <a href="../web/src/app/api/portfolio/consensus/route.ts">Portfolio</a></p>
+
+<h2 id="economics">What the engine values</h2>
+<p>The engine forms a base from forward net income, historical margin times current sales, historical owner earnings, and vendor FCF. It projects ten annual flows with growth fading linearly toward perpetuity growth. It discounts them at a capped CAPM cost of equity and averages a Gordon-growth terminal value with an exit-multiple terminal value. It then takes the median of DCF, an owner-earnings multiple and the Graham number, where available. The reverse DCF is a diagnostic. In 18 of 22 reports the central published estimate differs from the DCF. The pure arithmetic, explicit distinction between equity and enterprise value, and separation of model output from generated commentary are worth preserving. <a href="../web/src/lib/valuation/dcf.ts">DCF maths</a> · <a href="../web/src/lib/valuation/index.ts">Aggregation</a></p>
+<h3>High priority · The cash-flow base drops losses and mixes different claims</h3>
+<p>Only positive candidate totals enter the median. For SkyCity the historical owner-earnings and FCF candidates were −A$84.1m and −A$40.7m. The model retained two income estimates of +A$37.6m and +A$10.7m and capitalised +A$24.1m. The median of the four signed figures is −A$15.0m. This comparison identifies selection bias. A turnaround valuation would require an explicit recovery path, cash runway and financing. Negative candidates were also dropped for Dexus. <a href="../web/src/lib/valuation/inputs.ts">Candidate selection</a> · <a href="../web/reports/SKC.AX/2026-11-30.md">SkyCity report</a></p>
+<p>Forecast cash available to ordinary shareholders on a consistent accounting basis. Start from earnings attributable to common equity, reconcile non-cash adjustments, deduct capital expenditure and working-capital investment, and account for net borrowing and leases once. Quantify maintenance and growth reinvestment, capitalised intangibles, minority interests, recurring acquisitions and dilution where material. If using enterprise cash flows for a business, use WACC and an explicit enterprise-to-equity bridge. Maintain the existing avoidance of a second net-debt deduction on a genuine equity cash flow. <a href="https://pages.stern.nyu.edu/~adamodar/pdfiles/val3ed/c14.pdf">Damodaran, Free Cash Flow to Equity Discount Models</a></p>
+<h3>High priority · Growth and return assumptions need economic anchors</h3>
+<p>Nineteen of 22 equities use the 8% discount floor and 16 use the 12% initial-growth cap. The same forward EPS can lift the starting base and supply year-one growth, effectively advancing a forecast twice when the forward estimate drives the base. The engine assigns no base fiscal period or stub period to prevent this. Market-wide inputs default to a fixed 4.3% risk-free rate and 5.5% equity premium. A one-period ROE and net margin map to a quality tier and multiples. Leverage, a one-off gain or small book equity can distort the tier.</p>
+<p>Anchor forecasts to a named actual or forecast period, then project revenue, margin, tax, reinvestment and financing by year. Use a dated risk-free curve in the projection currency, a documented ERP and a reviewable beta or peer estimate. Show raw and constrained inputs, cap frequency, and the effect of each policy constraint. Keep the investment policy’s 10% required return as a separate return-at-entry or maximum-entry-price test. <a href="../web/src/lib/valuation/assumptions.ts">Assumptions</a> · <a href="../web/src/lib/valuation/index.ts">Growth and rate selection</a> · <a href="../CLAUDE.md">Project investment policy</a></p>
+<h3>Terminal value and cross-checks</h3>
+<p>Terminal value supplies 42–60% of the central DCF in the cohort, with a median of 58%. The code replaces any discount-rate-minus-growth spread below 1% with 1%, which yields a finite value even when a perpetuity has no finite economic value. Reject or separately identify invalid scenarios. Connect terminal growth to the reinvestment needed to earn it, using sustainable ROE for an equity model or ROIC for an enterprise model. Publish the annual cash flows, discount factors, explicit and terminal present values, terminal share and implied exit multiple.</p>
+<p>The DCF exit multiple and the separate owner-earnings multiple share the same quality tier and the same base. A Graham value also reuses earnings. The median across them is a policy choice and the min/max envelope has no statistical coverage guarantee. Choose a primary model by business type, publish other methods as named cross-checks, and require an explanation of large differences. Show bear, base and bull cases for operating drivers and financing. ING’s reverse DCF returns −20% at the search boundary, although that growth implies A$2.66 against a price of A$2.15. Report “below −20%” or explicitly expand the bracket and verify repricing. <a href="../web/src/lib/valuation/dcf.ts">Terminal and reverse calculations</a> · <a href="../web/src/components/ValuationCard.tsx">Displayed methods</a></p>
+
+<h2 id="operations">Source controls, database and repeatability</h2>
+<h3>Use filed facts as the accounting baseline</h3>
+<p>Keep annual and interim periods, reported statement currency and scale, fiscal start and end, publication date, exact source and line item, revision, and retrieval time for each fact. Store market quotes and consensus separately, including the estimate horizon, vendor timestamp, analyst count and dispersion where available. A same-vendor price/P/E cross-check with a 25% tolerance can accept an unconverted EPS even when the FX-converted figure matches exactly. Reconcile historical EPS with attributable earnings and diluted weighted-average shares, and match forward EPS to its forecast period and security unit. Validate prices against the correct exchange, share class, split or depositary ratio.</p>
+<p>Distinguish missing, zero, restated and inapplicable. The installed Yahoo client (3.14.0) skips zero-valued observations and retains the numeric value against a timestamp without field currency. Apply one documented sign convention. Reconcile the filed opening and closing cash, cash flow components, share count, and current market capitalisation. Classify material unexplained mismatches as publication blockers. Surface the missing fiscal periods and the exact excluded inputs. For FX, state which currency is used for the forecast, which date is used for valuation, and which rates translate historical flows and balance-sheet amounts. <a href="../web/src/lib/yahoo-finance.ts">Provider adapter</a> · <a href="../web/node_modules/yahoo-finance2/esm/src/modules/fundamentalsTimeSeries.js">Installed provider transformation</a> · <a href="../web/src/lib/fx.ts">FX</a></p>
+<h3>Resolve assumptions before normalising inputs</h3>
+<p>A controlled database test set global growth to 3% and the exit multiple to 9×. The engine returned 10% and 15× on the test company because the resolver tags global overrides as defaults and subsequent derivation replaces them. The equivalent ticker overrides returned 3% and 9×. Beta bounds use file constants before resolution. Missing assumption tables and read errors silently fall back to defaults, and the write API accepts unknown keys and any finite value. The live database had zero overrides at review time.</p>
+<p>Use one typed resolver before any dependent calculation. Distinguish file defaults, global overrides, sector overrides, ticker overrides and estimates. Validate keys, units, bounds, ordered floor/ceiling pairs and terminal conditions. Persist requested, resolved and applied values, plus rationale, effective date and source. Fail visibly when configured inputs cannot load. Use a fixture for each scope and a database read failure. Read the horizon directly from the template so changing it also changes execution. <a href="../web/src/lib/valuation/assumptions.ts">Resolver</a> · <a href="../web/src/app/api/valuation/assumptions/route.ts">Write API</a> · <a href="../web/src/lib/valuation/index.ts">Applied parameters</a></p>
+<h3>Make each published run recoverable</h3>
+<p>SQLite contained 123 report rows across 33 instruments (97 legacy and 26 current-format reports). Structural and foreign-key checks passed and there were no duplicate ticker/date keys in the snapshot. There were 122 distinct report paths. The July 1 NEM row points to the July 2 file, which also has its own row. All 22 current equity rows matched the saved model ranges. Same-day regeneration deletes the prior database row and replaces both report files. An isolated forced exit after the first rename left new Markdown with the old row and sidecar.</p>
+<p>Store an append-only valuation run, inputs and effective assumptions together in a single committed record or transaction. Include stable instrument ID, as-of time, source snapshot and build hashes, input-policy version, parent run, result and eligibility reasons. Expose a separate current-run pointer with uniqueness and foreign-key constraints. Export Markdown and JSON by run ID with a checksum and retryable publication. Keep a record when a newer filing or build supersedes an earlier run. Test concurrent regeneration, crash recovery, missing exports and idempotent replay. The archive has 73 equity snapshots labelled <code>dcf-v2</code> across changes in input rules. The normal equity entry point always fetches statements. An offline run should reconstruct every result from the original observations and policy version. <a href="../web/src/db/schema.ts">Schema</a> · <a href="../web/src/app/api/research/generate/route.ts">Publication transaction</a> · <a href="../web/src/lib/report-store.ts">File replacement</a></p>
+<h3>Check instrument identity and model eligibility ahead of refresh</h3>
+<p>The saved refresh status lists seven overdue targets, 72–126 days old, with HTTP 422 failures. IOO and IOZ are funds entering the corporate financial-statement path. A legacy OIL.AX report and the refresh queue describe a Brent oil fund, whereas ASX code OIL identifies Optiscan Imaging. The November run blocked publication for OIL.AX. A matching provider symbol alone cannot establish that a saved investment thesis concerns the same business. <a href="../web/data/research-refresh-status.json">Refresh status</a> · <a href="../web/reports/OIL.AX/2026-07-27.md">Historical record</a> · <a href="https://www.optiscan.com/investor/share-price-information">Issuer security listing</a></p>
+<p>Maintain dated exchange identifiers, aliases, share class and instrument type. Route operating companies to a cash-flow model, banks and insurers to distributable capital or residual income, REITs to property NAV and AFFO, and resource producers to finite-life asset cash flows with commodity scenarios. Funds need holdings/NAV-based analysis. Record an explicit unsupported status until the appropriate model is available. Distinguish unsupported assets, provider errors, stale filings and non-economic modelling assumptions in refresh reporting.</p>
+
+<h2 id="work">Implementation order and release criteria</h2>
+<div class="tablebox"><table><thead><tr><th>Order</th><th>Change</th><th>Evidence required for release</th></tr></thead><tbody>
+<tr><th>1 · Correct published signals</th><td>Adopt a single central value, unify eligibility and expiry across the CLI and app, and retain conservative abstention for conflicting data.</td><td>Report, SQLite, watchlist, history, threshold and display fixtures agree for EDV, EBO and SPK. An expired equity cannot trigger an alert. A withheld valuation produces a reason wherever viewed.</td></tr>
+<tr><th>2 · Build the financial input record</th><td>Introduce instrument and fiscal-period identity, filing-backed signed facts, dated FX, a source hierarchy and accounting reconciliations.</td><td>BXB restores its missing year, EBO’s revenue agrees with the A$ filing, and ING’s operating cash cannot pass as FCF. A true zero survives ingestion. Negative cash generation remains visible. Test a split, a changed share count, a dual-currency issuer, a missing interim and a restatement.</td></tr>
+<tr><th>3 · Preserve and replay decisions</th><td>Resolve overrides once, add immutable runs and export recovery, retain prior revisions, and expose the annual cash-flow bridge.</td><td>A frozen snapshot reruns offline with matching numerical outputs, signals and reasons. Override tests cover every scope. Killing publication between writes recovers one coherent run. A repeated run can be compared with its predecessor.</td></tr>
+<tr><th>4 · Validate economics and calibration</th><td>Start with conventional profitable operating companies. Introduce explicit reinvestment, financing, scenarios, terminal checks and eligibility by sector.</td><td>Use walk-forward tests that include only filings and forecasts available on each original date. Compare revenue, margins and cash forecasts against subsequent actuals and a simple trailing baseline. Measure error, bias, interval coverage, abstention and bound-hit rates by sector. Retain acquired, distressed and delisted companies. Evaluate total returns separately from forecast accuracy.</td></tr>
+</tbody></table></div>
+<p>Run the revised model alongside the current one on the same frozen inputs. Attribute changes in fair value to new information, currency, assumptions, method or bug fixes. Review large unexplained movements and establish acceptance thresholds on a held-out period before activating automated signals.</p>
+
+<h2 id="evidence">Verification and reproducible checks</h2>
+<ul>
+<li>All 74 tests in 10 suites passed. TypeScript, lint on the audited paths and a production webpack build passed.</li>
+<li>A live EDV.AX request through the generation handler returned HTTP 200 in a disposable copy with the real database schema. It produced matching Markdown, JSON and SQLite amounts at a quote of A$3.25, fair value A$2.07323446 and null thresholds.</li>
+<li>An independent Python implementation reconstructed the eligible base, applied rate, projected and terminal values, method median, published range and sensitivity from the stored observations and effective assumptions. All 22 matched within a relative tolerance of 10<sup>−10</sup>. The largest relative difference was 3.54 × 10<sup>−15</sup>. This validates internal arithmetic using the saved inputs. Investment performance, fair-value accuracy and a full filing reconciliation across all issuers remain unverified.</li>
+<li>All counterfactuals and filing comparisons apply to the cited records and dates. The Brambles calculation substitutes FY25 revenue 6,669.7, profit 896.0, D&amp;A 824.7, signed capex −957.2 and FCF 875.8, all in US$ millions. It preserves the saved valuation-date USD/AUD rate of 1.4996. The resulting A$18.88 isolates the single missing fiscal year.</li>
+</ul>
+<details><summary>Replay results for all 22 equities and the policy sweep</summary><pre>Ticker      Quote      DCF    Fair    MidMOS    FVMOS    TV%   Swing%   Reverse-PV
+A2M.AX      5.910    5.150    2.611   -31.23  -126.39   58.10   40.12       5.910
+AMC.AX     68.690   87.762   53.877    10.49   -27.49   58.10   40.12      68.690
+APA.AX     11.210    4.730    2.375  -171.52  -371.92   58.10   40.12      11.210
+BXB.AX     22.530   19.608   16.558   -34.38   -36.07   59.97   39.37      22.530
+CKF.AX      9.290   15.704    7.886    26.38   -17.80   58.10   40.12       9.290
+CSL.AX    207.740  116.238   83.302  -112.43  -149.38   50.60   40.26     207.740
+DMP.AX     24.840   11.637    9.077  -148.14  -173.67   42.33   27.68      24.840
+DXS.AX      6.020    9.761    9.761    32.78    38.33   51.09   34.93       6.020
+  Signed candidates (quote currency millions): forwardNI=610.10, marginNorm=-429.09, histMedianOE=-261.70, histMedianFCF=687.00
+EBO.AX     17.450   36.243   20.342    44.94    14.22   58.10   40.12      17.450
+EDV.AX      3.250    6.615    2.073    31.59   -56.76   53.31   42.04       3.250
+GNG.AX      6.340    4.716    2.368   -73.20  -167.71   58.10   40.12       6.340
+ING.AX      2.150   10.553    5.299    69.98    59.43   58.10   40.12       2.658
+JHX.AX     43.610   21.928   17.695  -130.87  -146.46   47.91   27.91      43.610
+NEM.AX    164.150   63.630   63.630   -91.75  -157.98   58.82   38.76     164.150
+NHF.AX      7.120   10.086    5.065    16.50   -40.57   58.10   40.12       7.120
+ORA.AX      1.635    1.443    1.034   -34.71   -58.15   50.60   40.26       1.635
+RDX.AX      3.350    4.464    2.242    11.72   -49.42   58.10   40.12       3.350
+SKC.AX      0.570    0.488    0.488   -30.60   -16.69   53.31   42.04       0.570
+  Signed candidates (quote currency millions): forwardNI=37.59, marginNorm=10.65, histMedianOE=-84.09, histMedianFCF=-40.73
+SPK.AX      1.710    1.976    1.976    33.14    13.45   53.84   36.07       1.710
+STO.AX      8.650   10.878    7.328     5.00   -18.03   56.05   40.94       8.650
+TLS.AX      5.190    6.236    4.069    -3.76   -27.53   59.97   39.37       5.190
+WDS.AX     31.530   49.557   38.867    23.99    18.88   56.05   40.94      31.530
+
+statement rows: 109
+missing operating cash flow: 93
+reported free cash flow: 88
+FCF without both constituent fields: 72
+equities replayed: 22
+FCF rows that can be reconciled: 16
+FCF tie-outs above materiality: 0 (threshold is the greater of 10,000 reporting-currency units and 1% of operating cash flow)
+low confidence: 22 (A2M.AX, AMC.AX, APA.AX, BXB.AX, CKF.AX, CSL.AX, DMP.AX, DXS.AX, EBO.AX, EDV.AX, GNG.AX, ING.AX, JHX.AX, NEM.AX, NHF.AX, ORA.AX, RDX.AX, SKC.AX, SPK.AX, STO.AX, TLS.AX, WDS.AX)
+thresholds withheld: 22 (A2M.AX, AMC.AX, APA.AX, BXB.AX, CKF.AX, CSL.AX, DMP.AX, DXS.AX, EBO.AX, EDV.AX, GNG.AX, ING.AX, JHX.AX, NEM.AX, NHF.AX, ORA.AX, RDX.AX, SKC.AX, SPK.AX, STO.AX, TLS.AX, WDS.AX)
+discount rate at floor: 19 (A2M.AX, AMC.AX, APA.AX, BXB.AX, CKF.AX, CSL.AX, EBO.AX, EDV.AX, GNG.AX, ING.AX, NEM.AX, NHF.AX, ORA.AX, RDX.AX, SKC.AX, SPK.AX, STO.AX, TLS.AX, WDS.AX)
+initial growth at upper bound: 16 (A2M.AX, AMC.AX, APA.AX, BXB.AX, CKF.AX, EBO.AX, EDV.AX, GNG.AX, ING.AX, JHX.AX, NHF.AX, RDX.AX, SKC.AX, STO.AX, TLS.AX, WDS.AX)
+headline fair differs from DCF: 18 (A2M.AX, AMC.AX, APA.AX, BXB.AX, CKF.AX, CSL.AX, DMP.AX, EBO.AX, EDV.AX, GNG.AX, ING.AX, JHX.AX, NHF.AX, ORA.AX, RDX.AX, STO.AX, TLS.AX, WDS.AX)
+margin of safety changes sign: 6 (AMC.AX, CKF.AX, EDV.AX, NHF.AX, RDX.AX, STO.AX)
+zero or negative candidates discarded: 2 (DXS.AX, SKC.AX)
+30% margin of safety comparison changes: 3 (EBO.AX, EDV.AX, SPK.AX)
+reverse DCF at search boundary: 1 (ING.AX)
+initial growth at lower bound: 1 (SPK.AX)
+relative error: min 0, median 0, max 3.54197e-15
+terminal PV share (%): min 42.3347, median 58.1034, max 59.9709
+sensitivity swing (%): min 27.6795, median 40.1214, max 42.0418
+Replay differences above tolerance: 0
+Default policy sweep (5832 cases): swing 15.164% to 42.042%.
+Rate 8–16% in 0.1-point steps, growth -5–12% in 1-point steps, terminal growth 2.5%, exit multiple 7, 10, 12.5 or 15. Model low-confidence cutoff is 15%.
+</pre></details>
+<details><summary>Independent calculation and read-only database checks</summary>
+<p class="download"><a download="replay_dcf.py" href="data:text/plain;charset=utf-8;base64,IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJSZWJ1aWxkIHNhdmVkIGRjZi12MiBlcXVpdGllcyBpbmRlcGVuZGVudGx5LiBVc2VzIFB5dGhvbiAzLjEwKyBzdGFuZGFyZCBsaWJyYXJ5IG9ubHkuCgpSdW4gZnJvbSB0aGUgcmVwb3NpdG9yeSByb290LCBvciBwYXNzIHRoZSByb290IGFzIGEgcG9zaXRpb25hbCBhcmd1bWVudC4KRXhhbXBsZTogcHl0aG9uMyByZXBsYXkucHkgL3BhdGgvdG8vc3RvY2stcGlja2VyIC0tZGF0ZSAyMDI2LTExLTMwClRoZSBzY3JpcHQgb25seSByZWFkcyBzaWRlY2Fycy4gRWFjaCBpbnB1dCBpcyB0YWtlbiBhcyBpdCB3YXMgcmVjb3JkZWQsIHNvIHRoaXMKdGVzdHMgaW50ZXJuYWwgY29uc2lzdGVuY3ksIG5vdCB3aGV0aGVyIGEgdmVuZG9yIG9ic2VydmF0aW9uIG9yIGFzc3VtcHRpb24gaXMgc291bmQuCiIiIgoKaW1wb3J0IGFyZ3BhcnNlCmltcG9ydCBpdGVydG9vbHMKaW1wb3J0IGpzb24KaW1wb3J0IG1hdGgKaW1wb3J0IHN0YXRpc3RpY3MKaW1wb3J0IHN5cwpmcm9tIGNvbGxlY3Rpb25zIGltcG9ydCBDb3VudGVyLCBkZWZhdWx0ZGljdApmcm9tIHBhdGhsaWIgaW1wb3J0IFBhdGgKCgpkZWYgbWVkaWFuX29yX25vbmUodmFsdWVzKToKICAgIHZhbHVlcyA9IFt2IGZvciB2IGluIHZhbHVlcyBpZiB2IGlzIG5vdCBOb25lIGFuZCBtYXRoLmlzZmluaXRlKHYpXQogICAgcmV0dXJuIHN0YXRpc3RpY3MubWVkaWFuKHZhbHVlcykgaWYgdmFsdWVzIGVsc2UgTm9uZQoKCmRlZiBwcmVzZW50X3ZhbHVlKGJhc2UsIGluaXRpYWxfZ3Jvd3RoLCB0ZXJtaW5hbF9ncm93dGgsIGRpc2NvdW50X3JhdGUsIG11bHRpcGxlLCBzaGFyZXMpOgogICAgIyBDb21wdXRlIGVhY2ggY2FzaCBmbG93IGRpcmVjdGx5IGFzIGEgcHJvZHVjdCBvZiBhbm51YWwgZ3Jvd3RoIGZhY3RvcnMuCiAgICBmYWN0b3JzID0gWzEgKyBpbml0aWFsX2dyb3d0aCArICh0ZXJtaW5hbF9ncm93dGggLSBpbml0aWFsX2dyb3d0aCkgKiBpIC8gOQogICAgICAgICAgICAgICBmb3IgaSBpbiByYW5nZSgxMCldCiAgICBwYXltZW50cyA9IFtiYXNlICogbWF0aC5wcm9kKGZhY3RvcnNbOm5dKSBmb3IgbiBpbiByYW5nZSgxLCAxMSldCiAgICBleHBsaWNpdCA9IHN1bShwYXltZW50ICogKDEgKyBkaXNjb3VudF9yYXRlKSAqKiAtbgogICAgICAgICAgICAgICAgICAgZm9yIG4sIHBheW1lbnQgaW4gZW51bWVyYXRlKHBheW1lbnRzLCBzdGFydD0xKSkKICAgIHNwcmVhZCA9IG1heCgwLjAxLCBkaXNjb3VudF9yYXRlIC0gdGVybWluYWxfZ3Jvd3RoKQogICAgcGVycGV0dWl0eSA9IHBheW1lbnRzWy0xXSAqICgxICsgdGVybWluYWxfZ3Jvd3RoKSAvIHNwcmVhZAogICAgZXhpdF92YWx1ZSA9IHBheW1lbnRzWy0xXSAqIG11bHRpcGxlCiAgICB0ZXJtaW5hbCA9IChwZXJwZXR1aXR5ICsgZXhpdF92YWx1ZSkgLyAoMiAqICgxICsgZGlzY291bnRfcmF0ZSkgKiogMTApCiAgICByZXR1cm4gKGV4cGxpY2l0ICsgdGVybWluYWwpIC8gc2hhcmVzLCB0ZXJtaW5hbCAvIChleHBsaWNpdCArIHRlcm1pbmFsKQoKCmRlZiBlYXJuaW5nc19jYW5kaWRhdGVzKGhpc3RvcnksIGlucHV0cyk6CiAgICBmeCA9IGlucHV0cy5nZXQoImZ4RmluVG9QcmljZSIsIDEpCiAgICBzaGFyZXMgPSBpbnB1dHNbInNoYXJlc091dHN0YW5kaW5nIl0KICAgIGZvcndhcmQgPSBpbnB1dHMuZ2V0KCJlcHNGb3J3YXJkIikKICAgIHJldmVudWUgPSBpbnB1dHMuZ2V0KCJyZXZlbnVlVFRNIikKICAgIG1hcmdpbnMgPSBbeVsibmV0SW5jb21lIl0gLyB5WyJ0b3RhbFJldmVudWUiXSBmb3IgeSBpbiBoaXN0b3J5CiAgICAgICAgICAgICAgIGlmIHlbIm5ldEluY29tZSJdIGlzIG5vdCBOb25lIGFuZCAoeVsidG90YWxSZXZlbnVlIl0gb3IgMCkgPiAwXQogICAgY2FzaF9maWVsZHMgPSAoIm5ldEluY29tZSIsICJkZXByZWNpYXRpb25BbmRBbW9ydGl6YXRpb24iLCAiY2FwaXRhbEV4cGVuZGl0dXJlIikKICAgIG93bmVyX2Vhcm5pbmdzID0gW3N1bSh5W2tdIGZvciBrIGluIGNhc2hfZmllbGRzKSAqIGZ4IGZvciB5IGluIGhpc3RvcnkKICAgICAgICAgICAgICAgICAgICAgIGlmIGFsbCh5W2tdIGlzIG5vdCBOb25lIGZvciBrIGluIGNhc2hfZmllbGRzKV0KICAgIGZyZWVfY2FzaCA9IFt5WyJmcmVlQ2FzaEZsb3ciXSAqIGZ4IGZvciB5IGluIGhpc3RvcnkgaWYgeVsiZnJlZUNhc2hGbG93Il0gaXMgbm90IE5vbmVdCiAgICByZXR1cm4gewogICAgICAgICJmb3J3YXJkTkkiOiBOb25lIGlmIGZvcndhcmQgaXMgTm9uZSBlbHNlIGZvcndhcmQgKiBzaGFyZXMsCiAgICAgICAgIm1hcmdpbk5vcm0iOiBOb25lIGlmIG5vdCBtYXJnaW5zIG9yIHJldmVudWUgaXMgTm9uZSBlbHNlIHN0YXRpc3RpY3MubWVkaWFuKG1hcmdpbnMpICogcmV2ZW51ZSwKICAgICAgICAiaGlzdE1lZGlhbk9FIjogbWVkaWFuX29yX25vbmUob3duZXJfZWFybmluZ3MpLAogICAgICAgICJoaXN0TWVkaWFuRkNGIjogbWVkaWFuX29yX25vbmUoZnJlZV9jYXNoKSwKICAgIH0KCgpkZWYgYXVkaXRfc25hcHNob3Qoc2lkZWNhciwgY291bnRzLCB0aWNrZXJzLCBtZXRyaWNzLCBkaWZmZXJlbmNlcywgdG9sZXJhbmNlKToKICAgIG0gPSBzaWRlY2FyWyJtb2RlbCJdCiAgICB0aWNrZXIgPSBtWyJ0aWNrZXIiXQogICAgaCA9IG1bImhpc3RvcnkiXQogICAgYSA9IHtrZXk6IHRhZ2dlZFsidmFsdWUiXSBmb3Iga2V5LCB0YWdnZWQgaW4gbVsiYXNzdW1wdGlvbnMiXS5pdGVtcygpfQogICAgaW5wdXRzID0ge2tleTogcm93WyJ2YWx1ZSJdIGZvciBrZXksIHJvdyBpbiBtWyJpbnB1dHNQcm92ZW5hbmNlIl0uaXRlbXMoKX0KICAgIHNoYXJlcyA9IGlucHV0c1sic2hhcmVzT3V0c3RhbmRpbmciXQogICAgY2FuZGlkYXRlcyA9IGVhcm5pbmdzX2NhbmRpZGF0ZXMoaCwgaW5wdXRzKQogICAgZWxpZ2libGUgPSBbdiBmb3IgdiBpbiBjYW5kaWRhdGVzLnZhbHVlcygpIGlmIHYgaXMgbm90IE5vbmUgYW5kIHYgPiAwXQogICAgYmFzZSA9IHN0YXRpc3RpY3MubWVkaWFuKGVsaWdpYmxlKQogICAgcG9saWN5X3JhdGUgPSBhWyJyaXNrRnJlZVJhdGUiXSArIGlucHV0c1siYmV0YSJdICogYVsiZXF1aXR5Umlza1ByZW1pdW0iXQogICAgcmF0ZSA9IG1pbihhWyJkaXNjb3VudFJhdGVDZWlsaW5nIl0sIG1heChhWyJkaXNjb3VudFJhdGVGbG9vciJdLCBwb2xpY3lfcmF0ZSkpCiAgICBzdGFnZSwgdGVybWluYWwsIG11bHRpcGxlID0gYVsic3RhZ2UxR3Jvd3RoIl0sIGFbInRlcm1pbmFsR3Jvd3RoIl0sIGFbImV4aXRNdWx0aXBsZSJdCiAgICBkZWYgdmFsdWUoZz1zdGFnZSwgcj1yYXRlLCB0PXRlcm1pbmFsKToKICAgICAgICByZXR1cm4gcHJlc2VudF92YWx1ZShiYXNlLCBnLCB0LCByLCBtdWx0aXBsZSwgc2hhcmVzKQogICAgY2VudHJhbCwgdGVybWluYWxfc2hhcmUgPSB2YWx1ZSgpCiAgICBncmlkID0gW3ZhbHVlKHI9cmF0ZSArIGRyLCB0PXRlcm1pbmFsICsgZHQpWzBdIGZvciBkciBpbiAoLTAuMDEsIDAsIDAuMDEpCiAgICAgICAgICAgIGZvciBkdCBpbiAoLTAuMDA1LCAwLCAwLjAwNSldCiAgICBzd2luZyA9IChtYXgoZ3JpZCkgLSBtaW4oZ3JpZCkpIC8gY2VudHJhbCAqIDEwMAogICAgcm9lLCBtYXJnaW4gPSBpbnB1dHMuZ2V0KCJyZXR1cm5PbkVxdWl0eVBjdCIpLCBpbnB1dHMuZ2V0KCJwcm9maXRNYXJnaW5zUGN0IikKICAgIHBlZXJfbXVsdGlwbGUgPSA3CiAgICBpZiByb2UgaXMgbm90IE5vbmUgYW5kIG1hcmdpbiBpcyBub3QgTm9uZToKICAgICAgICBmb3IgbWluX3JvZSwgbWluX21hcmdpbiwgdGllcl9tdWx0aXBsZSBpbiBbKDE1LCAxMiwgMjIpLCAoMTIsIDgsIDE3KSwKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAoOCwgLW1hdGguaW5mLCAxMi41KSwgKDQsIC1tYXRoLmluZiwgMTApXToKICAgICAgICAgICAgaWYgcm9lID49IG1pbl9yb2UgYW5kIG1hcmdpbiA+PSBtaW5fbWFyZ2luOgogICAgICAgICAgICAgICAgcGVlcl9tdWx0aXBsZSA9IHRpZXJfbXVsdGlwbGUKICAgICAgICAgICAgICAgIGJyZWFrCiAgICBvd25lcl92YWx1ZSA9IGJhc2UgLyBzaGFyZXMgKiBwZWVyX211bHRpcGxlCiAgICBtZXRob2RzID0gW2NlbnRyYWwsIG93bmVyX3ZhbHVlXQogICAgZXBzID0gaW5wdXRzLmdldCgiZXBzVHJhaWxpbmciKQogICAgYm9vayA9IGhbLTFdLmdldCgic3RvY2tob2xkZXJzRXF1aXR5IikKICAgIGdyYWhhbSA9IE5vbmUKICAgIGlmIChlcHMgb3IgMCkgPiAwIGFuZCAoYm9vayBvciAwKSA+IDA6CiAgICAgICAgZ3JhaGFtID0gbWF0aC5zcXJ0KDIyLjUgKiBlcHMgKiBib29rICogaW5wdXRzLmdldCgiZnhGaW5Ub1ByaWNlIiwgMSkgLyBzaGFyZXMpCiAgICAgICAgbWV0aG9kcy5hcHBlbmQoZ3JhaGFtKQogICAgZmFpciA9IHN0YXRpc3RpY3MubWVkaWFuKG1ldGhvZHMpCiAgICBsb3csIGhpZ2ggPSBtaW4oZ3JpZCArIG1ldGhvZHMpLCBtYXgoZ3JpZCArIG1ldGhvZHMpCiAgICBleHBlY3RlZF9hbmRfc2F2ZWQgPSB7CiAgICAgICAgImJhc2UiOiAoYmFzZSwgbVsiYmFzZU93bmVyRWFybmluZ3MiXSksICJyYXRlIjogKHJhdGUsIG1bImRpc2NvdW50UmF0ZSJdKSwKICAgICAgICAiRENGIjogKGNlbnRyYWwsIG1bIm1ldGhvZHMiXVsiZGNmIl0pLCAiT0UgbXVsdGlwbGUgdmFsdWUiOiAob3duZXJfdmFsdWUsIG1bIm1ldGhvZHMiXVsib3duZXJFYXJuaW5nc011bHRpcGxlIl0pLAogICAgICAgICJHcmFoYW0iOiAoZ3JhaGFtLCBtWyJtZXRob2RzIl1bImdyYWhhbSJdKSwgImZhaXIiOiAoZmFpciwgbVsiY29kZUZhaXJWYWx1ZSJdKSwKICAgICAgICAibG93IjogKGxvdywgbVsiY29kZUl2TG93Il0pLCAiaGlnaCI6IChoaWdoLCBtWyJjb2RlSXZIaWdoIl0pLAogICAgICAgICJncmlkIGxvdyI6IChtaW4oZ3JpZCksIG1bInNlbnNpdGl2aXR5Il1bIml2TG93Il0pLAogICAgICAgICJncmlkIGhpZ2giOiAobWF4KGdyaWQpLCBtWyJzZW5zaXRpdml0eSJdWyJpdkhpZ2giXSksCiAgICAgICAgImdyaWQgc3dpbmciOiAoc3dpbmcsIG1bInNlbnNpdGl2aXR5Il1bInN3aW5nUGN0Il0pLAogICAgfQogICAgZm9yIG5hbWUsIChleHBlY3RlZCwgc2F2ZWQpIGluIGV4cGVjdGVkX2FuZF9zYXZlZC5pdGVtcygpOgogICAgICAgIGlmIGV4cGVjdGVkIGlzIE5vbmUgYW5kIHNhdmVkIGlzIE5vbmU6CiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgaWYgZXhwZWN0ZWQgaXMgTm9uZSBvciBzYXZlZCBpcyBOb25lOgogICAgICAgICAgICBkaWZmZXJlbmNlcy5hcHBlbmQoZiJ7dGlja2VyfSB7bmFtZX06IGNhbGN1bGF0ZWQge2V4cGVjdGVkfSwgc2F2ZWQge3NhdmVkfSIpCiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgZXJyb3IgPSBhYnMoZXhwZWN0ZWQgLSBzYXZlZCkgLyBtYXgoYWJzKGV4cGVjdGVkKSwgMWUtMzApCiAgICAgICAgbWV0cmljc1sicmVsYXRpdmUgZXJyb3IiXS5hcHBlbmQoZXJyb3IpCiAgICAgICAgaWYgbm90IG1hdGguaXNmaW5pdGUoZXJyb3IpIG9yIGVycm9yID4gdG9sZXJhbmNlOgogICAgICAgICAgICBkaWZmZXJlbmNlcy5hcHBlbmQoZiJ7dGlja2VyfSB7bmFtZX06IGNhbGN1bGF0ZWQge2V4cGVjdGVkOi4xMGd9LCBzYXZlZCB7c2F2ZWQ6LjEwZ30iKQogICAgcHJpY2UgPSBtWyJwcmljZSJdCiAgICBtaWRfbW9zID0gKDEgLSBwcmljZSAvICgobG93ICsgaGlnaCkgLyAyKSkgKiAxMDAKICAgIGZhaXJfbW9zID0gKDEgLSBwcmljZSAvIGZhaXIpICogMTAwCiAgICBpbXBsaWVkID0gbVsibWV0aG9kcyJdWyJpbXBsaWVkR3Jvd3RoIl0KICAgIHJlcHJpY2VkID0gTm9uZSBpZiBpbXBsaWVkIGlzIE5vbmUgZWxzZSB2YWx1ZShnPWltcGxpZWQpWzBdCiAgICBmb3IgY29uZGl0aW9uLCBsYWJlbCBpbiBbCiAgICAgICAgKG1bInNlbnNpdGl2aXR5Il1bImxvd0NvbmZpZGVuY2UiXSwgImxvdyBjb25maWRlbmNlIiksCiAgICAgICAgKHNpZGVjYXJbImRiVGhyZXNob2xkcyJdIGlzIE5vbmUsICJ0aHJlc2hvbGRzIHdpdGhoZWxkIiksCiAgICAgICAgKHJhdGUgPT0gYVsiZGlzY291bnRSYXRlRmxvb3IiXSwgImRpc2NvdW50IHJhdGUgYXQgZmxvb3IiKSwKICAgICAgICAoc3RhZ2UgPT0gYVsic3RhZ2UxR3Jvd3RoTWF4Il0sICJpbml0aWFsIGdyb3d0aCBhdCB1cHBlciBib3VuZCIpLAogICAgICAgIChzdGFnZSA9PSBhWyJzdGFnZTFHcm93dGhNaW4iXSwgImluaXRpYWwgZ3Jvd3RoIGF0IGxvd2VyIGJvdW5kIiksCiAgICAgICAgKG5vdCBtYXRoLmlzY2xvc2UoY2VudHJhbCwgZmFpciksICJoZWFkbGluZSBmYWlyIGRpZmZlcnMgZnJvbSBEQ0YiKSwKICAgICAgICAobWlkX21vcyAqIGZhaXJfbW9zIDwgMCwgIm1hcmdpbiBvZiBzYWZldHkgY2hhbmdlcyBzaWduIiksCiAgICAgICAgKChtaWRfbW9zID49IDMwKSAhPSAoZmFpcl9tb3MgPj0gMzApLCAiMzAlIG1hcmdpbiBvZiBzYWZldHkgY29tcGFyaXNvbiBjaGFuZ2VzIiksCiAgICAgICAgKGFueSh2IGlzIG5vdCBOb25lIGFuZCB2IDw9IDAgZm9yIHYgaW4gY2FuZGlkYXRlcy52YWx1ZXMoKSksICJ6ZXJvIG9yIG5lZ2F0aXZlIGNhbmRpZGF0ZXMgZGlzY2FyZGVkIiksCiAgICAgICAgKGltcGxpZWQgaW4gKC0wLjIsIDAuNCksICJyZXZlcnNlIERDRiBhdCBzZWFyY2ggYm91bmRhcnkiKSwKICAgIF06CiAgICAgICAgaWYgY29uZGl0aW9uOgogICAgICAgICAgICB0aWNrZXJzW2xhYmVsXS5hcHBlbmQodGlja2VyKQogICAgbWV0cmljc1sidGVybWluYWwgUFYgc2hhcmUgKCUpIl0uYXBwZW5kKDEwMCAqIHRlcm1pbmFsX3NoYXJlKQogICAgbWV0cmljc1sic2Vuc2l0aXZpdHkgc3dpbmcgKCUpIl0uYXBwZW5kKHN3aW5nKQogICAgZm9yIHllYXIgaW4gaDoKICAgICAgICBjb3VudHNbInN0YXRlbWVudCByb3dzIl0gKz0gMQogICAgICAgIGNmbywgY2FwZXgsIGZjZiA9ICh5ZWFyW2tdIGZvciBrIGluICgib3BlcmF0aW5nQ2FzaEZsb3ciLCAiY2FwaXRhbEV4cGVuZGl0dXJlIiwgImZyZWVDYXNoRmxvdyIpKQogICAgICAgIGNvdW50c1sibWlzc2luZyBvcGVyYXRpbmcgY2FzaCBmbG93Il0gKz0gY2ZvIGlzIE5vbmUKICAgICAgICBjb3VudHNbInJlcG9ydGVkIGZyZWUgY2FzaCBmbG93Il0gKz0gZmNmIGlzIG5vdCBOb25lCiAgICAgICAgaWYgZmNmIGlzIG5vdCBOb25lIGFuZCAoY2ZvIGlzIE5vbmUgb3IgY2FwZXggaXMgTm9uZSk6CiAgICAgICAgICAgIGNvdW50c1siRkNGIHdpdGhvdXQgYm90aCBjb25zdGl0dWVudCBmaWVsZHMiXSArPSAxCiAgICAgICAgaWYgTm9uZSBub3QgaW4gKGNmbywgY2FwZXgsIGZjZik6CiAgICAgICAgICAgIGNvdW50c1siRkNGIHJvd3MgdGhhdCBjYW4gYmUgcmVjb25jaWxlZCJdICs9IDEKICAgICAgICAgICAgaWYgYWJzKGZjZiAtIGNmbyAtIGNhcGV4KSA+IG1heCgxMDAwMCwgMC4wMSAqIGFicyhjZm8pKToKICAgICAgICAgICAgICAgIGNvdW50c1siRkNGIGRpZmZlcmVuY2VzIGFib3ZlIG1hdGVyaWFsaXR5Il0gKz0gMQogICAgbWFya2V0X2NoZWNrID0gIm4vYSIgaWYgcmVwcmljZWQgaXMgTm9uZSBlbHNlIGYie3JlcHJpY2VkOi4zZn0iCiAgICBwcmludChmInt0aWNrZXI6OHN9IHtwcmljZTo4LjNmfSB7Y2VudHJhbDo4LjNmfSB7ZmFpcjo4LjNmfSB7bWlkX21vczo4LjJmfSAiCiAgICAgICAgICBmIntmYWlyX21vczo4LjJmfSB7dGVybWluYWxfc2hhcmUqMTAwOjcuMmZ9IHtzd2luZzo3LjJmfSB7bWFya2V0X2NoZWNrOj4xMXN9IikKICAgIGlmIGFueSh2IGlzIG5vdCBOb25lIGFuZCB2IDw9IDAgZm9yIHYgaW4gY2FuZGlkYXRlcy52YWx1ZXMoKSk6CiAgICAgICAgcHJpbnQoIiAgU2lnbmVkIGNhbmRpZGF0ZXMgKHF1b3RlIGN1cnJlbmN5IG1pbGxpb25zKTogIiArCiAgICAgICAgICAgICAgIiwgIi5qb2luKGYie2t9PXt2LzFlNjouMmZ9IiBpZiB2IGlzIG5vdCBOb25lIGVsc2UgZiJ7a309bWlzc2luZyIKICAgICAgICAgICAgICAgICAgICAgICAgZm9yIGssIHYgaW4gY2FuZGlkYXRlcy5pdGVtcygpKSkKCgpkZWYgcG9saWN5X2dyaWQoKToKICAgICMgQSBmaW5pdGUgcGFyYW1ldGVyIHN3ZWVwLCBub3QgcHJvb2YgZm9yIGV2ZXJ5IHBvaW50IGluIGEgY29udGludW91cyBiYW5kLgogICAgc3dpbmdzID0gW10KICAgIGZvciByLCBnLCBtdWx0aXBsZSBpbiBpdGVydG9vbHMucHJvZHVjdChyYW5nZSg4MCwgMTYxKSwgcmFuZ2UoLTUsIDEzKSwgKDcsIDEwLCAxMi41LCAxNSkpOgogICAgICAgIGRlZiBwZXJfc2hhcmUoZHIsIGR0KToKICAgICAgICAgICAgcmV0dXJuIHByZXNlbnRfdmFsdWUoMSwgZyAvIDEwMCwgMC4wMjUgKyBkdCwgciAvIDEwMDAgKyBkciwgbXVsdGlwbGUsIDEpWzBdCiAgICAgICAgd2lkdGggPSAocGVyX3NoYXJlKC0wLjAxLCAwLjAwNSkgLSBwZXJfc2hhcmUoMC4wMSwgLTAuMDA1KSkgLyBwZXJfc2hhcmUoMCwgMCkKICAgICAgICBzd2luZ3MuYXBwZW5kKHdpZHRoICogMTAwKQogICAgcHJpbnQoZiJEZWZhdWx0IHBvbGljeSBzd2VlcCAoe2xlbihzd2luZ3MpfSBjYXNlcyk6IHN3aW5nIHttaW4oc3dpbmdzKTouM2Z9JSB0byB7bWF4KHN3aW5ncyk6LjNmfSUuIikKICAgIHByaW50KCJSYXRlIDjigJMxNiUgaW4gMC4xLXBvaW50IHN0ZXBzLCBncm93dGggLTXigJMxMiUgaW4gMS1wb2ludCBzdGVwcywgdGVybWluYWwgZ3Jvd3RoIDIuNSUsICIKICAgICAgICAgICJleGl0IG11bHRpcGxlIDcsIDEwLCAxMi41IG9yIDE1LiBNb2RlbCBsb3ctY29uZmlkZW5jZSBjdXRvZmYgaXMgMTUlLiIpCgoKZGVmIG1haW4oKToKICAgIHBhcnNlciA9IGFyZ3BhcnNlLkFyZ3VtZW50UGFyc2VyKGRlc2NyaXB0aW9uPV9fZG9jX18pCiAgICBwYXJzZXIuYWRkX2FyZ3VtZW50KCJyb290IiwgbmFyZ3M9Ij8iLCB0eXBlPVBhdGgsIGRlZmF1bHQ9UGF0aC5jd2QoKSwgaGVscD0ic3RvY2stcGlja2VyIHJlcG9zaXRvcnkgcm9vdCIpCiAgICBwYXJzZXIuYWRkX2FyZ3VtZW50KCItLWRhdGUiLCBkZWZhdWx0PSIyMDI2LTExLTMwIiwgaGVscD0iWVlZWS1NTS1ERCBzYXZlZCByZXBvcnQgZGF0ZSIpCiAgICBwYXJzZXIuYWRkX2FyZ3VtZW50KCItLXRvbGVyYW5jZSIsIHR5cGU9ZmxvYXQsIGRlZmF1bHQ9MWUtMTAsIGhlbHA9InJlbGF0aXZlIHJvdW5kaW5nIHRvbGVyYW5jZSIpCiAgICBhcmdzID0gcGFyc2VyLnBhcnNlX2FyZ3MoKQogICAgcmVwb3J0cyA9IGFyZ3Mucm9vdCAvICJ3ZWIiIC8gInJlcG9ydHMiCiAgICBpZiBub3QgcmVwb3J0cy5pc19kaXIoKToKICAgICAgICBwYXJzZXIuZXJyb3IoZiJtaXNzaW5nIHJlcG9ydCBkaXJlY3Rvcnk6IHtyZXBvcnRzfSIpCiAgICBjb3VudHMsIHRpY2tlcnMsIG1ldHJpY3MsIGRpZmZlcmVuY2VzID0gQ291bnRlcigpLCBkZWZhdWx0ZGljdChsaXN0KSwgZGVmYXVsdGRpY3QobGlzdCksIFtdCiAgICBwcmludCgiVGlja2VyICAgICAgUXVvdGUgICAgICBEQ0YgICAgRmFpciAgICBNaWRNT1MgICAgRlZNT1MgICAgVFYlICAgU3dpbmclICAgUmV2ZXJzZS1QViIpCiAgICBmb3IgcGF0aCBpbiBzb3J0ZWQocmVwb3J0cy5nbG9iKGYiKi97YXJncy5kYXRlfS52YWx1YXRpb24uanNvbiIpKToKICAgICAgICBzaWRlY2FyID0ganNvbi5sb2FkcyhwYXRoLnJlYWRfdGV4dCgpKQogICAgICAgIG1vZGVsID0gc2lkZWNhclsibW9kZWwiXQogICAgICAgIGlmIG1vZGVsLmdldCgia2luZCIpICE9ICJlcXVpdHkiIG9yIG1vZGVsLmdldCgibW9kZWxWZXJzaW9uIikgIT0gImRjZi12MiI6CiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgdHJ5OgogICAgICAgICAgICBhdWRpdF9zbmFwc2hvdChzaWRlY2FyLCBjb3VudHMsIHRpY2tlcnMsIG1ldHJpY3MsIGRpZmZlcmVuY2VzLCBhcmdzLnRvbGVyYW5jZSkKICAgICAgICAgICAgY291bnRzWyJlcXVpdGllcyByZXBsYXllZCJdICs9IDEKICAgICAgICBleGNlcHQgKEFyaXRobWV0aWNFcnJvciwgS2V5RXJyb3IsIFR5cGVFcnJvciwgVmFsdWVFcnJvcikgYXMgZXhjOgogICAgICAgICAgICBkaWZmZXJlbmNlcy5hcHBlbmQoZiJ7cGF0aH06IHt0eXBlKGV4YykuX19uYW1lX199OiB7ZXhjfSIpCiAgICBpZiBub3QgY291bnRzWyJlcXVpdGllcyByZXBsYXllZCJdOgogICAgICAgIHBhcnNlci5lcnJvcihmIm5vIHJlcGxheWFibGUgZXF1aXR5IGRjZi12MiBzaWRlY2FycyBmb3Ige2FyZ3MuZGF0ZX0iKQogICAgcHJpbnQoKQogICAgZm9yIGxhYmVsLCBjb3VudCBpbiBjb3VudHMuaXRlbXMoKToKICAgICAgICBwcmludChmIntsYWJlbH06IHtjb3VudH0iKQogICAgcHJpbnQoZiJGQ0YgdGllLW91dHMgYWJvdmUgbWF0ZXJpYWxpdHk6IHtjb3VudHNbJ0ZDRiBkaWZmZXJlbmNlcyBhYm92ZSBtYXRlcmlhbGl0eSddfSAiCiAgICAgICAgICAiKHRocmVzaG9sZCBpcyB0aGUgZ3JlYXRlciBvZiAxMCwwMDAgcmVwb3J0aW5nLWN1cnJlbmN5IHVuaXRzIGFuZCAxJSBvZiBvcGVyYXRpbmcgY2FzaCBmbG93KSIpCiAgICBmb3IgbGFiZWwsIG5hbWVzIGluIHRpY2tlcnMuaXRlbXMoKToKICAgICAgICBwcmludChmIntsYWJlbH06IHtsZW4obmFtZXMpfSAoeycsICcuam9pbihuYW1lcyl9KSIpCiAgICBmb3IgbGFiZWwsIHZhbHVlcyBpbiBtZXRyaWNzLml0ZW1zKCk6CiAgICAgICAgcHJpbnQoZiJ7bGFiZWx9OiBtaW4ge21pbih2YWx1ZXMpOi42Z30sIG1lZGlhbiB7c3RhdGlzdGljcy5tZWRpYW4odmFsdWVzKTouNmd9LCBtYXgge21heCh2YWx1ZXMpOi42Z30iKQogICAgcHJpbnQoZiJSZXBsYXkgZGlmZmVyZW5jZXMgYWJvdmUgdG9sZXJhbmNlOiB7bGVuKGRpZmZlcmVuY2VzKX0iKQogICAgZm9yIGRpZmZlcmVuY2UgaW4gZGlmZmVyZW5jZXM6CiAgICAgICAgcHJpbnQoIiAgIiArIGRpZmZlcmVuY2UpCiAgICBwb2xpY3lfZ3JpZCgpCiAgICByZXR1cm4gMSBpZiBkaWZmZXJlbmNlcyBlbHNlIDAKCgppZiBfX25hbWVfXyA9PSAiX19tYWluX18iOgogICAgc3lzLmV4aXQobWFpbigpKQo=">Download the standard-library Python replay</a>. Run <code>python3 replay_dcf.py /path/to/stock-picker --date 2026-11-30</code> with Python 3.10 or newer.</p>
+<pre>#!/usr/bin/env python3
+&quot;&quot;&quot;Rebuild saved dcf-v2 equities independently. Uses Python 3.10+ standard library only.
+
+Run from the repository root, or pass the root as a positional argument.
+Example: python3 replay.py /path/to/stock-picker --date 2026-11-30
+The script only reads sidecars. Each input is taken as it was recorded, so this
+tests internal consistency, not whether a vendor observation or assumption is sound.
+&quot;&quot;&quot;
+
+import argparse
+import itertools
+import json
+import math
+import statistics
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+def median_or_none(values):
+    values = [v for v in values if v is not None and math.isfinite(v)]
+    return statistics.median(values) if values else None
+
+
+def present_value(base, initial_growth, terminal_growth, discount_rate, multiple, shares):
+    # Compute each cash flow directly as a product of annual growth factors.
+    factors = [1 + initial_growth + (terminal_growth - initial_growth) * i / 9
+               for i in range(10)]
+    payments = [base * math.prod(factors[:n]) for n in range(1, 11)]
+    explicit = sum(payment * (1 + discount_rate) ** -n
+                   for n, payment in enumerate(payments, start=1))
+    spread = max(0.01, discount_rate - terminal_growth)
+    perpetuity = payments[-1] * (1 + terminal_growth) / spread
+    exit_value = payments[-1] * multiple
+    terminal = (perpetuity + exit_value) / (2 * (1 + discount_rate) ** 10)
+    return (explicit + terminal) / shares, terminal / (explicit + terminal)
+
+
+def earnings_candidates(history, inputs):
+    fx = inputs.get(&quot;fxFinToPrice&quot;, 1)
+    shares = inputs[&quot;sharesOutstanding&quot;]
+    forward = inputs.get(&quot;epsForward&quot;)
+    revenue = inputs.get(&quot;revenueTTM&quot;)
+    margins = [y[&quot;netIncome&quot;] / y[&quot;totalRevenue&quot;] for y in history
+               if y[&quot;netIncome&quot;] is not None and (y[&quot;totalRevenue&quot;] or 0) &gt; 0]
+    cash_fields = (&quot;netIncome&quot;, &quot;depreciationAndAmortization&quot;, &quot;capitalExpenditure&quot;)
+    owner_earnings = [sum(y[k] for k in cash_fields) * fx for y in history
+                      if all(y[k] is not None for k in cash_fields)]
+    free_cash = [y[&quot;freeCashFlow&quot;] * fx for y in history if y[&quot;freeCashFlow&quot;] is not None]
+    return {
+        &quot;forwardNI&quot;: None if forward is None else forward * shares,
+        &quot;marginNorm&quot;: None if not margins or revenue is None else statistics.median(margins) * revenue,
+        &quot;histMedianOE&quot;: median_or_none(owner_earnings),
+        &quot;histMedianFCF&quot;: median_or_none(free_cash),
+    }
+
+
+def audit_snapshot(sidecar, counts, tickers, metrics, differences, tolerance):
+    m = sidecar[&quot;model&quot;]
+    ticker = m[&quot;ticker&quot;]
+    h = m[&quot;history&quot;]
+    a = {key: tagged[&quot;value&quot;] for key, tagged in m[&quot;assumptions&quot;].items()}
+    inputs = {key: row[&quot;value&quot;] for key, row in m[&quot;inputsProvenance&quot;].items()}
+    shares = inputs[&quot;sharesOutstanding&quot;]
+    candidates = earnings_candidates(h, inputs)
+    eligible = [v for v in candidates.values() if v is not None and v &gt; 0]
+    base = statistics.median(eligible)
+    policy_rate = a[&quot;riskFreeRate&quot;] + inputs[&quot;beta&quot;] * a[&quot;equityRiskPremium&quot;]
+    rate = min(a[&quot;discountRateCeiling&quot;], max(a[&quot;discountRateFloor&quot;], policy_rate))
+    stage, terminal, multiple = a[&quot;stage1Growth&quot;], a[&quot;terminalGrowth&quot;], a[&quot;exitMultiple&quot;]
+    def value(g=stage, r=rate, t=terminal):
+        return present_value(base, g, t, r, multiple, shares)
+    central, terminal_share = value()
+    grid = [value(r=rate + dr, t=terminal + dt)[0] for dr in (-0.01, 0, 0.01)
+            for dt in (-0.005, 0, 0.005)]
+    swing = (max(grid) - min(grid)) / central * 100
+    roe, margin = inputs.get(&quot;returnOnEquityPct&quot;), inputs.get(&quot;profitMarginsPct&quot;)
+    peer_multiple = 7
+    if roe is not None and margin is not None:
+        for min_roe, min_margin, tier_multiple in [(15, 12, 22), (12, 8, 17),
+                                                  (8, -math.inf, 12.5), (4, -math.inf, 10)]:
+            if roe &gt;= min_roe and margin &gt;= min_margin:
+                peer_multiple = tier_multiple
+                break
+    owner_value = base / shares * peer_multiple
+    methods = [central, owner_value]
+    eps = inputs.get(&quot;epsTrailing&quot;)
+    book = h[-1].get(&quot;stockholdersEquity&quot;)
+    graham = None
+    if (eps or 0) &gt; 0 and (book or 0) &gt; 0:
+        graham = math.sqrt(22.5 * eps * book * inputs.get(&quot;fxFinToPrice&quot;, 1) / shares)
+        methods.append(graham)
+    fair = statistics.median(methods)
+    low, high = min(grid + methods), max(grid + methods)
+    expected_and_saved = {
+        &quot;base&quot;: (base, m[&quot;baseOwnerEarnings&quot;]), &quot;rate&quot;: (rate, m[&quot;discountRate&quot;]),
+        &quot;DCF&quot;: (central, m[&quot;methods&quot;][&quot;dcf&quot;]), &quot;OE multiple value&quot;: (owner_value, m[&quot;methods&quot;][&quot;ownerEarningsMultiple&quot;]),
+        &quot;Graham&quot;: (graham, m[&quot;methods&quot;][&quot;graham&quot;]), &quot;fair&quot;: (fair, m[&quot;codeFairValue&quot;]),
+        &quot;low&quot;: (low, m[&quot;codeIvLow&quot;]), &quot;high&quot;: (high, m[&quot;codeIvHigh&quot;]),
+        &quot;grid low&quot;: (min(grid), m[&quot;sensitivity&quot;][&quot;ivLow&quot;]),
+        &quot;grid high&quot;: (max(grid), m[&quot;sensitivity&quot;][&quot;ivHigh&quot;]),
+        &quot;grid swing&quot;: (swing, m[&quot;sensitivity&quot;][&quot;swingPct&quot;]),
+    }
+    for name, (expected, saved) in expected_and_saved.items():
+        if expected is None and saved is None:
+            continue
+        if expected is None or saved is None:
+            differences.append(f&quot;{ticker} {name}: calculated {expected}, saved {saved}&quot;)
+            continue
+        error = abs(expected - saved) / max(abs(expected), 1e-30)
+        metrics[&quot;relative error&quot;].append(error)
+        if not math.isfinite(error) or error &gt; tolerance:
+            differences.append(f&quot;{ticker} {name}: calculated {expected:.10g}, saved {saved:.10g}&quot;)
+    price = m[&quot;price&quot;]
+    mid_mos = (1 - price / ((low + high) / 2)) * 100
+    fair_mos = (1 - price / fair) * 100
+    implied = m[&quot;methods&quot;][&quot;impliedGrowth&quot;]
+    repriced = None if implied is None else value(g=implied)[0]
+    for condition, label in [
+        (m[&quot;sensitivity&quot;][&quot;lowConfidence&quot;], &quot;low confidence&quot;),
+        (sidecar[&quot;dbThresholds&quot;] is None, &quot;thresholds withheld&quot;),
+        (rate == a[&quot;discountRateFloor&quot;], &quot;discount rate at floor&quot;),
+        (stage == a[&quot;stage1GrowthMax&quot;], &quot;initial growth at upper bound&quot;),
+        (stage == a[&quot;stage1GrowthMin&quot;], &quot;initial growth at lower bound&quot;),
+        (not math.isclose(central, fair), &quot;headline fair differs from DCF&quot;),
+        (mid_mos * fair_mos &lt; 0, &quot;margin of safety changes sign&quot;),
+        ((mid_mos &gt;= 30) != (fair_mos &gt;= 30), &quot;30% margin of safety comparison changes&quot;),
+        (any(v is not None and v &lt;= 0 for v in candidates.values()), &quot;zero or negative candidates discarded&quot;),
+        (implied in (-0.2, 0.4), &quot;reverse DCF at search boundary&quot;),
+    ]:
+        if condition:
+            tickers[label].append(ticker)
+    metrics[&quot;terminal PV share (%)&quot;].append(100 * terminal_share)
+    metrics[&quot;sensitivity swing (%)&quot;].append(swing)
+    for year in h:
+        counts[&quot;statement rows&quot;] += 1
+        cfo, capex, fcf = (year[k] for k in (&quot;operatingCashFlow&quot;, &quot;capitalExpenditure&quot;, &quot;freeCashFlow&quot;))
+        counts[&quot;missing operating cash flow&quot;] += cfo is None
+        counts[&quot;reported free cash flow&quot;] += fcf is not None
+        if fcf is not None and (cfo is None or capex is None):
+            counts[&quot;FCF without both constituent fields&quot;] += 1
+        if None not in (cfo, capex, fcf):
+            counts[&quot;FCF rows that can be reconciled&quot;] += 1
+            if abs(fcf - cfo - capex) &gt; max(10000, 0.01 * abs(cfo)):
+                counts[&quot;FCF differences above materiality&quot;] += 1
+    market_check = &quot;n/a&quot; if repriced is None else f&quot;{repriced:.3f}&quot;
+    print(f&quot;{ticker:8s} {price:8.3f} {central:8.3f} {fair:8.3f} {mid_mos:8.2f} &quot;
+          f&quot;{fair_mos:8.2f} {terminal_share*100:7.2f} {swing:7.2f} {market_check:&gt;11s}&quot;)
+    if any(v is not None and v &lt;= 0 for v in candidates.values()):
+        print(&quot;  Signed candidates (quote currency millions): &quot; +
+              &quot;, &quot;.join(f&quot;{k}={v/1e6:.2f}&quot; if v is not None else f&quot;{k}=missing&quot;
+                        for k, v in candidates.items()))
+
+
+def policy_grid():
+    # A finite parameter sweep, not proof for every point in a continuous band.
+    swings = []
+    for r, g, multiple in itertools.product(range(80, 161), range(-5, 13), (7, 10, 12.5, 15)):
+        def per_share(dr, dt):
+            return present_value(1, g / 100, 0.025 + dt, r / 1000 + dr, multiple, 1)[0]
+        width = (per_share(-0.01, 0.005) - per_share(0.01, -0.005)) / per_share(0, 0)
+        swings.append(width * 100)
+    print(f&quot;Default policy sweep ({len(swings)} cases): swing {min(swings):.3f}% to {max(swings):.3f}%.&quot;)
+    print(&quot;Rate 8–16% in 0.1-point steps, growth -5–12% in 1-point steps, terminal growth 2.5%, &quot;
+          &quot;exit multiple 7, 10, 12.5 or 15. Model low-confidence cutoff is 15%.&quot;)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(&quot;root&quot;, nargs=&quot;?&quot;, type=Path, default=Path.cwd(), help=&quot;stock-picker repository root&quot;)
+    parser.add_argument(&quot;--date&quot;, default=&quot;2026-11-30&quot;, help=&quot;YYYY-MM-DD saved report date&quot;)
+    parser.add_argument(&quot;--tolerance&quot;, type=float, default=1e-10, help=&quot;relative rounding tolerance&quot;)
+    args = parser.parse_args()
+    reports = args.root / &quot;web&quot; / &quot;reports&quot;
+    if not reports.is_dir():
+        parser.error(f&quot;missing report directory: {reports}&quot;)
+    counts, tickers, metrics, differences = Counter(), defaultdict(list), defaultdict(list), []
+    print(&quot;Ticker      Quote      DCF    Fair    MidMOS    FVMOS    TV%   Swing%   Reverse-PV&quot;)
+    for path in sorted(reports.glob(f&quot;*/{args.date}.valuation.json&quot;)):
+        sidecar = json.loads(path.read_text())
+        model = sidecar[&quot;model&quot;]
+        if model.get(&quot;kind&quot;) != &quot;equity&quot; or model.get(&quot;modelVersion&quot;) != &quot;dcf-v2&quot;:
+            continue
+        try:
+            audit_snapshot(sidecar, counts, tickers, metrics, differences, args.tolerance)
+            counts[&quot;equities replayed&quot;] += 1
+        except (ArithmeticError, KeyError, TypeError, ValueError) as exc:
+            differences.append(f&quot;{path}: {type(exc).__name__}: {exc}&quot;)
+    if not counts[&quot;equities replayed&quot;]:
+        parser.error(f&quot;no replayable equity dcf-v2 sidecars for {args.date}&quot;)
+    print()
+    for label, count in counts.items():
+        print(f&quot;{label}: {count}&quot;)
+    print(f&quot;FCF tie-outs above materiality: {counts[&#x27;FCF differences above materiality&#x27;]} &quot;
+          &quot;(threshold is the greater of 10,000 reporting-currency units and 1% of operating cash flow)&quot;)
+    for label, names in tickers.items():
+        print(f&quot;{label}: {len(names)} ({&#x27;, &#x27;.join(names)})&quot;)
+    for label, values in metrics.items():
+        print(f&quot;{label}: min {min(values):.6g}, median {statistics.median(values):.6g}, max {max(values):.6g}&quot;)
+    print(f&quot;Replay differences above tolerance: {len(differences)}&quot;)
+    for difference in differences:
+        print(&quot;  &quot; + difference)
+    policy_grid()
+    return 1 if differences else 0
+
+
+if __name__ == &quot;__main__&quot;:
+    sys.exit(main())
+</pre>
+<p>SQLite checks used against the local database in read-only mode.</p>
+<pre>PRAGMA quick_check;
+PRAGMA foreign_key_check;
+SELECT count(*), count(DISTINCT ticker), count(DISTINCT file_path)
+FROM research_reports;
+SELECT generated_by, count(*) FROM research_reports GROUP BY generated_by;
+SELECT ticker, report_date, count(*) FROM research_reports
+GROUP BY ticker, report_date HAVING count(*) &gt; 1;
+SELECT file_path, GROUP_CONCAT(report_date) FROM research_reports
+GROUP BY file_path HAVING count(*) &gt; 1;
+SELECT count(*) FROM valuation_assumptions;</pre></details>
+</main></body></html>

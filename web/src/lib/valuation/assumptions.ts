@@ -8,19 +8,23 @@
 import { getDb } from "@/db";
 import { valuationAssumptions } from "@/db/schema";
 
-export type AssumptionSource = "default" | "sector" | "ticker" | "derived";
+export type AssumptionSource = "default" | "global" | "sector" | "ticker" | "derived";
 
-export type Tagged = { value: number; source: AssumptionSource; note?: string };
+export type Tagged = { value: number; source: AssumptionSource; note?: string; scope?:string; updatedAt?:string };
 
 /** Standing macro + model defaults (the audit baseline). Edit here = git commit. */
 export const DEFAULTS = {
   riskFreeRate: 0.043,        // AU 10yr government bond ~4.3%
   equityRiskPremium: 0.055,   // long-run market premium
+  requiredReturn: 0.10,       // Investor's entry-price hurdle, separate from CAPM
+  terminalRoe: 0.12,          // Return on retained terminal equity
+  roeFallback: 0.12,          // Model assumption when a sustainable ROE is unavailable
+  targetNetMargin: 0.10,      // Used as a target only when explicitly overridden
   terminalGrowth: 0.025,      // ~GDP/inflation
   taxRate: 0.30,              // AU corporate rate (fallback if not derivable)
   costOfDebtFallback: 0.06,
-  stage1Growth: 0.04,         // FALLBACK only — normally derived from forward vs trailing EPS
-  exitMultiple: 12,           // FALLBACK terminal multiple on owner earnings — normally derived from the quality tier
+  stage1Growth: 0.04,         // Initial operating growth assumption
+  exitMultiple: 12,           // Diagnostic equity valuation multiple
   marginOfSafety: 0.30,       // standing 30% MOS (CLAUDE.md)
   discountRateFloor: 0.08,    // cost-of-equity floor (risk-free + minimum company premium)
   discountRateCeiling: 0.16,
@@ -43,62 +47,71 @@ export const QUALITY_MULTIPLES: Record<string, number> = {
   cyclical: 7,   // cyclical / declining (<8x)
 };
 
-/** Sector-level file overrides (kept minimal; extend as needed). */
-const SECTOR_OVERRIDES: Record<string, Partial<Record<AssumptionKey, number>>> = {
-  // e.g. "Financial Services": { terminalGrowth: 0.03 },
+export type ResolvedAssumptions = Record<AssumptionKey,Tagged>;
+export type AssumptionRow = {scope:string;key:string;value:number;note?:string|null;updatedAt?:string|null};
+export class InvalidAssumption extends Error {}
+
+export function isExplicit(tag: Tagged) {
+  return tag.source === "ticker" || tag.source === "sector" || tag.source === "global" ||
+    (tag.source === "default" && !!tag.note?.includes("db override"));
+}
+
+const policyBounds: Record<AssumptionKey,[number,number]> = {
+  riskFreeRate:[-0.1,1],equityRiskPremium:[0,1],requiredReturn:[0.0001,1],taxRate:[0,1],costOfDebtFallback:[0,1],
+  terminalGrowth:[-0.99,1],terminalRoe:[0.0001,10],roeFallback:[0.0001,10],targetNetMargin:[0.000001,1],
+  stage1Growth:[-0.99,10],stage1GrowthMin:[-0.99,10],stage1GrowthMax:[-0.99,10],
+  exitMultiple:[0.001,1000],exitMultipleMin:[0.001,1000],exitMultipleMax:[0.001,1000],
+  marginOfSafety:[0,0.9999],discountRateFloor:[0.0001,1],discountRateCeiling:[0.0001,1],
+  betaFloor:[-10,10],betaCap:[-10,10],
 };
 
-/**
- * Resolve the full assumption set for a ticker. DB rows (scope = ticker | sector
- * | "global") override file defaults; ticker beats sector beats global.
- */
-export function resolveAssumptions(
-  ticker: string,
-  sector?: string | null
-): Record<AssumptionKey, Tagged> {
-  // Start from file defaults.
-  const out = {} as Record<AssumptionKey, Tagged>;
-  (Object.keys(DEFAULTS) as AssumptionKey[]).forEach((k) => {
-    out[k] = { value: DEFAULTS[k], source: "default" };
-  });
+export function canonicalAssumptionKey(key:string): AssumptionKey {
+  const canonical = key === "exitMultipleEbit" ? "exitMultiple" : key;
+  if (!Object.hasOwn(DEFAULTS,canonical)) throw new InvalidAssumption("Unknown equity assumption " + key);
+  return canonical as AssumptionKey;
+}
 
-  // File sector overrides.
-  if (sector && SECTOR_OVERRIDES[sector]) {
-    for (const [k, v] of Object.entries(SECTOR_OVERRIDES[sector])) {
-      if (v != null) out[k as AssumptionKey] = { value: v, source: "sector" };
+export function validateEquityPolicy(policy:ResolvedAssumptions) {
+  for (const key of Object.keys(DEFAULTS) as AssumptionKey[]) {
+    const v = policy[key]?.value;
+    const [min,max] = policyBounds[key];
+    if (!Number.isFinite(v) || v < min || v > max) throw new InvalidAssumption(`${key} must be between ${min} and ${max}.`);
+  }
+  const ordered = (low:AssumptionKey,high:AssumptionKey) => {
+    if (policy[low].value > policy[high].value) throw new InvalidAssumption(`${low} must not exceed ${high}.`);
+  };
+  ordered("betaFloor","betaCap");
+  ordered("discountRateFloor","discountRateCeiling");
+  ordered("stage1GrowthMin","stage1Growth");
+  ordered("stage1Growth","stage1GrowthMax");
+  ordered("exitMultipleMin","exitMultiple");
+  ordered("exitMultiple","exitMultipleMax");
+  if (policy.terminalGrowth.value >= Math.min(policy.terminalRoe.value,policy.discountRateFloor.value))
+    throw new InvalidAssumption("Terminal growth must be below terminal ROE and the discount-rate floor.");
+}
+
+export function resolveAssumptionsFromRows(ticker:string,sector:string|null|undefined,rows:readonly AssumptionRow[]):ResolvedAssumptions {
+  const out = {} as ResolvedAssumptions;
+  for (const key of Object.keys(DEFAULTS) as AssumptionKey[]) out[key]={value:DEFAULTS[key],source:"default"};
+  const scopes: [string,AssumptionSource][] = [["global","global"]];
+  if (sector) scopes.push([sector,"sector"]);
+  if (ticker) scopes.push([ticker.toUpperCase(),"ticker"]);
+  for (const [scope,source] of scopes) {
+    const local = rows.filter(r => r.scope === scope);
+    for (const r of local) {
+      const key = canonicalAssumptionKey(r.key);
+      // An explicitly saved canonical key supersedes its older alias at the same scope.
+      if (r.key !== key && local.some(other => other.key === key)) continue;
+      out[key] = {value:r.value,source,scope,note:r.note || `Database override (${scope})`,
+        ...(r.updatedAt ? {updatedAt:r.updatedAt} : {})};
     }
   }
-
-  // DB overrides (global -> sector -> ticker, most specific last so it wins).
-  try {
-    const db = getDb();
-    const rows = db.select().from(valuationAssumptions).all();
-    const scopeRank: Record<string, number> = { global: 1 };
-    if (sector) scopeRank[sector] = 2;
-    scopeRank[ticker.toUpperCase()] = 3;
-    // Legacy DB rows may still use the pre-v2 key name.
-    const LEGACY_KEYS: Record<string, string> = { exitMultipleEbit: "exitMultiple" };
-    const best: Record<string, { value: number; rank: number; scope: string }> = {};
-    for (const r of rows) {
-      const rank = scopeRank[r.scope] ?? (r.scope === ticker.toUpperCase() ? 3 : 0);
-      if (rank === 0) continue; // not applicable to this ticker
-      const key = LEGACY_KEYS[r.key] ?? r.key;
-      if (!best[key] || rank >= best[key].rank) {
-        best[key] = { value: r.value, rank, scope: r.scope };
-      }
-    }
-    for (const [k, v] of Object.entries(best)) {
-      if (k in out) {
-        out[k as AssumptionKey] = {
-          value: v.value,
-          source: v.scope === "global" ? "default" : v.scope === sector ? "sector" : "ticker",
-          note: `db override (${v.scope})`,
-        };
-      }
-    }
-  } catch {
-    // table missing / DB error — fall back to file defaults silently
-  }
-
+  validateEquityPolicy(out);
   return out;
+}
+
+/** A database failure must abort the run. Otherwise a retry could silently value
+ * the same security under different assumptions. */
+export function resolveAssumptions(ticker:string,sector?:string|null):ResolvedAssumptions {
+  return resolveAssumptionsFromRows(ticker,sector,getDb().select().from(valuationAssumptions).all());
 }

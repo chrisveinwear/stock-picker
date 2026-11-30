@@ -6,6 +6,7 @@
 import fs from "fs";
 import path from "path";
 import matter from "gray-matter";
+import { getDb } from "@/db";
 
 const REPORTS_DIR = path.join(process.cwd(), "reports");
 
@@ -68,6 +69,7 @@ function reportFiles(dirName: string) {
 }
 
 export function listReports() {
+  getDb({});
   if (!fs.existsSync(REPORTS_DIR)) return [];
   return fs.readdirSync(REPORTS_DIR).flatMap(reportFiles).sort((a,b) => b.date.localeCompare(a.date));
 }
@@ -75,6 +77,7 @@ export function listReports() {
 export function filesForTicker(ticker: string) {
   ticker = ticker.trim().toUpperCase();
   if (!validTicker(ticker)) return [];
+  getDb({ticker});
   // Older equities share the bare directory with any commodity of that name.
   const dirs = new Set([ticker, ticker.replace(/\.AX$/, "")]);
   return [...dirs].flatMap(reportFiles).filter(f => f.ticker === ticker)

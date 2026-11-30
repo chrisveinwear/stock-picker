@@ -1,5 +1,7 @@
-import { converted, getReferenceRate } from "./fx";
-import { reportAmounts, reportCurrency, thresholdCurrency } from "./report-currency";
+import { trustedReportThresholds, VERIFIED_REPORT_SOURCE } from "./verified-report";
+import { converted } from "./fx";
+import { marginOfSafetyPct } from "./mos";
+import { reportAmounts, type FairValueBasis } from "./report-currency";
 import { getReportsByTicker } from "./report-store";
 /**
  * Report history — the persistent memory layer.
@@ -16,25 +18,17 @@ import { eq, desc } from "drizzle-orm";
 
 export type ReportSnapshot = {
   reportDate: string;
-
+  generatedBy?: string | null;
   verdict: string | null;
+  fairValue?: number | null;
+  valuationRunId?: string | null;
+  fairValueBasis?: FairValueBasis;
   intrinsicValueLow: number | null;
   intrinsicValueHigh: number | null;
   marginOfSafety: number | null;
   buyBelow: number | null;
   sellAbove: number | null;
 };
-
-/** Midpoint intrinsic value, the single number we track as "fair value" over time. */
-export function fairValue(s: {
-  intrinsicValueLow?: number | null;
-  intrinsicValueHigh?: number | null;
-}): number | null {
-  const lo = s.intrinsicValueLow;
-  const hi = s.intrinsicValueHigh;
-  if (lo != null && hi != null) return (lo + hi) / 2;
-  return hi ?? lo ?? null;
-}
 
 /** Prior reports for a ticker, newest first, optionally excluding a given date. */
 export function getReportHistory(
@@ -45,8 +39,10 @@ export function getReportHistory(
   const rows = db
     .select({
       reportDate: researchReports.reportDate,
-
+      generatedBy: researchReports.generatedBy,
       verdict: researchReports.verdict,
+      fairValue: researchReports.fairValue,
+      valuationRunId: researchReports.valuationRunId,
       intrinsicValueLow: researchReports.intrinsicValueLow,
       intrinsicValueHigh: researchReports.intrinsicValueHigh,
       marginOfSafety: researchReports.marginOfSafety,
@@ -68,13 +64,19 @@ export async function getReportHistoryAud(ticker: string, rows = getReportHistor
   const files = getReportsByTicker(ticker);
   return Promise.all(rows.map(async row => {
     const fm = files.find(f => (f.frontmatter.reportDate ?? f.frontmatter.date ?? f.filePath.slice(-13, -3)) === row.reportDate)?.frontmatter;
-    const rate = fm ? (await reportAmounts(fm, row.reportDate)).rate : ticker.endsWith(".AX") ? 1 : null;
-    const thresholdBase = fm && thresholdCurrency(fm, row.buyBelow, row.sellAbove);
-    const thresholdRate = fm && thresholdBase && thresholdBase !== reportCurrency(fm)
-      ? (await getReferenceRate(thresholdBase, "AUD", row.reportDate))?.rate ?? null : rate;
-    return { ...row, intrinsicValueLow: converted(row.intrinsicValueLow, rate),
+    const matched = fm && !fm.archiveIdentityWarning &&
+      (row.generatedBy === VERIFIED_REPORT_SOURCE) === (fm.generatedBy === VERIFIED_REPORT_SOURCE) &&
+      (row.valuationRunId ?? null) === (fm.valuationRunId ?? null);
+    const amounts = matched ? await reportAmounts(fm, row.reportDate) : null;
+    const rate = amounts?.rate ?? null;
+    const thresholds = trustedReportThresholds({ ...row, ticker, generatedBy: row.generatedBy ?? null }, fm, row.reportDate);
+    const fairValue = amounts?.fairValue ?? null;
+    return { ...row, fairValue, fairValueBasis: amounts?.fairValueBasis ?? null,
+      marginOfSafety: amounts?.spot != null ? marginOfSafetyPct(fairValue, amounts.spot)
+        : amounts?.fairValueBasis === "legacy range" ? row.marginOfSafety : null,
+      intrinsicValueLow: converted(row.intrinsicValueLow, rate),
       intrinsicValueHigh: converted(row.intrinsicValueHigh, rate),
-      buyBelow: converted(row.buyBelow, thresholdRate), sellAbove: converted(row.sellAbove, thresholdRate) };
+      buyBelow: thresholds?.buyBelow ?? null, sellAbove: thresholds?.sellAbove ?? null };
   }));
 }
 
@@ -86,11 +88,11 @@ export function formatHistoryForPrompt(ticker: string, history: ReportSnapshot[]
   if (!history.length) return "";
 
   const lines = history.map((h) => {
-    const fv = fairValue(h);
+    const fv = h.fairValue;
     const parts = [
       h.reportDate,
       h.verdict ? `verdict=${h.verdict}` : null,
-      fv != null ? `fairValue=${fv.toFixed(2)}` : null,
+      fv != null ? `${h.fairValueBasis === "legacy range" ? "legacyRangeReference" : "fairValue"}=${fv.toFixed(2)}` : null,
       h.intrinsicValueLow != null && h.intrinsicValueHigh != null
         ? `IV=${h.intrinsicValueLow}–${h.intrinsicValueHigh}`
         : null,
@@ -127,8 +129,7 @@ export function detectMaterialChange(
   prev: ReportSnapshot | null,
   curr: {
     verdict?: string | null;
-    intrinsicValueLow?: number | null;
-    intrinsicValueHigh?: number | null;
+    modelFairValue?: number | null;
   },
   opts?: { fvThresholdPct?: number }
 ): MaterialChange[] {
@@ -136,8 +137,8 @@ export function detectMaterialChange(
   const threshold = opts?.fvThresholdPct ?? FV_MATERIAL_PCT;
   const changes: MaterialChange[] = [];
 
-  const prevFv = fairValue(prev);
-  const newFv = fairValue(curr);
+  const prevFv = prev.fairValueBasis === "legacy range" ? null : prev.fairValue ?? null;
+  const newFv = curr.modelFairValue ?? null;
 
   if (prev.verdict && curr.verdict && prev.verdict !== curr.verdict) {
     changes.push({
@@ -171,7 +172,8 @@ export async function getFairValueSeries(ticker: string) {
     .map((h) => ({
       date: h.reportDate,
       verdict: h.verdict,
-      fairValue: fairValue(h),
+      fairValue: h.fairValue ?? null,
+      fairValueBasis: h.fairValueBasis,
       intrinsicValueLow: h.intrinsicValueLow,
       intrinsicValueHigh: h.intrinsicValueHigh,
       buyBelow: h.buyBelow,

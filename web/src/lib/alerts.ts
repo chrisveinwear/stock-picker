@@ -10,7 +10,7 @@ export type Alert = {
   currentPrice: number;
   targetPrice: number;
   alertType: "buy_zone" | "sell_zone";
-  /** Percent discount to the IV midpoint (lib/mos.ts convention), e.g. 12.5. */
+  /** Percent discount to the fair value used by the model or the manual entry. */
   marginOfSafety: number | null;
   source: "manual" | "research";
 };
@@ -55,7 +55,7 @@ export async function checkAlerts(snapshot?: ResearchAlert[]): Promise<Alert[]> 
         ticker: r.ticker, companyName: r.companyName ?? null, currentPrice: r.currentPrice, targetPrice,
         alertType: r.zone === "buy" ? "buy_zone" : "sell_zone",
         source: r.zone === "sell" ? "research" : r.source,
-        marginOfSafety: r.zone === "buy" ? marginOfSafetyPct(r.intrinsicValueLow, r.intrinsicValueHigh, r.currentPrice) : null,
+        marginOfSafety: r.zone === "buy" ? marginOfSafetyPct(r.fairValue, r.currentPrice) : null,
       };
       triggered.push(alert);
       if (!alreadyLoggedRecently(db, r.ticker, alert.alertType)) {

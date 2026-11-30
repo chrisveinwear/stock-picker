@@ -15,6 +15,9 @@ function num(v: number | null | undefined): string {
  */
 export default async function ValuationCard({ sidecar, reportRate, date }: { sidecar: ValuationSidecar; reportRate: number | null; date: string }) {
   const raw = sidecar.model;
+  if (!raw.ok && raw.kind === "equity") {
+    return <p className="text-sm text-amber-300">Valuation withheld. {raw.eligibility?.reasons.join(" ") || raw.warnings.join(" ")}</p>;
+  }
   const modelCurrency = raw.currency.split("/")[0];
   const modelRate = sidecar.fx?.base === modelCurrency && sidecar.fx.quote === "AUD"
     ? sidecar.fx : await getReferenceRate(modelCurrency, "AUD", date);
@@ -47,7 +50,7 @@ export default async function ValuationCard({ sidecar, reportRate, date }: { sid
     <Card className="bg-zinc-900 border-zinc-800">
       <CardContent className="pt-5 pb-4">
         <div className="flex items-center justify-between mb-4">
-          <p className="text-xs text-zinc-400 uppercase tracking-wider font-medium">Valuation &amp; Reconciliation</p>
+          <p className="text-xs text-zinc-400 uppercase tracking-wider font-medium">Valuation model</p>
           <span className="text-[10px] font-mono text-zinc-500 border border-zinc-700 rounded px-1.5 py-0.5">
             model {m.modelVersion}
           </span>
@@ -55,14 +58,14 @@ export default async function ValuationCard({ sidecar, reportRate, date }: { sid
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {tile(isCommodity ? "Incentive price (fair)" : "Code model FV", fmt(m.codeFairValue), `range ${fmt(m.codeIvLow)}–${fmt(m.codeIvHigh)}`)}
-          {tile("Report (reconciled)", fmtAud(llmFair), reportRange)}
+          {sidecar.llm && tile("Archived report estimate", fmtAud(llmFair), reportRange)}
           {isCommodity
-            ? tile("Spot vs incentive", m.spotVsIncentivePct == null ? "n/a" : `${m.spotVsIncentivePct > 0 ? "+" : ""}${m.spotVsIncentivePct.toFixed(0)}%`, `zone: ${m.verdictZone}`)
+            ? tile("Price vs incentive", m.spotVsIncentivePct == null ? "n/a" : `${m.spotVsIncentivePct > 0 ? "+" : ""}${m.spotVsIncentivePct.toFixed(0)}%`, `zone: ${m.verdictZone}`)
             : tile("Analyst target", fmt(m.analystTargetMean))}
           <div className="bg-zinc-950/40 rounded-lg p-3 border border-zinc-800">
-            <p className="text-[10px] uppercase tracking-wide text-zinc-500">Report vs code</p>
-            <p className={`text-lg font-bold mt-0.5 ${divColor}`}>{div == null ? "n/a" : `${div > 0 ? "+" : ""}${div.toFixed(1)}%`}</p>
-            <p className="text-xs text-zinc-500 mt-0.5">{isCommodity ? "spot" : "price"} {fmt(m.price)}</p>
+            <p className="text-[10px] uppercase tracking-wide text-zinc-500">{sidecar.llm ? "Report vs code" : "Market observation"}</p>
+            <p className={`text-lg font-bold mt-0.5 ${divColor}`}>{sidecar.llm ? (div == null ? "n/a" : `${div > 0 ? "+" : ""}${div.toFixed(1)}%`) : sidecar.market?.symbol ?? "Data unavailable"}</p>
+            <p className="text-xs text-zinc-500 mt-0.5">{isCommodity && sidecar.market?.instrument === "futures proxy" ? "futures proxy" : "price"} {fmt(m.price)}</p>
           </div>
         </div>
 
@@ -72,14 +75,14 @@ export default async function ValuationCard({ sidecar, reportRate, date }: { sid
               <p>
                 <span className="text-zinc-500">Cost curve:</span> AISC 50th {fmt(m.costCurve.aisc50)} · AISC 90th {fmt(m.costCurve.aisc90)} · incentive {fmt(m.costCurve.incentivePrice)}
               </p>
-              <p>
-                <span className="text-zinc-500">Zones:</span> buy &lt; {fmt(m.buyBelow)} · avoid &gt; {fmt(m.sellAbove)} · thesis {m.costCurve.thesis}
-              </p>
+              {sidecar.dbThresholds && <p>
+                <span className="text-zinc-500">Published zones:</span> buy ≤ {fmt(m.buyBelow)} · avoid ≥ {fmt(m.sellAbove)}
+              </p>}
             </>
           ) : (
             <>
               <p>
-                <span className="text-zinc-500">Methods:</span> DCF {fmt(m.methods.dcf)} · OE×{m.ownerEarningsMultiple} {fmt(m.methods.ownerEarningsMultiple)} · Graham {fmt(m.methods.graham)} · implied growth {m.methods.impliedGrowth == null ? "n/a" : (m.methods.impliedGrowth * 100).toFixed(1) + "%"}
+                <span className="text-zinc-500">Methods:</span> DCF {fmt(m.methods.dcf)} · OE×{m.ownerEarningsMultiple} {fmt(m.methods.ownerEarningsMultiple)} · Graham {fmt(m.methods.graham)} · implied growth {m.reverseGrowth && m.reverseGrowth.status !== "solved" ? m.reverseGrowth.status.replace("-", " ") : m.methods.impliedGrowth == null ? "n/a" : (m.methods.impliedGrowth * 100).toFixed(1) + "%"}
               </p>
               <p>
                 {/* dcf-v1 sidecars stored `wacc`; v2 stores the CAPM cost of equity as `discountRate`. */}
@@ -93,6 +96,7 @@ export default async function ValuationCard({ sidecar, reportRate, date }: { sid
           )}
         </div>
 
+        {m.kind === "equity" && m.eligibility && !m.eligibility.eligible && <p className="mt-3 text-xs text-amber-300">Alert thresholds withheld. {m.eligibility.reasons.join(" ")}</p>}
         <details className="mt-3">
           <summary className="text-[11px] text-zinc-500 cursor-pointer hover:text-zinc-300">Assumptions &amp; sources</summary>
           <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 text-[11px] font-mono text-zinc-400">

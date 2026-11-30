@@ -1,0 +1,476 @@
+[
+  {
+    "ticker": "A2M.AX",
+    "issuer": "The a2 Milk Company Limited",
+    "publishedAt": "2026-08-17",
+    "currency": "NZD",
+    "scale": 1,
+    "url": "https://assets-au-01.kc-usercontent.com/bca3e5d5-83bd-02bf-1c27-acb036630e5b/34913ff7-ef71-4f17-bdad-f8dc25ec4433/FY26%20Annual%20Report.pdf",
+    "reference": "Consolidated statement of comprehensive income: continuing sales and separate $2.648m other revenue. Headline revenue includes both. Net income is for owners including the discontinued activity, not group NPAT of $111.118m. Cash flow includes discontinued activities. Pōkeno acquisition and MVM disposal occurred in FY26. The margin pairs continuing revenue with continuing earnings attributable to the matching interest. Total attributable profit is preserved in this reference. Total attributable profit 113,584,000 NZD, continuing profit 207,493,000. Continuing sales exclude MVM while all-operation owner profit includes its disposal and loss. Note B5 (EPS) identifies comparable continuing owners’ profit. Consolidated CFO includes the discontinued operation; note E3 reports its $2.968m operating outflow. PPE $73.477m + intangibles $10.829m + $2.133m investment property held for rental income. Rent is recognised in other revenue and included in continuing profit. Core PPE and intangible spend alone is $84.306m. All amounts are group cash flows and include discontinued activities.",
+    "periods": [
+      {
+        "start": "2024-07-01",
+        "end": "2025-06-30",
+        "facts": {
+          "netIncome": 220313000
+        }
+      },
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 1972235000,
+          "netIncome": 207493000,
+          "operatingCashFlow": 133144000,
+          "capitalExpenditure": -86439000,
+          "leasePrincipal": -5659000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "AMC.AX",
+    "issuer": "Amcor plc",
+    "publishedAt": "2026-08-14",
+    "currency": "USD",
+    "scale": 1,
+    "url": "https://www.sec.gov/Archives/edgar/data/1748790/000174879026000022/amcr-20260630.htm",
+    "reference": "Form 10-K, consolidated US GAAP net sales, net income attributable to Amcor plc and consolidated operating cash flow. Includes the Berry combination. The filing discusses the 1-for-5 reverse share split. FY26 contains a full year of Berry whereas FY25 includes only the post-acquisition period; do not fit same-perimeter revenue growth without the pro forma comparison. ASX quote is a CHESS Depositary Interest (CDI), USD accounts relate to consolidated ordinary shares. Use share and per-unit observations on the 1-for-5 post-split basis. Consolidated cash flow statement combines gross PP&E and other intangible purchases in a single cash line.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 23506000000,
+          "netIncome": 1106000000,
+          "operatingCashFlow": 2151000000,
+          "capitalExpenditure": -922000000,
+          "leasePrincipal": -16000000,
+          "assetDisposalProceeds": 73000000
+        }
+      }
+    ],
+    "forecastCalendarChange": {
+      "publishedAt": "2026-09-29",
+      "url": "https://www.sec.gov/Archives/edgar/data/1748790/000174879026000025/amcr-20260929.htm",
+      "firstComparableAnnualEnd": "2027-12-31",
+      "reason": "Amcor changed its financial year end from June to December with a six-month 2026 transition. A June-anniversary annual forecast would use the wrong periods. Valuation requires a comparable full year or an explicit transition forecast."
+    },
+    "materialEvents": [
+      {
+        "publishedAt": "2026-01-15",
+        "effectiveDate": "2026-01-14",
+        "description": "1-for-5 reverse share split, with shares and ASX CDIs trading split-adjusted.",
+        "url": "https://www.amcor.com/news/amcor-completes-one-for-five-reverse-stock-split"
+      },
+      {
+        "publishedAt": "2026-08-14",
+        "effectiveDate": "2026-07-01",
+        "description": "Board decision on 1 May changed fiscal year to December. July through December 2026 is an abbreviated transition period; first full annual year closes 31 December 2027. June-anniversary projections or growth from a six-month stub are not comparable.",
+        "url": "https://www.sec.gov/Archives/edgar/data/1748790/000174879026000022/amcr-20260630.htm"
+      }
+    ]
+  },
+  {
+    "ticker": "APA.AX",
+    "issuer": "APA Group",
+    "publishedAt": "2026-08-20",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://admin.apa.com.au/media/no3bvy1y/fy26-annual-report.pdf",
+    "reference": "Income statement revenue is $2,977m. Headline statutory total $3,003m includes $26m equity-accounted earnings. Note 4: segment contract revenue $2,992m plus non-contract revenue $24m arithmetically reconciles to vendor $3,016m before segment-to-statutory adjustments. Not interchangeable. Parent-unitholder NPAT $207m, all stapled holders $234m. Net cash flow is consolidated. Consolidated revenue, equity-accounted earnings, pass-through revenue and profit attributable to both stapled trusts require distinct treatment. Parent-only profit does not cover the entire stapled security. A stapled security holds one unit each in APA Infrastructure Trust and APA Investment Trust. Net profit for all stapled unitholders totals $234m. PPE $824m plus intangible assets $21m. The $824m includes $198m of advanced project funding classified on the balance sheet as a prepayment; includes growth capex.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "netIncome": 207000000,
+          "operatingCashFlow": 1252000000,
+          "capitalExpenditure": -845000000,
+          "borrowingProceeds": 2150000000,
+          "borrowingsRepaid": -1195000000,
+          "leasePrincipal": -17000000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "CKF.AX",
+    "issuer": "Collins Foods Limited",
+    "publishedAt": "2026-06-30",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://www.marketindex.com.au/data-api/api/v1/announcements/XASX%3ACKF%3A2A1680269/pdf/inline/fy26-appendix-4e-and-annual-report",
+    "reference": "Appendix 4E, consolidated income and cash flow statements. 53 weeks to 3 May 2026; the previous 52-week period ended 27 April 2025. Continuing revenue and profit attributable to members. The vendor period label of 30 April is not the fiscal closing date. The margin pairs continuing revenue with continuing earnings attributable to the matching interest. Total attributable profit is preserved in this reference. Total attributable profit 44,154,000 AUD, continuing profit 47,093,000. Sales are continuing. $47.093m is attributable statutory continuing profit, and the $44.154m total includes the $2.939m discontinued Taco Bell loss. The fiscal year has 53 weeks; the comparative year has 52. PPE $51.908m plus intangibles $2.534m, gross group cash expenditure. The consolidated cash flow includes discontinued Taco Bell operations.",
+    "periods": [
+      {
+        "start": "2024-04-29",
+        "end": "2025-04-27",
+        "vendorEnd": "2025-04-30",
+        "facts": {
+          "netIncome": 12378000
+        }
+      },
+      {
+        "start": "2025-04-28",
+        "end": "2026-05-03",
+        "facts": {
+          "totalRevenue": 1592618000,
+          "netIncome": 47093000,
+          "operatingCashFlow": 150112000,
+          "capitalExpenditure": -54442000,
+          "borrowingProceeds": 3519000,
+          "borrowingsRepaid": -32864000,
+          "leasePrincipal": -57929000,
+          "assetDisposalProceeds": 1394000
+        },
+        "vendorEnd": "2026-04-30"
+      }
+    ]
+  },
+  {
+    "ticker": "CSL.AX",
+    "issuer": "CSL Limited",
+    "publishedAt": "2026-08-18",
+    "currency": "USD",
+    "scale": 1,
+    "url": "https://investors.csl.com/pdf/be88bd1b-9d53-409a-9d6e-43da41dae1d5/CSL-Statutory-Accounts-for-FY2026.pdf",
+    "reference": "Consolidated income statement and note 2. Total operating revenue $15,797m. Revenue from contracts with customers $15,698m matches vendor. Net loss attributable to CSL shareholders $2,579m. The reporting currency is USD. Restructuring and impairments of $7,923m pretax, or $5,416m in the issuer’s after-tax underlying reconciliation, dominate the reported loss. The issuer’s $3,098m underlying NPAT should not automatically replace audited income. Cash flow includes noncontrolling interests. PPE $646m plus intangibles $631m. Separately classified other assets $3m are not identified as PPE or intangibles.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 15698000000,
+          "netIncome": -2579000000,
+          "operatingCashFlow": 3512000000,
+          "capitalExpenditure": -1277000000,
+          "borrowingProceeds": 225000000,
+          "borrowingsRepaid": -695000000,
+          "leasePrincipal": -97000000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "DMP.AX",
+    "issuer": "Domino’s Pizza Enterprises Limited",
+    "publishedAt": "2026-08-26",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://www.dominospizzaenterprises.com/s/260826-FY26-Appendix-4E-Annual-Report-85ay.pdf",
+    "reference": "FY26 consolidated revenue includes $6.121m of interest. Goods $1,538.983m plus franchise and services $500.959m equals vendor operating sales. Net loss is attributable to parent owners. Vendor 30 June date differs from the true Sunday period end. FY26 continuing statutory profit is a loss and includes impairment, asset write-down and other significant items and effects of store closures. Issuer-defined underlying earnings are a separate measure. PPE $13.832m plus intangibles $21.059m; excludes $3.7m store acquisitions, franchisee loans, subsidiary proceeds and asset disposal proceeds.",
+    "periods": [
+      {
+        "start": "2025-06-30",
+        "end": "2026-06-28",
+        "facts": {
+          "totalRevenue": 2039942000,
+          "netIncome": -134159000,
+          "operatingCashFlow": 226709000,
+          "capitalExpenditure": -34891000,
+          "borrowingProceeds": 519274000,
+          "borrowingsRepaid": -667226000,
+          "leasePrincipal": -136374000
+        },
+        "vendorEnd": "2026-06-30"
+      }
+    ]
+  },
+  {
+    "ticker": "DXS.AX",
+    "issuer": "Dexus",
+    "publishedAt": "2026-08-20",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://www.dexus.com/content/dam/dexus/documents/corporate/sustainability/sustainability-reports/2026/dxs-2026-annual-report.pdf",
+    "reference": "Revenue from ordinary activities $710m includes $47.9m interest. Property, development and management fees/other revenue sum to $662.1m. Parent unitholder profit $610.4m, all-entity profit $482.2m; stapled trust common-equity allocation matters and cash flow is consolidated. Fair-value revaluations and equity-accounted investments affect statutory earnings and revenue scope. DXS is a stapled real-estate group; parent-unitholder earnings are not group-wide stapled earnings. Dexus Property Trust and Dexus Operations Trust form the stapled security. Earnings for basic stapled-security EPS are $482.9m; profit for the whole consolidated group is $482.2m, and the parent-trust amount is $610.4m. The latter two do not measure income attributable to listed stapled holders. Investment-property capex $40.3m + PPE $33.0m + intangibles $0.5m. Development/inventory payments of $23.8m are already in CFO; equity-accounted and fair-value investments, sale proceeds and returns of capital are separately disclosed.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 662100000,
+          "netIncome": 610400000,
+          "operatingCashFlow": 545500000,
+          "capitalExpenditure": -73800000,
+          "borrowingProceeds": 3397900000,
+          "borrowingsRepaid": -3504700000,
+          "leasePrincipal": -5400000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "EDV.AX",
+    "issuer": "Endeavour Group Limited",
+    "publishedAt": "2026-08-24",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://cdn-api.markitdigital.com/apiman-gateway/ASX/asx-research/1.0/file/2924-03124517-2A1691227",
+    "reference": "Consolidated 52-week sales of goods/services, net profit attributable to equity holders and cash from operations. Vendor 30 June date differs from the 28 June fiscal close. The $52m parent profit includes $372m pretax significant items. Issuer-reported underlying NPAT of $363m is a distinct non-statutory measure. The fiscal year has 52 weeks. Direct combined PP&E and intangible purchases. Excludes proceeds on asset sales and purchases of businesses.",
+    "periods": [
+      {
+        "start": "2025-06-30",
+        "end": "2026-06-28",
+        "facts": {
+          "totalRevenue": 12212000000,
+          "netIncome": 52000000,
+          "operatingCashFlow": 891000000,
+          "capitalExpenditure": -494000000,
+          "borrowingProceeds": 5150000000,
+          "borrowingsRepaid": -4940000000,
+          "leasePrincipal": -329000000,
+          "assetDisposalProceeds": 36000000
+        },
+        "vendorEnd": "2026-06-30"
+      }
+    ]
+  },
+  {
+    "ticker": "GNG.AX",
+    "issuer": "GR Engineering Services Limited",
+    "publishedAt": "2026-08-24",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://cdn-api.markitdigital.com/apiman-gateway/ASX/asx-research/1.0/file/2924-03124838-6A1339854",
+    "reference": "Annual financial report and Appendix 4E, consolidated statements in dollars, notes 5 and 9. Profit attributable to owners. Cash interest appears in financing. The annual cash flow statement shows no draw/repayment of debt beyond lease payments. A capital raising announced 24 August postdates the closing financial statements. FY26 project activity and operating working capital use the pre-raising funding structure. Placement/SPP proceeds and changes to shares require a current denominator. Direct PPE cash purchases. No intangible purchases are shown in consolidated investing cash flow.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 493163782,
+          "netIncome": 39032701,
+          "operatingCashFlow": 62661501,
+          "capitalExpenditure": -3241502,
+          "leasePrincipal": -3252452,
+          "assetDisposalProceeds": 236986,
+          "financingInterest": -658976
+        }
+      }
+    ],
+    "materialEvents": [
+      {
+        "publishedAt": "2026-08-26",
+        "effectiveDate": "2026-09-02",
+        "description": "Successful $100m placement; settlement scheduled 1 September and allotment scheduled 2 September. Historical shares and cash predate this funding.",
+        "url": "https://www.marketindex.com.au/data-api/api/v1/announcements/XASX%3AGNG%3A6A1340326/pdf/inline/successful-completion-of-100-million-placement"
+      },
+      {
+        "publishedAt": "2026-09-29",
+        "effectiveDate": "2026-09-30",
+        "description": "Successful additional $10m SPP; approximately 1.6m new ordinary shares at $6.10 scheduled to issue on 30 September.",
+        "url": "https://company-announcements.afr.com/asx/gng/1f6b10f5-bb89-11f1-a53a-d23d09c8d228.pdf"
+      }
+    ]
+  },
+  {
+    "ticker": "JHX.AX",
+    "issuer": "James Hardie Industries plc",
+    "publishedAt": "2026-05-19",
+    "currency": "USD",
+    "scale": 1,
+    "url": "https://www.sec.gov/Archives/edgar/data/1159152/000115915226000045/jhx-20260331.htm",
+    "reference": "Consolidated fiscal 2026 Form 10-K, net sales, net income and operating cash flow in USD millions. Period includes the AZEK acquisition. Acquisition cash and debt flows are material and should not be extrapolated. June 2025-quarter results predate the 1 July 2025 AZEK acquisition. FY26 includes nine months of AZEK, incremental debt and acquisition-related expense. Unadjusted year-on-year margins/growth mix different businesses. ASX quotes CDI units versus USD consolidated ordinary shares. Acquisition financing and equity consideration changed the pre-acquisition capital base. Form 10-K presents $383.9m PP&E purchases and $6.1m separately classified capitalized interest. The operating-asset capex field uses gross PP&E purchases. Combined project investment including that financing cost was $390.0m. The capitalized interest payment must be counted once in a complete owner-cash bridge.",
+    "periods": [
+      {
+        "start": "2025-04-01",
+        "end": "2026-03-31",
+        "facts": {
+          "totalRevenue": 4835800000,
+          "netIncome": 104000000,
+          "operatingCashFlow": 589800000,
+          "capitalExpenditure": -383900000,
+          "borrowingProceeds": 4330000000,
+          "borrowingsRepaid": -918600000,
+          "leasePrincipal": -4800000,
+          "assetDisposalProceeds": 108200000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "NEM.AX",
+    "issuer": "Newmont Corporation",
+    "publishedAt": "2026-02-19",
+    "currency": "USD",
+    "scale": 1,
+    "url": "https://www.sec.gov/Archives/edgar/data/1164727/000116472726000010/nem-20251231.htm",
+    "reference": "2025 Form 10-K, consolidated statements of operations. Sales and net income attributable to Newmont stockholders. The 2026 calendar fiscal year had not ended on 30 November. Consolidated statutory cash from operations, US$10,334m continuing and nil discontinued. Includes non-controlling interests. US$3,035m is explicitly additions to property, plant and mine development; other investing cash outflows are not disaggregated into intangibles, so combined capex is unset.",
+    "periods": [
+      {
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "facts": {
+          "totalRevenue": 22669000000,
+          "netIncome": 7085000000,
+          "operatingCashFlow": 10334000000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "NHF.AX",
+    "issuer": "nib holdings limited",
+    "publishedAt": "2026-08-24",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://www.nib.com.au/docs/2026-annual-report",
+    "reference": "Continuing ordinary-activities revenue per Appendix 4E: insurance revenue 3,657.7m, other underwriting revenue 4.4m, other income 82.8m, investment income 59.1m and finance income 0.1m. The distinct group revenue KPI is 3,822.8m. Vendor 3,775.6m has no established equivalent definition. Consolidated profit attributable to nib shareholders is 187.5m, including discontinued operations. Group net profit including the foundation is 186.9m. Consolidated statement of cash flows, note 8. CFO includes interest received and paid, tax and reinsurance. Payments for PPE and intangibles are disclosed jointly (A$34.4m outflow). Group consolidated including the charitable foundation and discontinued activities.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "netIncome": 187500000,
+          "operatingCashFlow": 199100000,
+          "capitalExpenditure": -34400000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "ORA.AX",
+    "issuer": "Orora Limited",
+    "publishedAt": "2026-08-13",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://cdn-api.markitdigital.com/apiman-gateway/ASX/asx-research/1.0/file/2924-03120634-3A698716",
+    "reference": "Appendix 4E and annual financial statements, revenue from continuing operations and statutory loss attributable to owners including the glass impairment. No reported FY26 discontinued operations revenue or profit. Consolidated cash flow statement, printed p. 119. FY26 discontinued operating cash is nil. Payments for PPE and intangible assets are reported jointly at A$194.3m outflow; asset disposals and the separate A$1.7m discontinued investing outflow are excluded.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 2225900000,
+          "netIncome": -616600000,
+          "operatingCashFlow": 273700000,
+          "capitalExpenditure": -194300000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "RDX.AX",
+    "issuer": "Redox Limited",
+    "publishedAt": "2026-08-27",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://wcsecure.weblink.com.au/pdf/RDX/03127288.pdf",
+    "reference": "Consolidated statement of profit or loss, operating revenue and profit attributable to owners. Source amounts are A$ thousands. The cited annual report was published 27 August; preliminary financial results had been released 20 August. Consolidated cash flow statement and notes 16, 35, A$ thousands. PPE payments were A$3.393m. The only intangible asset was goodwill, unchanged without additions. FY26 A$11.957m contingent business acquisition payment is separate.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 1330214000,
+          "netIncome": 91912000,
+          "operatingCashFlow": 87808000,
+          "capitalExpenditure": -3393000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "SKC.AX",
+    "issuer": "SkyCity Entertainment Group Limited",
+    "publishedAt": "2026-08-20",
+    "currency": "NZD",
+    "scale": 1,
+    "url": "https://www.skycityentertainmentgroup.com/media/wombx0ml/skycity-annual-report-2026.pdf",
+    "reference": "Consolidated income statement. Operating revenue excludes NZ$65.240m of other income. The headline total including other income is NZ$878.891m; earnings attributable to the parent are NZ$18.233m. Consolidated cash flow statement, NZ$ thousands. PPE purchases NZ$102.967m and intangible purchases NZ$10.660m. Separate investment property additions NZ$0.043m are excluded from the PPE-plus-intangibles definition.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 813651000,
+          "netIncome": 18233000,
+          "operatingCashFlow": 121676000,
+          "capitalExpenditure": -113627000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "SPK.AX",
+    "issuer": "Spark New Zealand Limited",
+    "publishedAt": "2026-08-20",
+    "currency": "NZD",
+    "scale": 1,
+    "url": "https://investors.sparknz.co.nz/FormBuilder/_Resource/_module/gXbeer80tkeL4nEaF-kwFA/doc/FY26_Annual_Report.pdf",
+    "reference": "Note 2.2, consolidated operating revenues from continuing operations. Excludes NZ$312m other gains. Statutory net earnings of NZ$499m include NZ$13m from the discontinued data centre business. Continuing earnings were NZ$486m. The margin pairs continuing revenue with continuing earnings attributable to the matching interest. Total attributable profit is preserved in this reference. Total attributable profit 499,000,000 NZD, continuing profit 486,000,000. Consolidated cash flows, NZ$m, include the discontinued data centre business (NZ$13m operating inflow) and NZ$238m net from the IFP receivables sale. NZ$374m purchases include PPE, non-spectrum intangibles and capacity. Separate NZ$1m spectrum, NZ$62m of assets held for sale and NZ$6m capitalised interest are classified separately. Cash capex withheld pending scope reconciliation.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 3637000000,
+          "netIncome": 486000000,
+          "operatingCashFlow": 1044000000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "STO.AX",
+    "issuer": "Santos Limited",
+    "publishedAt": "2026-02-18",
+    "currency": "USD",
+    "scale": 1,
+    "url": "https://announcements.asx.com.au/asxpdf/20260218/pdf/06wflhknb5p46h.pdf",
+    "reference": "Appendix 4E revenue from ordinary activities equals consolidated product sales. Additional customer-contract revenue of US$143m is separately reported (US$5,082m together). The vendor US$4,951m reconciles to neither definition, so do not replace without a consistent series. Net earnings attributable to owners are US$818m. The 2026 calendar fiscal year had not ended on 30 November. Consolidated cash flows, US$m. Operating cash includes operating borrowing costs and tax. Investing separately reports US$121m exploration, US$1,918m oil and gas assets, US$17m other PPE and US$257m borrowing costs. No clean comparable PPE-plus-intangibles subtotal.",
+    "periods": [
+      {
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "facts": {
+          "netIncome": 818000000,
+          "operatingCashFlow": 2813000000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "TLS.AX",
+    "issuer": "Telstra Group Limited",
+    "publishedAt": "2026-08-13",
+    "currency": "AUD",
+    "scale": 1,
+    "url": "https://cdn-api.markitdigital.com/apiman-gateway/ASX/asx-research/1.0/file/2924-03120551-3A698698",
+    "reference": "Note 2.2, customer-contract revenue is the direct vendor match. Group total revenue excluding finance income is A$22,937m, including A$430m from other sources. Profit attributable to Telstra Group shareholders is A$2,241m; net profit including non-controlling interests is A$2,406m. Consolidated Telstra Group cash flow statement, A$m. CFO is after tax and before financing interest. Operating cash includes controlled entities with non-controlling interests. Before-investments capex is A$2,609m PPE plus A$1,296m intangible purchases.",
+    "periods": [
+      {
+        "start": "2025-07-01",
+        "end": "2026-06-30",
+        "facts": {
+          "totalRevenue": 22507000000,
+          "netIncome": 2241000000,
+          "operatingCashFlow": 7554000000,
+          "capitalExpenditure": -3905000000
+        }
+      }
+    ]
+  },
+  {
+    "ticker": "WDS.AX",
+    "issuer": "Woodside Energy Group Ltd",
+    "publishedAt": "2026-02-24",
+    "currency": "USD",
+    "scale": 1,
+    "url": "https://www.sec.gov/Archives/edgar/data/844551/000162828026010858/exhibit152-2025annualrep.htm",
+    "reference": "2025 annual report, operating revenue and statutory net profit attributable to equity holders of the parent. The 2026 calendar fiscal year had not ended on 30 November. Consolidated statutory cash flow, US$m, including non-controlling interests. Investing includes US$7,974m combined capital and exploration expenditure, US$464m reimbursements and US$712m separate borrowing costs. No separable PPE-plus-intangibles cash subtotal.",
+    "periods": [
+      {
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "facts": {
+          "totalRevenue": 12984000000,
+          "netIncome": 2718000000,
+          "operatingCashFlow": 7192000000
+        }
+      }
+    ]
+  }
+]

@@ -1,7 +1,26 @@
 import type { ReportFrontmatter } from "./report-store";
 import { converted, getReferenceRate } from "./fx";
+import { midpointIv } from "./mos";
 
 export const VERIFIED_REPORT_SOURCE = "sourced-model-v1";
+export type FairValueBasis = "model" | "legacy range" | null;
+
+/** Only the sourced report format guarantees an AUD central estimate. */
+export function reportFairValueAud(fm: ReportFrontmatter, reportRate: number | null): {
+  fairValue: number | null; fairValueBasis: FairValueBasis;
+} {
+  if (fm.archiveIdentityWarning) return { fairValue: null, fairValueBasis: null };
+  if (fm.generatedBy === VERIFIED_REPORT_SOURCE) {
+    const value = fm.modelFairValue;
+    return fm.modelCurrency === "AUD" && typeof value === "number" && Number.isFinite(value) && value > 0
+      ? { fairValue: value, fairValueBasis: "model" }
+      : { fairValue: null, fairValueBasis: null };
+  }
+  const midpoint = converted(midpointIv(fm.intrinsicValueLow, fm.intrinsicValueHigh), reportRate);
+  return midpoint != null && midpoint > 0
+    ? { fairValue: midpoint, fairValueBasis: "legacy range" }
+    : { fairValue: null, fairValueBasis: null };
+}
 
 export function reportCurrency(fm: ReportFrontmatter): string {
   return fm.commodity ? (fm.unit?.split("/")[0]?.toUpperCase() ?? "USD") : String(fm.currency ?? "AUD");
@@ -16,7 +35,8 @@ export async function reportAmounts(fm: ReportFrontmatter, fileDate?: string) {
   const archivedRate = base === "USD" && spot && fm.spotPriceAUD && fm.spotPriceAUD > 0 ? fm.spotPriceAUD / spot : null;
   const rate = fx?.rate ?? archivedRate;
   return {
-    rate, fx, spot: converted(spot, rate), low: converted(fm.intrinsicValueLow, rate),
+    ...reportFairValueAud(fm, rate),
+    rate, fx, spot: typeof fm.observedPriceAUD === "number" ? fm.observedPriceAUD : converted(spot, rate), low: converted(fm.intrinsicValueLow, rate),
     high: converted(fm.intrinsicValueHigh, rate),
     unit: fm.unit ? fm.unit.replace(/^[A-Z]{3}/, "AUD") : "AUD",
   };

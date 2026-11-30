@@ -105,10 +105,16 @@ export default async function DashboardPage() {
   // The old dashboard-local check compared live quotes to the watchlist's
   // targetBuyPrice — a seed frozen at first-report time (CSL's was $244 against
   // a current buy-below of $98) — and equity-quoted commodities like OIL.
+  const watchValues = new Map<string, string>();
   let buyZoneItems: string[] = [];
   let sellZoneItems: string[] = [];
   try {
     const zones = await getResearchAlerts();
+    for (const zone of zones) {
+      if (zone.fairValue == null) continue;
+      const label = zone.fairValueBasis === "legacy range" ? "Legacy reference" : zone.fairValueBasis === "manual" ? "Manual value" : "Fair value";
+      watchValues.set(zone.ticker,`${label} A$${zone.fairValue.toFixed(2)}`);
+    }
     buyZoneItems = zones.filter(a => a.alertEnabled && a.zone === "buy").map(a => a.ticker);
     sellZoneItems = zones.filter(a => a.alertEnabled && a.zone === "sell").map(a => a.ticker);
   } catch {}
@@ -416,7 +422,7 @@ export default async function DashboardPage() {
                       <span className="font-medium text-sm">{w.ticker}</span>
                       {w.companyName && <span className="text-zinc-500 text-xs ml-2">{w.companyName}</span>}
                     </div>
-                    {w.intrinsicValue && <span className="text-zinc-400 text-xs">IV ${w.intrinsicValue.toFixed(2)}</span>}
+                    {watchValues.has(w.ticker) && <span className="text-zinc-400 text-xs">{watchValues.get(w.ticker)}</span>}
                   </Link>
                 ))}
                 {allWatchItems.length > 6 && <p className="text-zinc-500 text-xs pt-1">+{allWatchItems.length - 6} more</p>}

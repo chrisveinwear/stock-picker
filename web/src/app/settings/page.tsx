@@ -21,50 +21,46 @@ export default function SettingsPage() {
   const [data, setData] = useState<Data | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState("global");
   const [commodity, setCommodity] = useState("GOLD");
 
   const load = useCallback(async () => {
-    const r = await fetch("/api/valuation/assumptions");
-    setData(await r.json());
+    try {
+      const r = await fetch("/api/valuation/assumptions");
+      const loaded = await r.json();
+      if (!r.ok) throw Error(loaded.error ?? "Could not load assumptions.");
+      setData(loaded);
+    } catch (e) {setError(e instanceof Error ? e.message : String(e));}
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const overrideOf = (scope: string, key: string) =>
-    data?.overrides.find((o) => o.scope === scope && o.key === key);
-
-  const save = async (scope: string, key: string, value: number) => {
+  const overrideOf = (scope:string,key:string) => data?.overrides.find(o => o.scope === scope && o.key === key);
+  const update = async (scope:string,key:string,value?:number) => {
+    setError(null);
     setBusy(`${scope}|${key}`);
-    await fetch("/api/valuation/assumptions", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope, key, value, note: "edited in settings" }),
-    });
-    setDrafts((d) => { const n = { ...d }; delete n[`${scope}|${key}`]; return n; });
-    await load();
-    setBusy(null);
+    try {
+      const response = await fetch("/api/valuation/assumptions", {
+        method:value == null ? "DELETE" : "PUT", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({scope,key,value,note:"Edited in settings"}),
+      });
+      if (!response.ok) throw Error((await response.json()).error ?? "Could not save assumption.");
+      setDrafts(d => { const next = {...d}; delete next[`${scope}|${key}`]; return next; });
+      await load();
+    } catch (e) {setError(e instanceof Error ? e.message : String(e));}
+    finally {setBusy(null);}
   };
 
-  const reset = async (scope: string, key: string) => {
-    setBusy(`${scope}|${key}`);
-    await fetch("/api/valuation/assumptions", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope, key }),
-    });
-    setDrafts((d) => { const n = { ...d }; delete n[`${scope}|${key}`]; return n; });
-    await load();
-    setBusy(null);
-  };
-
-  const Row = ({ scope, keyName, def }: { scope: string; keyName: string; def: number }) => {
+  const renderRow = ({ scope, keyName, def }: { scope: string; keyName: string; def: number }) => {
     const ov = overrideOf(scope, keyName);
-    const effective = ov?.value ?? def;
+    const inherited = scope !== "global" && !Object.hasOwn(data?.commodityDefaults ?? {},scope) ? overrideOf("global",keyName)?.value : undefined;
+    const effective = ov?.value ?? inherited ?? def;
     const dkey = `${scope}|${keyName}`;
     const draft = drafts[dkey] ?? String(effective);
-    const parsed = parseFloat(draft);
+    const parsed = draft.trim() ? Number(draft) : NaN;
     const dirty = Number.isFinite(parsed) && parsed !== effective;
     return (
-      <tr className="border-b border-zinc-800/60">
+      <tr key={dkey} className="border-b border-zinc-800/60">
         <td className="py-2 pr-3 font-mono text-zinc-300">{keyName}</td>
         <td className="py-2 pr-3 text-zinc-500 font-mono">{def}</td>
         <td className="py-2 pr-3">
@@ -77,15 +73,15 @@ export default function SettingsPage() {
         </td>
         <td className="py-2 pr-3">
           {ov ? <Badge className="bg-amber-900 text-amber-300 border-amber-700">override</Badge>
-              : <span className="text-zinc-600 text-xs">default</span>}
+              : <span className="text-zinc-600 text-xs">{inherited != null ? "inherited global" : "default"}</span>}
         </td>
         <td className="py-2 flex gap-2">
-          <Button size="sm" disabled={!dirty || busy === dkey}
-            onClick={() => save(scope, keyName, parsed)}
+          <Button size="sm" disabled={!scope.trim() || !dirty || busy === dkey}
+            onClick={() => update(scope, keyName, parsed)}
             className="h-8 text-xs">Save</Button>
           {ov && (
             <Button size="sm" variant="outline" disabled={busy === dkey}
-              onClick={() => reset(scope, keyName)}
+              onClick={() => update(scope, keyName)}
               className="h-8 text-xs border-zinc-700 text-zinc-400">Reset</Button>
           )}
         </td>
@@ -93,7 +89,7 @@ export default function SettingsPage() {
     );
   };
 
-  if (!data) return <div className="text-zinc-500 p-4">Loading assumptions…</div>;
+  if (!data) return <div role={error ? "alert" : "status"} className="text-zinc-500 p-4">{error ?? "Loading assumptions…"}</div>;
 
   const commodities = Object.keys(data.commodityDefaults);
   const cdef = data.commodityDefaults[commodity] ?? {};
@@ -114,9 +110,14 @@ export default function SettingsPage() {
         <a className="underline" href="https://api.frankfurter.dev/v2/providers/ecb/rate/USD/AUD">{data.fxSource}</a>
       </p>
 
+      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       <Card className="bg-zinc-900 border-zinc-800">
         <CardContent className="pt-5">
-          <p className="text-xs text-zinc-400 uppercase tracking-wider mb-3 font-medium">Equity model — global defaults</p>
+          <p className="text-xs text-zinc-400 uppercase tracking-wider mb-3 font-medium">Equity assumptions</p>
+          <label className="block mb-3 text-xs text-zinc-400">Override scope (global, sector or ticker)
+            <Input value={scope} onChange={e => setScope(e.target.value)} list="assumption-scopes" className="mt-1 w-60" />
+            <datalist id="assumption-scopes">{[...new Set(["global",...data.overrides.map(o => o.scope)])].map(s => <option key={s} value={s}/>)}</datalist>
+          </label>
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-zinc-500 border-b border-zinc-800">
@@ -128,9 +129,7 @@ export default function SettingsPage() {
               </tr>
             </thead>
             <tbody>
-              {Object.entries(data.defaults).map(([k, v]) => (
-                <Row key={k} scope="global" keyName={k} def={v} />
-              ))}
+              {Object.entries(data.defaults).map(([keyName,def]) => renderRow({scope,keyName,def}))}
             </tbody>
           </table>
         </CardContent>
@@ -162,9 +161,7 @@ export default function SettingsPage() {
               </tr>
             </thead>
             <tbody>
-              {COMMODITY_NUMERIC.filter((k) => typeof cdef[k] === "number").map((k) => (
-                <Row key={`${commodity}-${k}`} scope={commodity} keyName={k} def={cdef[k] as number} />
-              ))}
+              {COMMODITY_NUMERIC.filter(k => typeof cdef[k] === "number").map(keyName => renderRow({scope:commodity,keyName,def:cdef[keyName] as number}))}
             </tbody>
           </table>
         </CardContent>

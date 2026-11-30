@@ -1,7 +1,37 @@
-import { sqliteTable, text, real, integer, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, real, integer, uniqueIndex, index, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
-// Research reports metadata — content lives as markdown files in /reports/[TICKER]/[DATE].md
+export const valuationMigrations = sqliteTable("valuation_migrations", {
+  name: text("name").primaryKey(),
+});
+
+export const valuationBuilds = sqliteTable("valuation_builds", {
+  hash: text("hash").primaryKey(),
+  sourceGzip: text("source_gzip").notNull(),
+});
+
+/** One immutable revision. research_reports points at the currently published revision for a day. */
+export const valuationRuns = sqliteTable("valuation_runs", {
+  id: text("id").primaryKey(),
+  parentId: text("parent_id").references((): AnySQLiteColumn => valuationRuns.id),
+  ticker: text("ticker").notNull(),
+  reportDate: text("report_date").notNull(),
+  createdAt: text("created_at").notNull(),
+  modelVersion: text("model_version").notNull(),
+  buildHash: text("build_hash").notNull(),
+  inputHash: text("input_hash").notNull(),
+  contentHash: text("content_hash").notNull(),
+  replayJson: text("replay_json"),
+  markdown: text("markdown").notNull(),
+  sidecarJson: text("sidecar_json"),
+}, t => [index("valuation_runs_ticker_date").on(t.ticker, t.reportDate)]);
+
+/** Durable export queue. A null run requests removal of the two dated exports. */
+export const reportExports = sqliteTable("report_exports", {
+  relativePath: text("relative_path").primaryKey(),
+  runId: text("run_id").references(() => valuationRuns.id),
+});
+
 export const researchReports = sqliteTable("research_reports", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ticker: text("ticker").notNull(),             // e.g. "CBA.AX"
@@ -10,13 +40,16 @@ export const researchReports = sqliteTable("research_reports", {
   verdict: text("verdict"),                     // "buy" | "watch" | "avoid" | "hold"
   intrinsicValueLow: real("intrinsic_value_low"),
   intrinsicValueHigh: real("intrinsic_value_high"),
+  fairValue: real("fair_value"), // per unit, AUD
+  valuationRunId: text("valuation_run_id").references(() => valuationRuns.id),
   marginOfSafety: real("margin_of_safety"),     // % at time of report
-  buyBelow: real("buy_below"),                  // AI consensus buy price
-  sellAbove: real("sell_above"),                // AI consensus sell price
+  buyBelow: real("buy_below"),                  // Published model buy threshold
+  sellAbove: real("sell_above"),                // Published model sell threshold
   filePath: text("file_path"),                  // relative path to .md file
   generatedBy: text("generated_by").default("claude"),
   createdAt: text("created_at").default(sql`(datetime('now'))`),
-});
+}, t => [uniqueIndex("research_current_revision").on(t.ticker, t.reportDate)
+  .where(sql`${t.valuationRunId} IS NOT NULL`)]);
 
 // Watchlist — stocks being monitored, not yet bought
 export const watchlist = sqliteTable("watchlist", {

@@ -1,0 +1,29 @@
+[
+  {
+    "ticker": "BXB.AX", "issuer": "Brambles Limited", "commonEquity": "sole-claim", "publishedAt": "2026-08-20", "currency": "USD", "scale": 1000000,
+    "url": "https://www.brambles.com/Content/cms/FY26-Results/pdf/Brambles-FY26-Full-Year-Statutory-Accounts.pdf",
+    "reference": "FY26 statutory accounts, consolidated income and cash flow statements pp. 81, 83 and note 24B. Interest including lease interest is in operating cash. Capex includes PPE and intangibles. Disposal proceeds include compensation for lost equipment.",
+    "periods": [
+      {"start":"2024-07-01","end":"2025-06-30","facts":{"totalRevenue":6669.7,"netIncome":896.0,"depreciationAndAmortization":824.7,"operatingCashFlow":1833.0,"capitalExpenditure":-957.2,"borrowingProceeds":591.6,"borrowingsRepaid":-226.3,"leasePrincipal":-138.8,"financingInterest":0,"netBusinessInvestment":79.4,"assetDisposalProceeds":219.1}},
+      {"start":"2025-07-01","end":"2026-06-30","facts":{"totalRevenue":7042.9,"netIncome":954.0,"depreciationAndAmortization":893.5,"operatingCashFlow":1983.3,"capitalExpenditure":-1137.8,"borrowingProceeds":292.3,"borrowingsRepaid":-554.4,"leasePrincipal":-154.9,"financingInterest":0,"netBusinessInvestment":-0.3,"assetDisposalProceeds":202.7}}
+    ]
+  },
+  {
+    "ticker":"ING.AX","issuer":"Inghams Group Limited","commonEquity":"sole-claim","publishedAt":"2026-10-09","currency":"AUD","scale":1000,
+    "url":"https://wcsecure.weblink.com.au/pdf/ING/03146483.pdf",
+    "reference":"FY26 annual report, consolidated income and cash flow statements pp. 79, 83. Exact 52-week dates mapped to the vendor's month-end convention. Financing interest includes lease and other interest.",
+    "periods":[
+      {"start":"2024-06-30","end":"2025-06-28","vendorEnd":"2025-06-30","facts":{"totalRevenue":3152400,"netIncome":89800,"depreciationAndAmortization":182900,"operatingCashFlow":319300,"capitalExpenditure":-104100,"borrowingProceeds":215000,"borrowingsRepaid":-135000,"leasePrincipal":-109200,"financingInterest":-87700,"netBusinessInvestment":-31300,"assetDisposalProceeds":0}},
+      {"start":"2025-06-29","end":"2026-06-27","vendorEnd":"2026-06-30","facts":{"totalRevenue":3227400,"netIncome":34600,"depreciationAndAmortization":152500,"operatingCashFlow":313700,"capitalExpenditure":-77400,"borrowingProceeds":282400,"borrowingsRepaid":-225000,"leasePrincipal":-81200,"financingInterest":-80900,"netBusinessInvestment":0,"assetDisposalProceeds":8700}}
+    ]
+  },
+  {
+    "ticker":"EBO.AX","issuer":"EBOS Group Limited","commonEquity":"allocation-required","publishedAt":"2026-08-19","currency":"AUD","scale":1000,
+    "url":"https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf",
+    "reference":"FY26 audited accounts pp. 38–43, note E5. Capex includes purchases of PPE, capital work in progress and intangible assets. Operating cash includes interest. Business investment includes acquisitions, associates and other financial assets.",
+    "periods":[
+      {"start":"2024-07-01","end":"2025-06-30","facts":{"totalRevenue":12266898,"netIncome":215138,"stockholdersEquity":2739564,"depreciationAndAmortization":146902,"operatingCashFlow":418503,"capitalExpenditure":-145979,"borrowingProceeds":1417046,"borrowingsRepaid":-1558065,"leasePrincipal":-56613,"financingInterest":0,"netBusinessInvestment":-223099,"assetDisposalProceeds":228}},
+      {"start":"2025-07-01","end":"2026-06-30","facts":{"totalRevenue":13486684,"netIncome":225187,"stockholdersEquity":2748345,"depreciationAndAmortization":180078,"operatingCashFlow":348918,"capitalExpenditure":-146310,"borrowingProceeds":618794,"borrowingsRepaid":-440977,"leasePrincipal":-66456,"financingInterest":0,"netBusinessInvestment":-126899,"assetDisposalProceeds":1312}}
+    ]
+  }
+]

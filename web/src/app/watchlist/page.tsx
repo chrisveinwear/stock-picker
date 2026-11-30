@@ -84,7 +84,7 @@ export default function ActionAlertsPage() {
       </div>
 
       {/* Alerts — live, in-zone only */}
-      {all.some(a => a.alertEnabled && a.zone === "unknown") && <p>Price or threshold unavailable for {all.filter(a => a.alertEnabled && a.zone === "unknown").map(a => a.ticker).join(", ")}.</p>}
+      {all.some(a => a.alertEnabled && a.zone === "unknown") && <p>{all.filter(a => a.alertEnabled && a.zone === "unknown").map(a => <span key={a.ticker} className="block">{a.ticker} · {a.thresholdWithheldReason ?? (a.currentPrice == null ? "Price unavailable." : "No alert threshold set.")}</span>)}</p>}
       {error ? <p role="alert">{error}</p> : loading ? (
         <p className="text-zinc-500 text-sm">Loading…</p>
       ) : alerts.length === 0 ? (
@@ -99,7 +99,7 @@ export default function ActionAlertsPage() {
             const target = isBuy ? a.buyBelow : a.sellAbove;
             const mos =
               isBuy && !a.isCommodity
-                ? marginOfSafetyPct(a.intrinsicValueLow, a.intrinsicValueHigh, price)
+                ? marginOfSafetyPct(a.fairValue, price)
                 : null;
             return (
               <div

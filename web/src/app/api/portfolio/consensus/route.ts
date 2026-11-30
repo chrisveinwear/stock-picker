@@ -1,22 +1,23 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { researchReports } from "@/db/schema";
-import { isNotNull } from "drizzle-orm";
-import { converted, getReferenceRate } from "@/lib/fx";
-import { convertLenses, reportCurrency, thresholdCurrency } from "@/lib/report-currency";
+import { desc } from "drizzle-orm";
+import { reportFairValueAud } from "@/lib/report-currency";
+import { reportThresholdDecision, VERIFIED_REPORT_SOURCE } from "@/lib/verified-report";
 import { getLatestReport } from "@/lib/report-store";
 
 export const dynamic = "force-dynamic";
 
-// AI consensus data for a portfolio holding, surfaced only when the latest
-// research report for that ticker was completed within the past 3 months.
+// The latest sourced report supplies either decision levels or its withholding reason.
 export type PortfolioConsensus = {
   ticker: string;
   reportDate: string;
   verdict: string | null;
-  consensusBuyBelow: number;
-  consensusSellAbove: number;
+  thresholdWithheldReason: string | null;
+  consensusBuyBelow: number | null;
+  consensusSellAbove: number | null;
   lenses: { name: string; buyBelow: number; fairValue?: number; sellAbove: number }[];
+  fairValue: number | null;
   intrinsicValueLow: number | null;
   intrinsicValueHigh: number | null;
 };
@@ -27,7 +28,7 @@ export async function GET() {
     const rows = db
       .select()
       .from(researchReports)
-      .where(isNotNull(researchReports.buyBelow))
+      .orderBy(desc(researchReports.reportDate), desc(researchReports.id))
       .all();
 
     if (!rows.length) return NextResponse.json({});
@@ -39,49 +40,27 @@ export async function GET() {
       if (!cur || r.reportDate > cur.reportDate) latestByTicker[r.ticker] = r;
     }
 
-    // "Within the past 3 months" — anything older is dropped.
-    const cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - 3);
-
     const result: Record<string, PortfolioConsensus> = {};
     for (const [ticker, r] of Object.entries(latestByTicker)) {
-      if (Number.isNaN(Date.parse(r.reportDate))) continue;
-      if (new Date(r.reportDate) < cutoff) continue;
-
       const fm = getLatestReport(ticker)?.frontmatter;
-      const currency = fm ? reportCurrency(fm) : ticker.endsWith(".AX") ? "AUD" : null;
-      if (!currency) continue;
-      const rate = (await getReferenceRate(currency))?.rate ?? null;
-      const thresholdBase = fm ? thresholdCurrency(fm, r.buyBelow, r.sellAbove) : currency;
-      const thresholdRate = thresholdBase === currency ? rate : (await getReferenceRate(thresholdBase))?.rate ?? null;
-      const buyBelow = converted(r.buyBelow, thresholdRate);
-      const sellAbove = converted(r.sellAbove, thresholdRate);
-      if (buyBelow == null || sellAbove == null) continue;
-      const intrinsicValueLow = converted(r.intrinsicValueLow, rate);
-      const intrinsicValueHigh = converted(r.intrinsicValueHigh, rate);
-
-      // Prefer the per-lens prices from the report frontmatter (so the chart
-      // can derive a fair-value line). Fall back to a single synthetic lens
-      // built from the IV midpoint, or the buy/sell midpoint, so a fair-value
-      // marker always renders.
-      let lenses = fm?.priceLenses && rate != null ? convertLenses(fm.priceLenses, rate) : [];
-      if (!lenses.length) {
-        const fv =
-          intrinsicValueLow != null && intrinsicValueHigh != null
-            ? (intrinsicValueLow + intrinsicValueHigh) / 2
-            : (buyBelow + sellAbove) / 2;
-        lenses = [{ name: "Consensus", buyBelow, fairValue: fv, sellAbove }];
-      }
+      if (r.generatedBy !== VERIFIED_REPORT_SOURCE) continue;
+      const {thresholds, reason} = reportThresholdDecision(r, fm);
+      const matched = fm?.ticker === r.ticker && fm.reportDate === r.reportDate && !fm.archiveIdentityWarning &&
+        fm.generatedBy === VERIFIED_REPORT_SOURCE && (fm.valuationRunId ?? null) === (r.valuationRunId ?? null);
+      const fairValue = matched ? reportFairValueAud(fm, 1).fairValue : null;
+      const lenses = thresholds ? [{ name: "Valuation model", ...thresholds, fairValue: fairValue ?? undefined }] : [];
 
       result[ticker] = {
         ticker,
         reportDate: r.reportDate,
-        verdict: r.verdict,
-        consensusBuyBelow: buyBelow,
-        consensusSellAbove: sellAbove,
+        verdict: matched ? r.verdict : null,
+        thresholdWithheldReason: reason,
+        consensusBuyBelow: thresholds?.buyBelow ?? null,
+        consensusSellAbove: thresholds?.sellAbove ?? null,
         lenses,
-        intrinsicValueLow,
-        intrinsicValueHigh,
+        fairValue: fairValue ?? null,
+        intrinsicValueLow: matched ? r.intrinsicValueLow : null,
+        intrinsicValueHigh: matched ? r.intrinsicValueHigh : null,
       };
     }
 

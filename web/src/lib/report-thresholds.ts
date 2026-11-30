@@ -1,7 +1,6 @@
 /**
- * Single decision point for the buy/sell alert thresholds stored on a research
- * report row — used by the generate route at save time and by the backfill
- * script when re-deriving historical rows.
+ * Historical (pre-sourced) resolution retained for interpreting archived reports.
+ * Current reporting and alerts use the decisions in verified-report.ts.
  *
  * Preference order:
  *  1. The deterministic code model, when credible. Commodity incentive zones

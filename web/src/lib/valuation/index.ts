@@ -1,178 +1,134 @@
-/**
- * Equity valuation orchestrator. Pulls verified inputs, resolves assumptions,
- * runs the canonical DCF/triangulation template, and returns a fully
- * provenance-tagged, reproducible ValuationResult stamped with the model version.
- */
-import { MODEL_VERSION } from "./model-template";
-import { getValuationInputs, type ValuationInputs } from "./inputs";
-import { resolveAssumptions, QUALITY_MULTIPLES, DEFAULTS, type Tagged } from "./assumptions";
-import {
-  costOfEquity as computeCostOfEquity,
-  equityDcf,
-  sensitivityGrid,
-  ownerEarningsMultiple,
-  grahamNumber,
-  impliedGrowth,
-  qualityTier,
-  type DcfParams,
-} from "./dcf";
-import type { FinancialYear } from "@/lib/yahoo-finance";
+import { MODEL_TEMPLATE, MODEL_VERSION } from "./model-template";
+import { captureEquityObservations, normaliseEquityObservations, type EquityObservations } from "./inputs";
+import { isExplicit, resolveAssumptions, QUALITY_MULTIPLES, type ResolvedAssumptions, type Tagged } from "./assumptions";
+import { costOfEquity, grahamNumber, ownerEarningsMultiple, qualityTier } from "./dcf";
+import { operatingCases, operatingDcf, reverseOperatingGrowth, type OperatingDcfParams } from "./operating-dcf";
+import { applyMarketBenchmark } from "./macro";
+import { equityDriverDiagnostics } from "./driver-diagnostics";
+import { checkBeta } from "./beta-check";
+import type { EquityFundamentals } from "../yahoo-finance";
 
-export type ValuationResult = {
-  kind: "equity";
-  modelVersion: string;
-  ticker: string;
-  runAt: string;
-  ok: boolean;
-  currency: string;
-  price: number;
-  codeIvLow: number;
-  codeIvHigh: number;
-  codeFairValue: number;
-  /** CAPM cost of equity used to discount the (levered) owner earnings. */
-  discountRate: number;
-  qualityTier: string;
-  ownerEarningsMultiple: number;
-  /** Terminal exit multiple actually applied (tier-derived unless overridden). */
-  exitMultiple: number;
-  /** Stage-1 growth actually applied (analyst-derived when possible). */
-  stage1Growth: number;
-  netDebt: number;
-  methods: {
-    dcf: number;
-    ownerEarningsMultiple: number;
-    graham: number | null;
-    impliedGrowth: number | null;
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const positive = (value: unknown): value is number => finite(value) && value > 0;
+function median(values: number[]) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a,b) => a-b);
+  const i = Math.floor(sorted.length/2);
+  return sorted.length % 2 ? sorted[i] : (sorted[i-1] + sorted[i])/2;
+}
+const range = (xs: number[]) => xs.length >= 2 ? {low:Math.min(...xs), high:Math.max(...xs)} : undefined;
+const derived = (value: number, note: string): Tagged => ({value, source:"derived", note});
+
+function sectorExclusion(sector: string | null, industry: string | null, quoteType: string | null) {
+  const profile = [sector,industry].join(" ").toLowerCase();
+  if (quoteType && quoteType.toUpperCase() !== "EQUITY") return "The listed instrument requires a different valuation model.";
+  if (/financial services|insurance|banks|capital markets|credit services|mortgage finance/.test(profile))
+    return "Financial institutions require distributable-capital or residual-income valuation.";
+  if (/real estate|realty|\breit\b/.test(profile)) return "Property businesses require a property NAV and AFFO valuation.";
+  if (/midstream|pipelines/.test(profile)) return "Pipeline valuation requires contracted volumes, regulated tariffs and financing assumptions.";
+  if (/oil & gas|thermal coal|coking coal|mining|gold|silver|uranium|copper|aluminum|other industrial metals/.test(profile))
+    return "Resource producers require asset-life and commodity-price scenarios.";
+  if (sector?.toLowerCase() === "energy") return "This energy business requires a sector-specific operating model.";
+  return null;
+}
+
+/** Every input, including effective policy and observation time, is passed by value for offline replay. */
+export function valueEquitySnapshot(snapshot: EquityObservations, policy: ResolvedAssumptions) {
+  const inputs = normaliseEquityObservations(snapshot,policy);
+  const reasons = new Set(inputs.eligibilityReasons);
+  const warnings = new Set(inputs.warnings);
+  const a = {...policy};
+  const reviewed = snapshot.businessProfile;
+  const calendarChange = snapshot.filings.find(f => (f.forecastCalendarChange?.publishedAt ?? f.publishedAt) < snapshot.asOf.slice(0,10) &&
+    f.forecastCalendarChange && (inputs.basePeriod ?? "") < f.forecastCalendarChange.firstComparableAnnualEnd)?.forecastCalendarChange;
+  if (calendarChange) reasons.add(calendarChange.reason);
+  const unsupported = reviewed && reviewed.model !== "operating-equity" ? reviewed.reason :
+    sectorExclusion(reviewed?.sector ?? inputs.sector, reviewed?.industry ?? inputs.industry, inputs.quoteType);
+  if (unsupported) reasons.add(unsupported);
+  if (!inputs.sector) reasons.add("Sector classification unavailable for this snapshot.");
+  const dated = inputs.history.filter(y => y.date <= (inputs.basePeriod ?? ""));
+  const latest = dated.at(-1);
+  const profits = dated.flatMap(y => positive(y.totalRevenue) && finite(y.netIncome) ? [y.netIncome / y.totalRevenue] : []);
+  const growths: number[] = [], roes: number[] = [];
+  for (let i = 1; i < dated.length; i++) {
+    const year = dated[i], prior = dated[i-1];
+    const days = (Date.parse(year.date) - Date.parse(prior.date))/86_400_000;
+    if (days < 350 || days > 378) continue;
+    if (positive(year.totalRevenue) && positive(prior.totalRevenue)) growths.push(year.totalRevenue/prior.totalRevenue-1);
+    if (positive(prior.stockholdersEquity) && positive(year.stockholdersEquity) && finite(year.netIncome))
+      roes.push(year.netIncome / ((prior.stockholdersEquity + year.stockholdersEquity)/2));
+  }
+  const annualRevenue = positive(latest?.totalRevenue) ? latest.totalRevenue * inputs.fxFinToPrice : 0;
+  const netMargin = positive(latest?.totalRevenue) && finite(latest.netIncome) ? latest.netIncome/latest.totalRevenue : 0;
+  if (!(netMargin>0 && netMargin<=1 && annualRevenue>0)) reasons.add("A positive, same-period annual operating revenue and profit margin are required.");
+  const historicalGrowth = median(growths);
+  if (!isExplicit(a.stage1Growth) && historicalGrowth != null) {
+    a.stage1Growth = derived(clamp(historicalGrowth,a.stage1GrowthMin.value,a.stage1GrowthMax.value), "Median consecutive fiscal-year revenue growth, subject to growth policy bounds");
+  }
+  const historicalMargin = median(profits);
+  if (!isExplicit(a.targetNetMargin) && historicalMargin != null)
+    a.targetNetMargin = derived(historicalMargin, "Median observed annual net profit margin");
+  const historicalRoe = median(roes) ?? (positive(inputs.returnOnEquityPct) ? inputs.returnOnEquityPct/100 : null);
+  const roe = historicalRoe ?? a.roeFallback.value;
+  if (historicalRoe == null) reasons.add("Return on equity is unavailable and uses the configured fallback.");
+  if (roe <= 0) reasons.add("The observed typical return on equity is nonpositive.");
+  if (a.riskFreeRate.note?.includes("yield unavailable")) reasons.add(a.riskFreeRate.note);
+  const currencyMatched = inputs.priceCurrency === "AUD" || isExplicit(a.riskFreeRate);
+  if (!currencyMatched) reasons.add("A listing-currency discount-rate benchmark or explicit currency-specific override is required.");
+  const capm = costOfEquity({beta:inputs.beta,riskFreeRate:a.riskFreeRate.value,equityRiskPremium:a.equityRiskPremium.value});
+  const discountRate = clamp(capm,a.discountRateFloor.value,a.discountRateCeiling.value);
+  if (capm !== discountRate) warnings.add("CAPM discount rate adjusted to the effective policy bounds.");
+  const p: OperatingDcfParams = {
+    revenue:annualRevenue, netMargin, terminalMargin:a.targetNetMargin.value, roe, terminalRoe:a.terminalRoe.value,
+    growth:a.stage1Growth.value, terminalGrowth:a.terminalGrowth.value, discountRate, shares:inputs.sharesOutstanding,
+    years:MODEL_TEMPLATE.horizonYears, basePeriod:inputs.basePeriod ?? "", asOf:snapshot.asOf,
+    baseCashFlow:inputs.baseOwnerEarnings, growthRange:range(growths), marginRange:range(profits), roeRange:range(roes),
   };
-  analystTargetMean: number | null;
-  baseOwnerEarnings: number;
-  baseBasis: string;
-  sensitivity: { ivLow: number; ivHigh: number; central: number; swingPct: number; lowConfidence: boolean };
-  assumptions: Record<string, Tagged>;
-  inputsProvenance: ValuationInputs["provenance"];
-  /** Annual statement history the inputs were derived from (for prompt injection). */
-  history: FinancialYear[];
-  warnings: string[];
-};
-
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const median = (xs: number[]): number => {
-  const a = [...xs].sort((p, q) => p - q);
-  const m = Math.floor(a.length / 2);
-  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
-};
-
-export async function runEquityValuation(
-  ticker: string,
-  sector?: string | null
-): Promise<ValuationResult> {
-  const inputs = await getValuationInputs(ticker);
-  const a = resolveAssumptions(ticker, sector ?? inputs.sector);
-  const warnings = [...inputs.warnings];
-
-  // Discount rate: CAPM cost of equity on the sanitised beta, clamped into the
-  // policy band. Owner earnings are post-interest, so no WACC blending and no
-  // further net-debt deduction (that would double-count debt).
-  const rawCoe = computeCostOfEquity({
-    beta: inputs.beta,
-    riskFreeRate: a.riskFreeRate.value,
-    equityRiskPremium: a.equityRiskPremium.value,
-  });
-  const discountRate = clamp(rawCoe, a.discountRateFloor.value, a.discountRateCeiling.value);
-  if (discountRate !== rawCoe) {
-    warnings.push(
-      `Cost of equity ${(rawCoe * 100).toFixed(1)}% adjusted to ${(discountRate * 100).toFixed(1)}% (policy band ${(a.discountRateFloor.value * 100).toFixed(0)}–${(a.discountRateCeiling.value * 100).toFixed(0)}%).`
-    );
-  }
-
-  // Stage-1 growth: derived from the analyst forward vs trailing EPS when both
-  // are usable; otherwise the file/DB assumption. Explicit DB/sector overrides win.
-  let stage1: Tagged = a.stage1Growth;
-  const growthOverridden = a.stage1Growth.source !== "default";
-  if (!growthOverridden && inputs.epsForward != null && inputs.epsTrailing != null && inputs.epsTrailing > 0 && inputs.epsForward > 0) {
-    const g = clamp(inputs.epsForward / inputs.epsTrailing - 1, a.stage1GrowthMin.value, a.stage1GrowthMax.value);
-    stage1 = { value: g, source: "derived", note: "analyst forward vs trailing EPS, clamped" };
-  }
-  a.stage1Growth = stage1;
-
-  // Terminal exit multiple: derived from the quality tier (clamped into the
-  // policy band) unless explicitly overridden in the DB/sector layer.
+  const cases = inputs.ok && !unsupported && !calendarChange && currencyMatched ? operatingCases(p) : null;
+  if (cases && (!cases.bear || !cases.bull || cases.grid.some(cell => cell.perShare == null)))
+    reasons.add("One or more stressed projections have undefined economics. The displayed range spans only the valid scenarios.");
+  const forecast = cases?.base ?? null;
+  if (!forecast && inputs.ok && !unsupported && !calendarChange && currencyMatched) reasons.add("The operating projection cannot support a positive value under the effective terminal and operating assumptions.");
+  const fair = forecast?.perShare ?? 0;
+  const ok = positive(fair);
+  if (forecast && !ok) reasons.add("The discounted operating forecast has no positive equity value.");
+  const low = cases?.ivLow ?? 0, high = cases?.ivHigh ?? 0;
+  const swingPct = ok ? 100*(high-low)/fair : 0;
+  const lowConfidence = !ok || swingPct > MODEL_TEMPLATE.sensitivity.lowConfidenceSwingPct;
+  if (lowConfidence && ok) reasons.add(`Scenario and sensitivity values span ${swingPct.toFixed(0)}% of the base value.`);
   const tier = qualityTier(inputs.returnOnEquityPct, inputs.profitMarginsPct);
-  const tierMultiple = QUALITY_MULTIPLES[tier] ?? DEFAULTS.exitMultiple;
-  if (a.exitMultiple.source === "default") {
-    a.exitMultiple = {
-      value: clamp(tierMultiple, a.exitMultipleMin.value, a.exitMultipleMax.value),
-      source: "derived",
-      note: `quality tier "${tier}" multiple, clamped`,
-    };
-  }
-
-  const params: DcfParams = {
-    baseOwnerEarnings: inputs.baseOwnerEarnings,
-    growth: stage1.value,
-    years: 10,
-    terminalGrowth: a.terminalGrowth.value,
-    discountRate,
-    exitMultiple: a.exitMultiple.value,
-    shares: inputs.sharesOutstanding,
-  };
-
-  const central = equityDcf(params);
-  if (central.tvSpreadFloored) {
-    warnings.push("Perpetuity spread (discount rate − terminal growth) was floored at 1% — terminal value is capped, not exploded.");
-  }
-  const sens = sensitivityGrid(params);
-  if (sens.lowConfidence) warnings.push(`IV swings ${sens.swingPct.toFixed(0)}% across the sensitivity grid — low confidence; widen margin of safety.`);
-
-  const multiple = QUALITY_MULTIPLES[tier];
-  const oeMultIV = ownerEarningsMultiple(inputs.baseOwnerEarnings, inputs.sharesOutstanding, multiple);
-  // Graham number takes ACTUAL trailing EPS (reconciled to the price currency) —
-  // its 22.5 constant is calibrated to net earnings, not owner earnings.
-  const graham = grahamNumber(inputs.epsTrailing, inputs.bookValuePerShare);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { growth: _g, ...noGrowth } = params;
-  const implied = impliedGrowth(inputs.price, noGrowth);
-
-  // Triangulated fair value = median of the methods (robust to any single method
-  // — e.g. a terminal-heavy DCF — blowing up). IV range spans the method spread
-  // and the DCF sensitivity bounds, so the published range reflects real uncertainty.
-  const methodValues = [sens.central, oeMultIV, ...(graham != null ? [graham] : [])].filter(
-    (v) => Number.isFinite(v) && v > 0
-  );
-  const codeFairValue = methodValues.length ? median(methodValues) : sens.central;
-  const codeIvLow = Math.min(...methodValues, sens.ivLow);
-  const codeIvHigh = Math.max(...methodValues, sens.ivHigh);
-
+  const cashMultiple = isExplicit(a.exitMultiple) ? a.exitMultiple.value :
+    clamp(QUALITY_MULTIPLES[tier],a.exitMultipleMin.value,a.exitMultipleMax.value);
+  if (!isExplicit(a.exitMultiple)) a.exitMultiple = derived(cashMultiple, `Diagnostic cash multiple for the ${tier} quality tier`);
+  const reverseGrowth = ok ? reverseOperatingGrowth(inputs.price,p) : null;
+  const entryValue = ok ? operatingDcf({...p,discountRate:a.requiredReturn.value})?.perShare ?? null : null;
+  const marketBetaCheck = checkBeta(snapshot.betaEvidence, snapshot.asOf);
+  const driverDiagnostics = equityDriverDiagnostics({snapshot,inputs,policy,applied:a,historicalGrowth,capm,discountRate});
+  // Activation requires a separately approved, versioned walk-forward calibration.
+  reasons.add("This model version has no approved out-of-sample calibration for automated thresholds.");
   return {
-    kind: "equity",
-    modelVersion: MODEL_VERSION,
-    ticker,
-    runAt: new Date().toISOString(),
-    ok: inputs.ok,
-    currency: inputs.priceCurrency,
-    price: inputs.price,
-    codeIvLow,
-    codeIvHigh,
-    codeFairValue,
-    discountRate,
-    qualityTier: tier,
-    ownerEarningsMultiple: multiple,
-    exitMultiple: a.exitMultiple.value,
-    stage1Growth: stage1.value,
-    netDebt: inputs.netDebt,
-    methods: {
-      dcf: sens.central,
-      ownerEarningsMultiple: oeMultIV,
-      graham,
-      impliedGrowth: implied,
-    },
-    analystTargetMean: inputs.analystTargetMean,
-    baseOwnerEarnings: inputs.baseOwnerEarnings,
-    baseBasis: inputs.baseBasis,
-    sensitivity: sens,
-    assumptions: a,
-    inputsProvenance: inputs.provenance,
-    history: inputs.history,
-    warnings,
+    kind:"equity" as const, modelVersion:MODEL_VERSION, ticker:snapshot.ticker, runAt:snapshot.asOf, ok,
+    currency:inputs.priceCurrency, price:inputs.price, codeIvLow:low, codeIvHigh:high, codeFairValue:fair,
+    discountRate, qualityTier:tier, ownerEarningsMultiple:cashMultiple, exitMultiple:cashMultiple, stage1Growth:p.growth,
+    netDebt:inputs.netDebt, methods:{dcf:fair, ownerEarningsMultiple:ownerEarningsMultiple(inputs.baseOwnerEarnings,p.shares,cashMultiple),
+      graham:grahamNumber(inputs.epsTrailing,inputs.bookValuePerShare), impliedGrowth:reverseGrowth?.growth ?? null},
+    analystTargetMean:inputs.analystTargetMean, baseOwnerEarnings:inputs.baseOwnerEarnings, baseBasis:inputs.baseBasis,
+    assumptions:a, inputsProvenance:inputs.provenance, history:inputs.history, cashFlowBridge:inputs.cashFlowBridge,
+    sensitivity:{ivLow:low,ivHigh:high,central:fair,swingPct,lowConfidence}, grid:cases?.grid ?? [], forecast,
+    scenarios:cases ? {bear:cases.bear,base:cases.base,bull:cases.bull} : null, reverseGrowth,
+    eligibility:{eligible:false,reasons:[...reasons]}, warnings:[...warnings], driverDiagnostics, marketBetaCheck,
+    requiredReturnCheck:{rate:a.requiredReturn.value,maximumEntryPrice:entryValue},
   };
+}
+export type ValuationResult = ReturnType<typeof valueEquitySnapshot>;
+
+export async function captureEquityRun(ticker: string, sector?: string | null, fundamentals?: EquityFundamentals | null) {
+  const snapshot = await captureEquityObservations(ticker,fundamentals);
+  const policy = resolveAssumptions(ticker,sector ?? snapshot.businessProfile?.sector ?? snapshot.fundamentals?.sector);
+  const assumptions = await applyMarketBenchmark(policy,snapshot.fundamentals?.priceCurrency,snapshot.asOf);
+  return { snapshot, assumptions, model:valueEquitySnapshot(snapshot,assumptions) };
+}
+export async function runEquityValuation(ticker: string, sector?: string | null, fundamentals?: EquityFundamentals | null) {
+  return (await captureEquityRun(ticker,sector,fundamentals)).model;
 }

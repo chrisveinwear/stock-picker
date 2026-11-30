@@ -1,24 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { watchlist, researchReports } from "@/db/schema";
+import { watchlist } from "@/db/schema";
+import { getResearchAlerts } from "@/lib/research-alerts";
 import { desc } from "drizzle-orm";
 
 export async function GET() {
   const db = getDb();
   const items = db.select().from(watchlist).orderBy(desc(watchlist.addedAt)).all();
 
-  // Attach the latest AI-consensus buy/sell thresholds per ticker so the UI
-  // reflects the same zones the alert engine uses.
-  const reports = db.select().from(researchReports).orderBy(desc(researchReports.reportDate)).all();
-  const reportMap: Record<string, (typeof reports)[number]> = {};
-  for (const r of reports) {
-    if (!(r.ticker in reportMap)) reportMap[r.ticker] = r;
-  }
-
-  const enriched = items.map((w) => ({
+  const alerts = new Map((await getResearchAlerts()).map(row => [row.ticker, row]));
+  const enriched = items.map(w => ({
     ...w,
-    buyBelow: reportMap[w.ticker]?.buyBelow ?? null,
-    sellAbove: reportMap[w.ticker]?.sellAbove ?? null,
+    intrinsicValue: alerts.get(w.ticker)?.fairValue ?? null,
+    fairValueBasis: alerts.get(w.ticker)?.fairValueBasis ?? null,
+    thresholdWithheldReason: alerts.get(w.ticker)?.thresholdWithheldReason ?? null,
+    buyBelow: alerts.get(w.ticker)?.buyBelow ?? null,
+    sellAbove: alerts.get(w.ticker)?.sellAbove ?? null,
   }));
   return NextResponse.json(enriched);
 }

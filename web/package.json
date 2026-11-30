@@ -8,7 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "refresh:due": "tsx scripts/refresh-due.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "valuation:replay": "node --import tsx scripts/replay-valuation.ts",
+    "valuation:verify-cohort": "node --import tsx scripts/verify-equity-cohort.ts",
+    "valuation:test-publication": "node --import tsx scripts/validate-equity-publication.ts",
+    "valuation:validate-forecasts": "node --import tsx scripts/validate-forecasts.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.100.1",
@@ -50,6 +54,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.4",
     "tailwindcss": "^4",
+    "tsx": "4.21.0",
     "typescript": "^5",
     "vitest": "^4.1.9"
   }

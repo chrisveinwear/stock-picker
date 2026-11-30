@@ -1,263 +1,366 @@
-import { getReferenceRate, FX_SOURCE } from "../fx";
-/**
- * Valuation inputs — the anti-hallucination core. Pulls verified data (live
- * fundamentals + multi-year statements), normalises a base owner-earnings figure
- * that does NOT anchor on a trough year, converts financial-currency figures into
- * the price currency via a fetched FX rate (never guessed), and emits validation
- * warnings instead of silently fabricating. Every value carries provenance.
- *
- * Input hygiene rules (dcf-v2):
- *   - Beta is clamped into [betaFloor, betaCap]: Yahoo betas for commodity/gold
- *     names can be negative, which would produce a nonsense CAPM rate.
- *   - Yahoo EPS fields have no reliable currency convention for split-currency
- *     listings (e.g. USD financials / AUD price), so every EPS figure is reconciled
- *     against price ÷ P/E and FX-converted or replaced when it disagrees.
- *   - The historical owner-earnings candidate requires capex to be present for a
- *     year to count (a missing capex silently inflates owner earnings); a missing
- *     D&A only understates, so it is tolerated.
- */
+import { getReferenceRate, FX_SOURCE, type FxRate } from "../fx";
+import type { BetaEvidence } from "./beta-check";
+import { businessProfileAsOf, type BusinessProfile } from "./business-profile";
 import {
-  getEquityFundamentals,
-  getFinancialTimeSeries,
-  type FinancialYear,
-} from "@/lib/yahoo-finance";
-import { DEFAULTS } from "./assumptions";
+  captureAsxBetaEvidence, emptyFinancialYear, getEquityFundamentals, getFinancialTimeSeries, isRecentMarketPrice, statementMetrics,
+  type EquityFundamentals, type FinancialYear,
+} from "../yahoo-finance";
+import { resolveAssumptions, type AssumptionKey, type Tagged } from "./assumptions";
+import { availableFiling, isAnnualPeriod, filedConsolidatedCashFlow, filedEquityCashFlow, filingsAsOf, validateFilings, type IssuerFiling, type FilingPeriod } from "./filings";
 
-export type Provenanced = { value: number | string | null; source: string; asOf?: string };
-
-export type ValuationInputs = {
+export type EquityObservations = {
   ticker: string;
-  sector: string | null;
-  priceCurrency: string;
-  financialCurrency: string;
-  fxFinToPrice: number; // multiply a financial-currency figure to get price currency
-  price: number;
-  sharesOutstanding: number;
-  beta: number; // sanitised (clamped) — raw value recorded in provenance
-  taxRate: number;      // informational (equity DCF does not blend a WACC)
-  costOfDebt: number;   // informational
-  netDebt: number; // price currency — context/leverage check, NOT subtracted from the equity DCF
-  baseOwnerEarnings: number; // price currency, normalised
-  baseBasis: string; // how the base was derived (candidates + chosen)
-  revenueTTM: number | null; // price currency
-  bookValuePerShare: number | null; // price currency
-  epsTrailing: number | null; // price currency, reconciled vs price/PE
-  epsForward: number | null;  // price currency, reconciled vs price/PE
-  analystTargetMean: number | null; // price currency
-  returnOnEquityPct: number | null;
-  profitMarginsPct: number | null;
-  marketCap: number | null; // price currency
+  asOf: string;
+  fundamentals: Partial<EquityFundamentals> | null;
   history: FinancialYear[];
-  provenance: Record<string, Provenanced>;
-  warnings: string[];
-  ok: boolean; // false if we lack the minimum to value
+  fx: FxRate | null;
+  filings: IssuerFiling[];
+  source?: string;
+  captureWarnings?: string[];
+  betaEvidence?: BetaEvidence | null;
+  businessProfile?: BusinessProfile | null;
+  legacyEps?: { trailing: number | null; forward: number | null };
 };
 
-const median = (xs: number[]): number | null => {
-  const a = xs.filter((x) => Number.isFinite(x)).sort((p, q) => p - q);
-  if (!a.length) return null;
-  const m = Math.floor(a.length / 2);
-  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+export type CashFlowYear = {
+  date: string; currency: string; operatingCashFlow: number | null; capitalExpenditure: number | null;
+  financingAdjustments: number | null; netBusinessInvestment: number | null; assetDisposalProceeds: number | null;
+  cashFlow: number | null; basis: "filed equity cash flow" | "filed consolidated cash flow" | "operating cash less capex" | "earnings proxy" | "unavailable";
+  sourceUrl?: string; nonCommonEquityAdjustment?: number | null;
 };
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+export type Provenanced = { value: number | string | null; source: string; asOf?: string };
+export type ValuationInputs = {
+  ticker: string; sector: string | null; industry: string | null; quoteType: string | null;
+  priceCurrency: string; financialCurrency: string; fxFinToPrice: number;
+  price: number; sharesOutstanding: number; beta: number; taxRate: number; costOfDebt: number;
+  netDebt: number | null; baseOwnerEarnings: number; baseBasis: string; basePeriod: string | null;
+  cashBaseDates: string[];
+  revenueTTM: number | null; bookValuePerShare: number | null; epsTrailing: number | null; epsForward: number | null;
+  analystTargetMean: number | null; returnOnEquityPct: number | null; profitMarginsPct: number | null; marketCap: number | null;
+  history: FinancialYear[]; cashFlowBridge: CashFlowYear[]; eligibilityReasons: string[];
+  provenance: Record<string, Provenanced>; warnings: string[]; ok: boolean;
+};
 
-/**
- * Reconcile a Yahoo EPS figure into the price currency using price ÷ P/E as the
- * arbiter. Yahoo's EPS currency is inconsistent for listings whose financials are
- * reported in another currency, so: accept the EPS if it roughly matches the
- * P/E-implied EPS; FX-convert it if the converted figure matches instead; fall
- * back to the P/E-implied EPS when neither does.
- */
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const num = (value: unknown) => finite(value) ? value : null;
+const median = (values: number[]) => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a,b) => a-b);
+  const m = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[m] : (sorted[m-1] + sorted[m]) / 2;
+};
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+const DAY = 86400000;
+
 export function reconcileEps(p: {
-  eps: number | null;
-  price: number | null;
-  pe: number | null;
-  fxFinToPrice: number;
+  eps: number | null; price: number | null; pe: number | null; fxFinToPrice: number;
 }): { value: number | null; note: string } {
-  const { eps, price, pe, fxFinToPrice } = p;
-  if (eps == null) return { value: null, note: "unavailable" };
-  const implied = price != null && price > 0 && pe != null && pe > 0 ? price / pe : null;
-  if (implied == null) return { value: eps, note: "unverified (no P/E to cross-check)" };
-  const rel = (x: number) => Math.abs(x - implied) / implied;
-  if (rel(eps) <= 0.25) return { value: eps, note: "verified vs price/PE" };
-  const converted = eps * fxFinToPrice;
-  if (fxFinToPrice !== 1 && rel(converted) <= 0.25) {
-    return { value: converted, note: `FX-converted (raw ${eps} was financial-currency)` };
-  }
-  return { value: implied, note: `replaced by price/PE-implied EPS (raw ${eps} inconsistent)` };
+  if (!finite(p.eps)) return { value: null, note: "unavailable" };
+  const implied = finite(p.price) && p.price > 0 && finite(p.pe) && p.pe > 0 ? p.price / p.pe : null;
+  if (implied == null) return { value: p.eps, note: "unverified (no P/E to cross-check)" };
+  const converted = p.eps * p.fxFinToPrice;
+  const rawError = Math.abs(p.eps - implied) / implied;
+  const fxError = Math.abs(converted - implied) / implied;
+  if (fxError < rawError && fxError <= 0.05) return { value: converted, note: "FX-converted against same-provider P/E" };
+  if (rawError <= 0.05) return { value: p.eps, note: "verified against same-provider P/E" };
+  return { value: implied, note: "replaced by same-provider P/E-implied EPS" };
 }
 
-export async function getValuationInputs(ticker: string): Promise<ValuationInputs> {
-  const warnings: string[] = [];
-  const provenance: Record<string, Provenanced> = {};
-
+export async function captureEquityObservations(ticker: string, fundamentals?: EquityFundamentals | null): Promise<EquityObservations> {
+  const captureWarnings: string[] = [];
   const [f, history] = await Promise.all([
-    getEquityFundamentals(ticker),
-    getFinancialTimeSeries(ticker).catch(() => [] as FinancialYear[]),
+    fundamentals === undefined ? getEquityFundamentals(ticker) : fundamentals,
+    getFinancialTimeSeries(ticker).catch(error => {
+      captureWarnings.push(`Annual statement fetch failed: ${error instanceof Error ? error.message : String(error)}`);
+      return [] as FinancialYear[];
+    }),
   ]);
+  const asOf = new Date().toISOString();
+  const [fx,betaEvidence] = await Promise.all([
+    f?.financialCurrency && f.priceCurrency ? getReferenceRate(f.financialCurrency, f.priceCurrency, f.priceAsOf?.slice(0,10)) : null,
+    captureAsxBetaEvidence(ticker,f?.priceCurrency,asOf),
+  ]);
+  return { ticker, asOf, fundamentals: f, history, fx, filings: filingsAsOf(ticker, asOf),
+    source: "Yahoo Finance", captureWarnings, betaEvidence, businessProfile:businessProfileAsOf(ticker,asOf) };
+}
 
-  const priceCurrency = f?.priceCurrency ?? "AUD";
-  const financialCurrency = f?.financialCurrency ?? priceCurrency;
-
-  // FX: convert financial-currency statement figures into the price currency.
-  let fxFinToPrice = 1;
-  if (financialCurrency !== priceCurrency) {
-    const fx = await getReferenceRate(financialCurrency, priceCurrency);
-    if (!fx) throw new Error(`FX unavailable for ${financialCurrency}/${priceCurrency}`);
-    fxFinToPrice = fx.rate;
-    provenance.fxFinToPrice = { value: fx.rate, source: `${FX_SOURCE} ${financialCurrency}/${priceCurrency} ${fx.date}` };
+function reconcileProviderOperatingCash(reported:FinancialYear, row:FinancialYear, currency:string, warnings:string[]) {
+  type CashComponent = "operatingCashFlowDirect"|"operatingCashFlowContinuing"|"operatingCashFlowDiscontinued";
+  function component(key:CashComponent) {
+    const value = num(reported[key]);
+    if (value == null) return null;
+    if (reported.fieldCurrencies?.[key] === currency) return value;
+    warnings.push(`${row.date} ${key} excluded because the reported currency does not match ${currency}.`);
+    return null;
   }
-  const toPrice = (v: number | null | undefined) => (v == null ? null : v * fxFinToPrice);
-
-  const price = f?.price ?? null;
-  const shares = f?.sharesOutstanding ?? history.at(-1)?.ordinarySharesNumber ?? null;
-
-  // Beta sanitisation: negative/near-zero Yahoo betas (gold miners, defensives)
-  // would give a CAPM rate below the risk-free rate — clamp into a sane band.
-  const rawBeta = f?.beta ?? null;
-  let beta = rawBeta ?? 1.0;
-  if (rawBeta == null) warnings.push("Beta unavailable; defaulted to 1.0.");
-  if (beta < DEFAULTS.betaFloor || beta > DEFAULTS.betaCap) {
-    const clamped = clamp(beta, DEFAULTS.betaFloor, DEFAULTS.betaCap);
-    warnings.push(`Beta ${beta.toFixed(2)} outside [${DEFAULTS.betaFloor}, ${DEFAULTS.betaCap}] — clamped to ${clamped.toFixed(2)}.`);
-    beta = clamped;
+  const direct = component("operatingCashFlowDirect");
+  const continuing = component("operatingCashFlowContinuing");
+  const discontinued = component("operatingCashFlowDiscontinued");
+  const candidates: {value:number; source:string}[] = [];
+  if (row.operatingCashFlow != null) candidates.push({value:row.operatingCashFlow,source:"annualOperatingCashFlow"});
+  if (direct != null) candidates.push({value:direct,source:"annualCashFlowsfromusedinOperatingActivitiesDirect"});
+  if (continuing != null && discontinued != null) {
+    candidates.push({value:continuing+discontinued,source:"annualCashFlowFromContinuingOperatingActivities + annualCashFromDiscontinuedOperatingActivities"});
   }
-  provenance.price = { value: price, source: "yahoo quote" };
-  provenance.sharesOutstanding = { value: shares, source: f?.sharesOutstanding != null ? "yahoo quote" : "fundamentalsTimeSeries" };
-  provenance.beta = {
-    value: beta,
-    source: rawBeta == null ? "default" : rawBeta === beta ? "yahoo" : `yahoo ${rawBeta} clamped`,
-  };
+  const first = candidates[0];
+  if (!first) return;
+  // Different scopes and currencies are never summed. Tolerate provider rounding
+  // up to one statement currency unit or 1% of the larger absolute total.
+  const different = (a:number,b:number) => Math.abs(a-b)>Math.max(1,0.01*Math.max(Math.abs(a),Math.abs(b)));
+  const conflict = candidates.find(c => different(first.value,c.value));
+  if (conflict) {
+    warnings.push(`${row.date}: conflicting provider OCF totals (${first.source} ${first.value}, ${conflict.source} ${conflict.value} ${currency}). Operating cash requires filing reconciliation.`);
+    row.operatingCashFlow = null;
+    return;
+  }
+  if (row.operatingCashFlow == null && row.capitalExpenditure != null && row.freeCashFlow != null &&
+      different(first.value,row.freeCashFlow-row.capitalExpenditure)) {
+    warnings.push(`${row.date}: candidate OCF ${first.source} ${first.value} ${currency} disagrees with vendor FCF less signed capex. Operating cash requires filing reconciliation.`);
+    return;
+  }
+  row.operatingCashFlow = first.value;
+  row.operatingCashFlowSource = "Yahoo Finance " + first.source;
+  if (first.source !== "annualOperatingCashFlow") (row.fieldCurrencies ??= {}).operatingCashFlow = currency;
+}
 
-  // Effective tax rate (median of history), clamped; informational for dcf-v2.
-  const taxRates = history
-    .filter((h) => h.pretaxIncome != null && h.pretaxIncome !== 0 && h.taxProvision != null)
-    .map((h) => (h.taxProvision as number) / (h.pretaxIncome as number));
-  const taxRate = taxRates.length ? clamp(median(taxRates)!, 0.1, 0.32) : DEFAULTS.taxRate;
-  provenance.taxRate = { value: taxRate, source: taxRates.length ? "history median" : "default 0.30" };
+type ResolvedPeriod = { filing: IssuerFiling; period: FilingPeriod };
+function resolveHistory(s: EquityObservations, currency: string, warnings: string[], reasons: Set<string>) {
+  const raw = new Map<string, FinancialYear>();
+  for (const reported of s.history) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reported.date) || reported.date > s.asOf.slice(0,10)) continue;
+    if (raw.has(reported.date)) reasons.add(`Duplicate annual statements at ${reported.date}.`);
+    const row = emptyFinancialYear(reported.date);
+    for (const key of statementMetrics) {
+      const fieldCurrency = reported.fieldCurrencies?.[key];
+      if (fieldCurrency && fieldCurrency !== currency) {
+        warnings.push(`${row.date} ${key} excluded: reported in ${fieldCurrency}, expected ${currency}.`);
+        continue;
+      }
+      row[key] = num(reported[key]);
+      if (row[key] != null && fieldCurrency) (row.fieldCurrencies ??= {})[key] = fieldCurrency;
+    }
+    if (row.capitalExpenditure != null && row.capitalExpenditure > 0) {
+      reasons.add(`Capex has an unresolved positive sign at ${row.date}.`);
+      row.capitalExpenditure = null;
+    }
+    reconcileProviderOperatingCash(reported,row,currency,warnings);
+    if (statementMetrics.some(k => row[k] != null)) raw.set(row.date, row);
+  }
 
-  // Cost of debt = interest / total debt (median), clamped; informational.
-  const cods = history
-    .filter((h) => h.interestExpense != null && h.totalDebt != null && (h.totalDebt as number) > 0)
-    .map((h) => (h.interestExpense as number) / (h.totalDebt as number));
-  const costOfDebt = cods.length ? clamp(median(cods)!, 0.02, 0.10) : DEFAULTS.costOfDebtFallback;
-  provenance.costOfDebt = { value: costOfDebt, source: cods.length ? "history median" : "default 0.06" };
+  const periods = new Map<string, ResolvedPeriod>();
+  const nonAnnualDates = new Set<string>();
+  const materialUpdates: { date: string; detail: string }[] = [];
+  for (const filing of [...validateFilings(s.filings)].sort((a,b) => a.publishedAt.localeCompare(b.publishedAt))) {
+    if (filing.ticker !== s.ticker || !availableFiling(filing, s.asOf)) continue;
+    for (const event of filing.materialEvents ?? []) {
+      if ((event.publishedAt ?? filing.publishedAt)<s.asOf.slice(0,10) && event.effectiveDate <= s.asOf.slice(0,10))
+        materialUpdates.push({date:event.effectiveDate,detail:event.description});
+    }
+    for (const period of filing.periods) {
+      if (!isAnnualPeriod(period)) {
+        nonAnnualDates.add(period.vendorEnd ?? period.end);
+        materialUpdates.push({date:period.end,detail:`${period.periodType} filing ended ${period.end}`});
+        continue;
+      }
+      if (periods.get(period.end)?.filing.publishedAt === filing.publishedAt) {
+        throw new Error(`Ambiguous filing revision for ${s.ticker} ${period.end}.`);
+      }
+      periods.set(period.end, { filing, period });
+    }
+  }
+  // Explicit interim/stub evidence takes precedence over a misclassified vendor FY.
+  for (const date of nonAnnualDates) {
+    if (!periods.has(date)) raw.delete(date);
+  }
+  for (const [end, {filing,period}] of periods) {
+    if (filing.currency !== currency) {
+      reasons.add(`Filed statement currency ${filing.currency} disagrees with ${currency} at ${end}.`);
+      raw.delete(end);
+      if (period.vendorEnd) raw.delete(period.vendorEnd);
+      continue;
+    }
+    let row = raw.get(end) ?? (period.vendorEnd ? raw.get(period.vendorEnd) : undefined) ?? emptyFinancialYear(end);
+    if (period.vendorEnd && period.vendorEnd !== end) raw.delete(period.vendorEnd);
+    const filedRevenue = finite(period.facts.totalRevenue) ? period.facts.totalRevenue * filing.scale : null;
+    if (filedRevenue != null && row.totalRevenue != null && Math.abs(row.totalRevenue - filedRevenue) > Math.max(1, Math.abs(filedRevenue) * 0.02)) {
+      warnings.push(`${end} vendor revenue disagrees with the filing. Unverified monetary fields for that period were excluded.`);
+      row = { ...emptyFinancialYear(end), ordinarySharesNumber: row.ordinarySharesNumber };
+    }
+    row.date = end;
+    for (const key of statementMetrics) {
+      const filed = period.facts[key as keyof FilingPeriod["facts"]];
+      if (finite(filed)) {
+        row[key] = filed * filing.scale;
+        (row.fieldCurrencies ??= {})[key] = filing.currency;
+      }
+    }
+    if (finite(period.facts.operatingCashFlow)) row.operatingCashFlowSource = filing.issuer + " filed operating cash flow";
+    row.filing = { issuer: filing.issuer, url: filing.url, reference: filing.reference,
+      publishedAt: filing.publishedAt, start: period.start, fields: Object.keys(period.facts) };
+    raw.set(end, row);
+  }
+  return { history: [...raw.values()].sort((a,b) => a.date.localeCompare(b.date)), periods, materialUpdates };
+}
 
-  // Net debt (latest), price currency. Context + leverage check only — the
-  // equity DCF discounts a post-interest cash flow, so net debt is NOT deducted.
+function reconcileCash(row: FinancialYear, filingPeriod: ResolvedPeriod | undefined, currency: string, warnings: string[]): CashFlowYear {
+  const cfo = row.operatingCashFlow;
+  const capex = row.capitalExpenditure;
+  const bridge: CashFlowYear = { date: row.date, currency, operatingCashFlow: cfo, capitalExpenditure: capex,
+    financingAdjustments: null, netBusinessInvestment: null, assetDisposalProceeds: null, cashFlow: null, basis: "unavailable" };
+  if (cfo != null && capex != null) {
+    const free = cfo + capex;
+    if (row.freeCashFlow != null && Math.abs(row.freeCashFlow - free) > Math.max(1,Math.abs(cfo)*0.01)) {
+      warnings.push(`${row.date}: vendor FCF ${row.freeCashFlow} disagrees with reconciled operating cash plus signed capex ${free} ${currency}.`);
+    }
+    row.freeCashFlow = free;
+    bridge.cashFlow = free;
+    bridge.basis = "operating cash less capex";
+    if (filingPeriod) {
+      const {filing,period} = filingPeriod;
+      bridge.sourceUrl = filing.url;
+      const f = period.facts;
+      const equityFlow = filedEquityCashFlow(filing,period);
+      const groupFlow = filedConsolidatedCashFlow(filing,period);
+      if (groupFlow != null) {
+        bridge.financingAdjustments = (f.borrowingProceeds! + f.borrowingsRepaid! + f.leasePrincipal! + f.financingInterest!) * filing.scale;
+        bridge.netBusinessInvestment = f.netBusinessInvestment! * filing.scale;
+        bridge.assetDisposalProceeds = f.assetDisposalProceeds! * filing.scale;
+        bridge.nonCommonEquityAdjustment = equityFlow != null ? equityFlow - groupFlow : null;
+        bridge.cashFlow = equityFlow ?? groupFlow;
+        bridge.basis = equityFlow != null ? "filed equity cash flow" : "filed consolidated cash flow";
+      }
+    }
+  } else {
+    if (row.freeCashFlow != null) warnings.push(`${row.date}: vendor free cash flow excluded because OCF or capex is missing.`);
+    row.freeCashFlow = null;
+    if (row.netIncome != null && row.depreciationAndAmortization != null && capex != null) {
+      bridge.basis = "earnings proxy";
+      bridge.cashFlow = row.netIncome + row.depreciationAndAmortization + capex;
+    }
+  }
+  return bridge;
+}
+
+export function normaliseEquityObservations(s: EquityObservations, assumptions: Record<AssumptionKey, Tagged>): ValuationInputs {
+  const f = s.fundamentals;
+  const priceCurrency = f?.priceCurrency;
+  const financialCurrency = f?.financialCurrency;
+  if (!priceCurrency || !financialCurrency || !/^[A-Z]{3}$/.test(priceCurrency) || !/^[A-Z]{3}$/.test(financialCurrency)) {
+    throw new Error("Quote or financial statement currency unavailable");
+  }
+  if (!Number.isFinite(Date.parse(s.asOf))) throw new Error("Invalid valuation observation time");
+  const fx = s.fx;
+  const ageFx = fx ? Date.parse((f?.priceAsOf ?? s.asOf).slice(0,10)) - Date.parse(fx.date) : NaN;
+  if (financialCurrency !== priceCurrency && (!fx || !finite(fx.rate) || fx.rate <= 0 || fx.base !== financialCurrency ||
+      fx.quote !== priceCurrency || !(ageFx >= 0 && ageFx <= 7*DAY))) throw new Error("Missing or inconsistent valuation-date FX rate");
+  const fxFinToPrice = financialCurrency === priceCurrency ? 1 : fx!.rate;
+  const toPrice = (value: number | null | undefined) => finite(value) ? value * fxFinToPrice : null;
+  const warnings = [...(s.captureWarnings ?? [])];
+  const reasons = new Set<string>();
+  if (f?.ticker && f.ticker !== s.ticker) throw new Error("Valuation snapshot contains a different instrument");
+  if (s.source === "legacy-sidecar") reasons.add("Archived snapshot lacks original quote and filing observation vintages.");
+  const {history,periods,materialUpdates} = resolveHistory(s, financialCurrency, warnings, reasons);
+  const cashFlowBridge = history.map(y => reconcileCash(y, periods.get(y.date), financialCurrency, warnings));
   const latest = history.at(-1);
-  const netDebtFin =
-    latest?.totalDebt != null
-      ? (latest.totalDebt) - (latest.cashAndCashEquivalents ?? 0)
-      : f?.totalDebt != null
-      ? f.totalDebt - (f.totalCash ?? 0)
-      : 0;
-  const netDebt = (toPrice(netDebtFin) ?? 0);
-  provenance.netDebt = { value: netDebt, source: latest?.totalDebt != null ? "FTS latest" : "fundamentals" };
-
-  const revenueTTM = toPrice(f?.totalRevenue ?? latest?.totalRevenue ?? null);
-
-  // EPS reconciliation into the price currency (Yahoo's EPS currency is not a
-  // reliable invariant for split-currency listings).
-  const epsT = reconcileEps({ eps: f?.epsTrailing ?? null, price, pe: f?.trailingPE ?? null, fxFinToPrice });
-  const epsF = reconcileEps({ eps: f?.epsForward ?? null, price, pe: f?.forwardPE ?? null, fxFinToPrice });
-  provenance.epsTrailing = { value: epsT.value, source: `yahoo, ${epsT.note}` };
-  provenance.epsForward = { value: epsF.value, source: `yahoo, ${epsF.note}` };
-  if (epsT.note.startsWith("replaced") || epsF.note.startsWith("replaced")) {
-    warnings.push("A Yahoo EPS figure disagreed with price÷P/E in both raw and FX-converted form — the P/E-implied EPS was used instead.");
+  const recent = latest != null && Date.parse(s.asOf) - Date.parse(latest.date) <= 550*DAY;
+  const quoteDay = (f?.priceAsOf ?? s.asOf).slice(0,10);
+  const lastSplit = f?.lastSplitDate?.slice(0,10);
+  const splitSinceFY = !!(latest && lastSplit && lastSplit > latest.date && lastSplit <= quoteDay);
+  const shares = num(f?.sharesOutstanding) ?? (recent && !splitSinceFY ? latest?.ordinarySharesNumber : null) ?? null;
+  if (splitSinceFY && !finite(f?.sharesOutstanding)) reasons.add("A share split after the annual period requires a post-split share count.");
+  if (latest && f?.latestFinancialPeriodEnd && f.latestFinancialPeriodEnd > latest.date &&
+      f.latestFinancialPeriodEnd <= quoteDay && Date.parse(f.latestFinancialPeriodEnd) - Date.parse(latest.date) > 7*DAY) {
+    materialUpdates.push({date:f.latestFinancialPeriodEnd,detail:"more recent reported financial period"});
   }
-
-  // ── Normalised base owner earnings (avoid trough): median of candidates ──
-  // All candidates are EQUITY-level (post-interest) cash-flow proxies.
-  // Candidate 1: forward net income (reconciled forward EPS x shares) — captures
-  //   current (post-acquisition) scale and the analyst view.
-  const forwardNI = epsF.value != null && shares ? epsF.value * shares : null;
-  // Candidate 2: median historical net margin x current revenue.
-  const margins = history
-    .filter((h) => h.netIncome != null && h.totalRevenue != null && (h.totalRevenue as number) > 0)
-    .map((h) => (h.netIncome as number) / (h.totalRevenue as number));
-  const medMargin = median(margins);
-  const marginNorm = medMargin != null && revenueTTM != null ? medMargin * revenueTTM : null;
-  // Candidate 3: median historical owner earnings (NI + D&A + capex[neg]).
-  // Capex must be PRESENT — a missing capex silently inflates owner earnings.
-  const oeYears = history.filter((h) => h.netIncome != null && h.capitalExpenditure != null);
-  const histOE = oeYears.map(
-    (h) => (h.netIncome as number) + (h.depreciationAndAmortization ?? 0) + (h.capitalExpenditure as number)
-  );
-  const skippedOeYears = history.filter((h) => h.netIncome != null).length - oeYears.length;
-  if (skippedOeYears > 0) {
-    warnings.push(`${skippedOeYears} year(s) excluded from the owner-earnings candidate (capex missing).`);
+  for (const update of materialUpdates) {
+    if (!latest || update.date > latest.date) reasons.add(`Annual cash flows predate a material update: ${update.detail} (${update.date}).`);
   }
-  const histMedianOE = toPrice(median(histOE) ?? null);
-  // Candidate 4: median historical free cash flow (OCF − capex — captures
-  //   working-capital movements that NI + D&A − capex misses).
-  const histFCF = history.filter((h) => h.freeCashFlow != null).map((h) => h.freeCashFlow as number);
-  const histMedianFCF = toPrice(median(histFCF) ?? null);
-
-  const candidates: { label: string; v: number | null }[] = [
-    { label: "forwardNI", v: forwardNI },
-    { label: "marginNorm", v: marginNorm },
-    { label: "histMedianOE", v: histMedianOE },
-    { label: "histMedianFCF", v: histMedianFCF },
-  ];
-  const usable = candidates.filter((c) => c.v != null && (c.v as number) > 0) as { label: string; v: number }[];
-  const baseOwnerEarnings = usable.length ? median(usable.map((c) => c.v))! : 0;
-  const baseBasis =
-    usable.map((c) => `${c.label}=${Math.round(c.v).toLocaleString()}`).join(" · ") +
-    ` -> median ${Math.round(baseOwnerEarnings).toLocaleString()} ${priceCurrency}`;
-  provenance.baseOwnerEarnings = { value: baseOwnerEarnings, source: `median(${usable.map((c) => c.label).join(",")})` };
-
-  const bookValuePerShare =
-    latest?.stockholdersEquity != null && shares
-      ? (toPrice(latest.stockholdersEquity)! / shares)
-      : null;
-
-  // ── Validation ──
-  if (!shares || shares <= 0) warnings.push("Shares outstanding missing — cannot compute per-share value.");
-  if (!price || price <= 0) warnings.push("Current price missing.");
-  if (!usable.length) warnings.push("No usable earnings base (forward/margin/history all unavailable).");
-  if (!history.length) warnings.push("No multi-year financial statements returned (FTS empty).");
-  if (f?.marketCap && price && shares) {
-    const implied = price * shares;
-    const diff = Math.abs(implied - f.marketCap) / f.marketCap;
-    if (diff > 0.05) warnings.push(`Market-cap inconsistency: price*shares vs reported marketCap differ ${(diff * 100).toFixed(0)}%.`);
-  }
-  if (baseOwnerEarnings > 0 && revenueTTM && baseOwnerEarnings > revenueTTM) {
-    warnings.push("Normalised earnings exceed revenue — input anomaly.");
-  }
-  if (f?.marketCap && f.marketCap > 0 && netDebt > 0.6 * f.marketCap) {
-    warnings.push(
-      `High leverage: net debt is ${((netDebt / f.marketCap) * 100).toFixed(0)}% of market cap — the CAPM discount rate relies on beta capturing this; treat the IV with extra margin of safety.`
-    );
-  }
-
-  const ok = !!(shares && shares > 0 && price && price > 0 && baseOwnerEarnings > 0);
-
-  return {
-    ticker,
-    sector: f?.sector ?? null,
-    priceCurrency,
-    financialCurrency,
-    fxFinToPrice,
-    price: price ?? 0,
-    sharesOutstanding: shares ?? 0,
-    beta,
-    taxRate,
-    costOfDebt,
-    netDebt,
-    baseOwnerEarnings,
-    baseBasis,
-    revenueTTM,
-    bookValuePerShare,
-    epsTrailing: epsT.value,
-    epsForward: epsF.value,
-    analystTargetMean: f?.targetMeanPrice ?? null,
-    returnOnEquityPct: f?.returnOnEquityPct ?? null,
-    profitMarginsPct: f?.profitMarginsPct ?? null,
-    marketCap: f?.marketCap ?? null,
-    history,
-    provenance,
-    warnings,
-    ok,
+  const price = num(f?.price);
+  const provenance: Record<string, Provenanced> = {};
+  const record = (key:string,value: Provenanced["value"],source:string,asOf?:string) => {
+    provenance[key] = {value,source,...(asOf ? {asOf}: {})};
   };
+  record("price",price,"Yahoo Finance market quote",f?.priceAsOf ?? undefined);
+  record("sharesOutstanding",shares,finite(f?.sharesOutstanding) ? "Quote shares outstanding" : "Annual statement ordinary shares",
+    finite(f?.sharesOutstanding) ? s.asOf : latest?.date);
+  record("fxFinToPrice",fxFinToPrice,financialCurrency === priceCurrency ? "Same reporting and listing currency" : FX_SOURCE,fx?.date);
+
+  const rawBeta = num(f?.beta);
+  const beta = clamp(rawBeta ?? 1,assumptions.betaFloor.value,assumptions.betaCap.value);
+  if (rawBeta == null) reasons.add("Beta is missing and uses an assumed value of 1.");
+  if (rawBeta != null && beta !== rawBeta) warnings.push(`Beta ${rawBeta} clamped to ${beta} by resolved policy.`);
+  record("beta",beta,rawBeta == null ? "Fallback" : `Yahoo Finance raw beta ${rawBeta}`,s.asOf);
+  const taxes = history.flatMap(y => y.pretaxIncome && y.taxProvision != null ? [y.taxProvision/y.pretaxIncome] : []);
+  const debts = history.flatMap(y => y.totalDebt && y.totalDebt>0 && y.interestExpense!=null ? [y.interestExpense/y.totalDebt] : []);
+  const taxRate = taxes.length ? clamp(median(taxes)!,0.10,0.32) : assumptions.taxRate.value;
+  const costOfDebt = debts.length ? clamp(median(debts)!,0.02,0.10) : assumptions.costOfDebtFallback.value;
+  record("taxRate",taxRate,taxes.length ? "Median effective tax from annual statements" : "Resolved fallback");
+  record("costOfDebt",costOfDebt,debts.length ? "Median annual interest/debt" : "Resolved fallback");
+  const debt = latest?.totalDebt != null && latest.cashAndCashEquivalents != null
+    ? latest.totalDebt - latest.cashAndCashEquivalents : finite(f?.totalDebt) && finite(f?.totalCash) ? f.totalDebt - f.totalCash : null;
+  const netDebt = toPrice(debt);
+  record("netDebt",netDebt,latest?.totalDebt != null && latest.cashAndCashEquivalents != null ? "Annual statements" : "Quote fundamentals",latest?.date);
+  const revenueTTM = toPrice(f?.totalRevenue);
+  const eps = (raw: number | null | undefined, pe: number | null | undefined, previous?: number|null) => {
+    if (s.source === "legacy-sidecar") return { value:num(previous), note:"Previously reconciled archive figure" };
+    const result = reconcileEps({eps:num(raw),pe:num(pe),price,fxFinToPrice});
+    return result.note.startsWith("unverified") ? {...result,value:null} : result;
+  };
+  const trailing = eps(f?.epsTrailing,f?.trailingPE,s.legacyEps?.trailing);
+  const forward = eps(f?.epsForward,f?.forwardPE,s.legacyEps?.forward);
+  record("epsTrailing",trailing.value,trailing.note,s.asOf);
+  record("epsForward",forward.value,forward.note,s.asOf);
+
+  // Use a consistent basis across periods. Forecast earnings are independent
+  // cross-checks, never a substitute for cash available to shareholders.
+  const latestBridge = cashFlowBridge.at(-1);
+  const basis = latestBridge?.cashFlow == null ? undefined : latestBridge.basis;
+  const chosen = cashFlowBridge.filter(y => y.basis === basis && y.cashFlow != null).slice(-5);
+  const basePeriod = chosen.at(-1)?.date ?? null;
+  const cashBaseDates = chosen.map(y => y.date);
+  const baseOwnerEarnings = toPrice(median(chosen.map(y => y.cashFlow!))) ?? 0;
+  const baseBasis = `Median signed ${basis ?? "unavailable cash flow"} across ${cashBaseDates.join(", ") || "no usable years"}`;
+  if (basis === "filed consolidated cash flow") reasons.add("Consolidated cash flow includes other owners. Common-holder cash attribution requires reconciliation.");
+  if (basis !== "filed equity cash flow") reasons.add("A filing-backed equity cash-flow bridge is unavailable for the latest annual period.");
+  if (chosen.length < 2) reasons.add("Fewer than two comparable annual cash-flow observations.");
+  for (let i=1; i<chosen.length; i++) {
+    const interval = (Date.parse(chosen[i].date)-Date.parse(chosen[i-1].date))/DAY;
+    if (interval < 300 || interval > 430) reasons.add("Historical cash-flow periods are nonconsecutive or have different lengths.");
+  }
+  if (chosen.some(y => (y.cashFlow ?? 0) < 0) && chosen.some(y => (y.cashFlow ?? 0) > 0)) {
+    reasons.add("Cash available to equity changes sign across the selected periods. A recovery or financing scenario requires review.");
+  }
+  if (!(baseOwnerEarnings>0)) reasons.add("Signed historical cash-flow base is zero, negative or unavailable.");
+  const freshPrice = isRecentMarketPrice(price,f?.priceAsOf,Date.parse(s.asOf));
+  if (!freshPrice) reasons.add("Recent, timestamped market price unavailable.");
+  if (!recent || latestBridge?.cashFlow == null) reasons.add("Recent annual statements with a usable historical cash basis are unavailable.");
+  if (shares == null || shares<=0) reasons.add("Positive ordinary share count unavailable.");
+  const conflictingShares = !!(price && shares && finite(f?.marketCap) && f.marketCap>0 && Math.abs(price*shares/f.marketCap-1)>0.05);
+  if (conflictingShares) {
+    reasons.add("Reported market capitalisation differs from price times outstanding shares by more than 5%.");
+  }
+  if (revenueTTM != null && baseOwnerEarnings>revenueTTM) reasons.add("Normalised cash exceeds reported revenue.");
+  if (netDebt != null && finite(f?.marketCap) && netDebt > 0.6*f.marketCap) warnings.push("High net debt relative to equity market capitalisation.");
+  record("returnOnEquityPct",num(f?.returnOnEquityPct),"Yahoo Finance financial data",s.asOf);
+  record("profitMarginsPct",num(f?.profitMarginsPct),"Yahoo Finance financial data",s.asOf);
+  record("revenueTTM",revenueTTM,"Trailing revenue converted to quote currency",s.asOf);
+  record("baseOwnerEarnings",baseOwnerEarnings,baseBasis,basePeriod ?? undefined);
+  for (const [end,{filing}] of periods) {
+    record(`filing_${end}`,filing.issuer,`${filing.reference} ${filing.url}`,filing.publishedAt);
+  }
+  const equity = toPrice(latest?.stockholdersEquity);
+  return {
+    ticker:s.ticker,sector:f?.sector ?? null,industry:f?.industry ?? null,quoteType:f?.quoteType ?? null,
+    priceCurrency,financialCurrency,fxFinToPrice,price:price ?? 0,sharesOutstanding:shares ?? 0,beta,taxRate,costOfDebt,netDebt,
+    baseOwnerEarnings,baseBasis,basePeriod,cashBaseDates,revenueTTM,bookValuePerShare:equity != null && shares && shares>0 ? equity/shares : null,
+    epsTrailing:trailing.value,epsForward:forward.value,analystTargetMean:num(f?.targetMeanPrice),
+    returnOnEquityPct:num(f?.returnOnEquityPct),profitMarginsPct:num(f?.profitMarginsPct),marketCap:num(f?.marketCap),
+    history,cashFlowBridge,provenance,warnings:[...new Set([...warnings,...reasons])], eligibilityReasons:[...reasons],
+    ok: !!(freshPrice && recent && shares && shares>0 && !conflictingShares && baseOwnerEarnings>0),
+  };
+}
+
+export async function getValuationInputs(ticker: string, fundamentals?: EquityFundamentals | null) {
+  const snapshot = await captureEquityObservations(ticker,fundamentals);
+  return normaliseEquityObservations(snapshot,resolveAssumptions(ticker,snapshot.fundamentals?.sector));
 }

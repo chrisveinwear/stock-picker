@@ -1,11 +1,8 @@
-/**
- * Valuation sidecar persistence. Each report gets an immutable audit artefact at
- * reports/[TICKER]/[DATE].valuation.json holding the code model result (inputs,
- * assumptions, methods, IV) plus the LLM's reconciled IV and the divergence.
- * Mirrors the existing markdown-file pattern — no DB migration for the result.
- */
 import fs from "fs";
 import path from "path";
+import { and, eq } from "drizzle-orm";
+import { getDb } from "@/db";
+import { valuationRuns } from "@/db/schema";
 import type { ValuationResult } from "./index";
 import type { CommodityValuationResult } from "./commodity";
 
@@ -15,8 +12,11 @@ import { getReportPath, filesForTicker } from "../report-store";
 export type ValuationModel = ValuationResult | CommodityValuationResult;
 
 export type ValuationSidecar = {
+  valuationRunId?: string;
   model: ValuationModel;
+  market?: { symbol: string; price: number; currency: string; asOf: string; instrument: "equity" | "futures proxy" };
   fx?: import("../fx").FxRate;
+  statementRates?: Record<string, import("../fx").FxRate | null>;
   llm?: {
     intrinsicValueLow: number | null;
     intrinsicValueHigh: number | null;
@@ -46,8 +46,14 @@ export function saveValuationSidecar(
   return p;
 }
 
-export function readValuationSidecar(ticker: string, date: string): ValuationSidecar | null {
+export function readValuationSidecar(ticker: string, date: string, runId?: unknown): ValuationSidecar | null {
   try {
+    if (typeof runId === "string") {
+      const row = getDb().select({ json: valuationRuns.sidecarJson }).from(valuationRuns).where(and(
+        eq(valuationRuns.id, runId), eq(valuationRuns.ticker, ticker), eq(valuationRuns.reportDate, date),
+      )).get();
+      return row?.json ? JSON.parse(row.json) as ValuationSidecar : null;
+    }
     const report = filesForTicker(ticker).find(f => f.date === date);
     if (!report) return null;
     const p = report.filePath.replace(/\.md$/, ".valuation.json");

@@ -1,0 +1,22 @@
+[
+  {
+    "ticker": "APA.AX",
+    "issuer": "APA Group",
+    "publishedAt": "2026-08-20",
+    "sector": "Utilities",
+    "industry": "Gas transmission infrastructure",
+    "model": "regulated-infrastructure",
+    "reason": "The stapled infrastructure interests require an estimate of distributions supported by regulated and contracted assets. Parent unitholder earnings and group operating cash cover different claims.",
+    "url": "https://admin.apa.com.au/media/no3bvy1y/fy26-annual-report.pdf"
+  },
+  {
+    "ticker": "GNG.AX",
+    "issuer": "GR Engineering Services Limited",
+    "publishedAt": "2026-08-24",
+    "sector": "Industrials",
+    "industry": "Engineering & Construction",
+    "model": "contracting",
+    "reason": "Engineering and construction contracts require a backlog, contract-margin and working-capital forecast. The generic operating DCF is withheld.",
+    "url": "https://www.gres.com.au/news/article/24082026-120/fy26-results-guidance-and-equity-raising.aspx"
+  }
+]

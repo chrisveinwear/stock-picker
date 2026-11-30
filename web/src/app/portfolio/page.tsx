@@ -23,14 +23,16 @@ type Holding = {
 
 type Quote = { ticker: string; lastPrice: number; changePercent: number | null };
 
-// AI consensus for holdings with a research report completed in the past 3 months.
+// Latest valuation and current threshold decision for a holding.
 type Consensus = {
   ticker: string;
   reportDate: string;
   verdict: string | null;
-  consensusBuyBelow: number;
-  consensusSellAbove: number;
+  thresholdWithheldReason: string | null;
+  consensusBuyBelow: number | null;
+  consensusSellAbove: number | null;
   lenses: LensPrice[];
+  fairValue: number | null;
   intrinsicValueLow: number | null;
   intrinsicValueHigh: number | null;
 };
@@ -464,18 +466,18 @@ export default function PortfolioPage() {
                     {con && (
                       <div className="mt-3 pt-3 border-t border-zinc-800/60">
                         <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-[10px] uppercase tracking-wide text-zinc-500 font-mono">AI Consensus</span>
+                          <span className="text-[10px] uppercase tracking-wide text-zinc-500 font-mono">Model thresholds</span>
                           <span className="text-[10px] text-zinc-600">report {con.reportDate}</span>
                         </div>
-                        <PriceRangeChart
+                        {con.thresholdWithheldReason && <p className="text-xs text-zinc-400">{con.thresholdWithheldReason}</p>}
+                        {con.consensusBuyBelow != null && con.consensusSellAbove != null && <PriceRangeChart
                           mini
                           lenses={con.lenses}
                           consensusBuyBelow={con.consensusBuyBelow}
                           consensusSellAbove={con.consensusSellAbove}
-                          intrinsicValueLow={con.intrinsicValueLow}
-                          intrinsicValueHigh={con.intrinsicValueHigh}
+                          fairValue={con.fairValue}
                           currentPrice={price}
-                        />
+                        />}
                       </div>
                     )}
 

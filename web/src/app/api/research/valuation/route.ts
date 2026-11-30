@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readValuationSidecar } from "@/lib/valuation/store";
-import { getReportsByTicker } from "@/lib/report-store";
+import { eq, and, desc } from "drizzle-orm";
+import { getDb } from "@/db";
+import { valuationRuns } from "@/db/schema";
+import { getReportsByTicker, validTicker } from "@/lib/report-store";
 
 export const dynamic = "force-dynamic";
 
@@ -10,9 +13,21 @@ export const dynamic = "force-dynamic";
  * Defaults to the latest report date for the ticker.
  */
 export async function GET(req: NextRequest) {
-  const ticker = req.nextUrl.searchParams.get("ticker");
+  const ticker = req.nextUrl.searchParams.get("ticker")?.trim().toUpperCase();
   let date = req.nextUrl.searchParams.get("date");
-  if (!ticker) return NextResponse.json({ error: "ticker required" }, { status: 400 });
+  if (!validTicker(ticker)) return NextResponse.json({ error: "Valid ticker required" }, { status: 400 });
+  const runId = req.nextUrl.searchParams.get("run");
+  if (runId) {
+    const row = getDb().select().from(valuationRuns).where(and(eq(valuationRuns.id, runId), eq(valuationRuns.ticker, ticker))).get();
+    if (!row) return NextResponse.json({ error: "Revision unavailable" }, {status:404});
+    const { markdown, replayJson, sidecarJson, ...identity } = row;
+    return NextResponse.json({ ...identity, markdown, replay: replayJson && JSON.parse(replayJson), sidecar: sidecarJson && JSON.parse(sidecarJson) });
+  }
+  if (req.nextUrl.searchParams.get("revisions") === "1") {
+    return NextResponse.json(getDb().select({ id: valuationRuns.id, parentId: valuationRuns.parentId, reportDate: valuationRuns.reportDate,
+      createdAt: valuationRuns.createdAt, modelVersion: valuationRuns.modelVersion }).from(valuationRuns)
+      .where(eq(valuationRuns.ticker,ticker)).orderBy(desc(valuationRuns.reportDate),desc(valuationRuns.createdAt)).all());
+  }
 
   if (!date) {
     const reports = getReportsByTicker(ticker);

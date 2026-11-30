@@ -1,5 +1,5 @@
-import { convertLenses, reportAmounts } from "@/lib/report-currency";
-import { FX_SOURCE } from "@/lib/fx";
+import { trackedSymbol } from "@/lib/tracked-symbol";
+import { VERIFIED_REPORT_SOURCE } from "@/lib/verified-report";
 import { getReportsByTicker } from "@/lib/report-store";
 import { getQuote } from "@/lib/yahoo-finance";
 import { MDXRemote } from "next-mdx-remote/rsc";
@@ -13,6 +13,8 @@ import PriceRangeChart from "@/components/PriceRangeChart";
 import FairValueHistoryChart from "@/components/FairValueHistoryChart";
 import ValuationCard from "@/components/ValuationCard";
 import { readValuationSidecar } from "@/lib/valuation/store";
+import { reportAmounts } from "@/lib/report-currency";
+import { FX_SOURCE } from "@/lib/fx";
 import { marginOfSafetyPct } from "@/lib/mos";
 
 export const dynamic = "force-dynamic";
@@ -39,14 +41,17 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
 
   // Code valuation sidecar (audit/transparency), keyed by the report's file date.
   const reportDateStr = latest.filePath.match(/(\d{4}-\d{2}-\d{2})\.md$/)?.[1] ?? null;
-  const valuationSidecar = reportDateStr ? readValuationSidecar(decodedTicker, reportDateStr) : null;
+  const sidecar = reportDateStr ? readValuationSidecar(decodedTicker, reportDateStr, fm.valuationRunId) : null;
+  const valuationSidecar = sidecar?.model.ticker === fm.ticker && (fm.valuationRunId ?? null) === (sidecar.valuationRunId ?? null)
+    ? sidecar : null;
 
   // Commodity reports (gold, silver, etc.) use AUD frontmatter fields and spot price —
   // not a live Yahoo Finance equity quote
   const isCommodity = !!fm.commodity;
 
+  const sourced = fm.generatedBy === VERIFIED_REPORT_SOURCE;
   let quote = null;
-  if (!isCommodity && fm.reportType !== "listing review") {
+  if (!isCommodity && !sourced && !mismatch && trackedSymbol(decodedTicker) === decodedTicker) {
     try { quote = await getQuote(decodedTicker); } catch {}
   }
 
@@ -60,11 +65,9 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
   } else if (!amounts.fx) {
     fxNote = rate ? `FX from archived report · 1 USD = A$${rate.toFixed(4)}` : "AUD conversion unavailable";
   }
-  const displayPrice = isCommodity ? amounts.spot : quote?.lastPrice ?? null;
+  const displayPrice = isCommodity || sourced ? amounts.spot : quote?.lastPrice ?? null;
 
-  // App-wide MOS convention: % discount to the IV midpoint (see lib/mos.ts) —
-  // matches the report text, which quotes its MOS against the midpoint.
-  const mos = marginOfSafetyPct(ivLow, ivHigh, displayPrice);
+  const mos = marginOfSafetyPct(amounts.fairValue, displayPrice);
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -72,14 +75,14 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold">{fm.ticker ?? decodedTicker}</h1>
-            {fm.verdict && (
+            {!mismatch && fm.verdict && (
               <Badge className={`capitalize text-sm px-3 py-1 border ${verdictStyles[fm.verdict] ?? "bg-zinc-700 text-zinc-300"}`}>
                 {fm.verdict}
               </Badge>
             )}
           </div>
           {(fm.companyName || fm.company) && <p className="text-zinc-400 mt-1">{fm.companyName ?? fm.company}</p>}
-          {fxNote && <p className="text-xs text-zinc-400">{fxNote}</p>}
+          {isCommodity && fxNote && <p className="text-xs text-zinc-400">{fxNote}</p>}
           <p className="text-zinc-500 text-sm mt-0.5">Report date: {fm.reportDate ?? fm.date}</p>
         </div>
         {displayPrice && (
@@ -90,14 +93,21 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
                 {quote.changePercent >= 0 ? "+" : ""}{quote.changePercent.toFixed(2)}% today
               </p>
             )}
-            {isCommodity && <p className="text-xs text-zinc-500 mt-0.5">at report date</p>}
+            {(isCommodity || sourced) && <p className="text-xs text-zinc-500 mt-0.5">
+              {sourced ? `${fm.priceInstrument === "futures proxy" ? "Futures proxy" : "Market price"} · ${fm.priceAsOf}` : "Archived report price"}
+            </p>}
           </div>
         )}
       </div>
 
-      {(ivLow || ivHigh || mos != null) && (
+      {mismatch && <p className="rounded-md border border-red-800 p-3 text-sm text-red-300"><strong>Instrument mismatch.</strong> {mismatch}</p>}
+      {!sourced && !mismatch && <p className="rounded-md border border-amber-800 p-3 text-sm text-amber-300">
+        Archived report. Its facts, price labels, and thresholds predate source validation. Regenerate to refresh it from sourced inputs.
+      </p>}
+
+      {!mismatch && (ivLow != null || ivHigh != null || amounts.fairValue != null) && (
         <div className="grid grid-cols-3 gap-4">
-          {ivLow && ivHigh && (
+          {ivLow != null && ivHigh != null && (
             <Card className="bg-zinc-900 border-zinc-800">
               <CardContent className="pt-4">
                 <p className="text-xs text-zinc-400 uppercase tracking-wide">
@@ -110,14 +120,14 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
               </CardContent>
             </Card>
           )}
-          {displayPrice && (
+          {amounts.fairValue != null && (
             <Card className="bg-zinc-900 border-zinc-800">
               <CardContent className="pt-4">
                 <p className="text-xs text-zinc-400 uppercase tracking-wide">
-                  {isCommodity ? "Spot Price" : "Current Price"}
+                  {amounts.fairValueBasis === "legacy range" ? "Legacy range reference" : "Model fair value"}
                 </p>
                 <p className="text-lg font-bold mt-1">
-                  ${displayPrice.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ${amounts.fairValue.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
                 {isCommodity && priceUnit && <p className="text-xs text-zinc-500 mt-0.5">{priceUnit}</p>}
               </CardContent>
@@ -126,7 +136,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
           {mos != null && (
             <Card className={`border ${mos >= 30 ? "bg-emerald-950 border-emerald-800" : "bg-zinc-900 border-zinc-800"}`}>
               <CardContent className="pt-4">
-                <p className="text-xs text-zinc-400 uppercase tracking-wide">Margin of Safety</p>
+                <p className="text-xs text-zinc-400 uppercase tracking-wide">{amounts.fairValueBasis === "legacy range" ? "MOS to legacy range reference" : "Margin of safety"}</p>
                 <p className={`text-lg font-bold mt-1 ${mos >= 30 ? "text-emerald-400" : mos >= 0 ? "text-amber-400" : "text-red-400"}`}>
                   {mos.toFixed(1)}%
                 </p>
@@ -136,19 +146,17 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
         </div>
       )}
 
-      {/* Price range chart — shown when the report has per-lens price data */}
-      {rate != null && fm.priceLenses && Array.isArray(fm.priceLenses) && fm.priceLenses.length > 0 && fm.consensusBuyBelow && fm.consensusSellAbove && (
+      {sourced && valuationSidecar?.dbThresholds && typeof fm.modelFairValue === "number" && (
         <Card className="bg-zinc-900 border-zinc-800">
           <CardContent className="pt-5 pb-4">
             <p className="text-xs text-zinc-400 uppercase tracking-wider mb-4 font-medium">
-              Price Range Analysis — Buy / Hold / Sell Zones by Lens
+              Model alert thresholds at publication
             </p>
             <PriceRangeChart
-              lenses={convertLenses(fm.priceLenses, rate)}
-              consensusBuyBelow={fm.consensusBuyBelow * rate}
-              consensusSellAbove={fm.consensusSellAbove * rate}
-              intrinsicValueLow={ivLow ?? undefined}
-              intrinsicValueHigh={ivHigh ?? undefined}
+              lenses={[{ name: "Valuation model", ...valuationSidecar.dbThresholds, fairValue: fm.modelFairValue }]}
+              consensusBuyBelow={valuationSidecar.dbThresholds.buyBelow}
+              consensusSellAbove={valuationSidecar.dbThresholds.sellAbove}
+              fairValue={amounts.fairValue}
               currentPrice={displayPrice ?? undefined}
               currency="A$"
             />
@@ -157,13 +165,13 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
       )}
 
       {/* Code valuation model vs report IV vs analyst — transparency & reconciliation */}
-      {valuationSidecar && <ValuationCard sidecar={valuationSidecar} reportRate={rate} date={fm.reportDate ?? fm.date ?? reportDateStr!} />}
+      {!mismatch && valuationSidecar && <ValuationCard sidecar={valuationSidecar} reportRate={rate} date={fm.reportDate ?? fm.date ?? reportDateStr!} />}
 
       {/* Fair value vs price over time — fills out as monthly refreshes accumulate */}
-      <Card className="bg-zinc-900 border-zinc-800">
+      {!mismatch && <Card className="bg-zinc-900 border-zinc-800">
         <CardContent className="pt-5 pb-4">
           <p className="text-xs text-zinc-400 uppercase tracking-wider mb-4 font-medium">
-            {isCommodity ? "Incentive Price vs Spot — History" : "Price vs Fair Value — History"}
+            {isCommodity ? "Incentive Price and Commodity Price History" : "Price vs Fair Value — History"}
           </p>
           <FairValueHistoryChart
             ticker={fm.ticker ?? decodedTicker}
@@ -171,7 +179,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
             currency="A$"
           />
         </CardContent>
-      </Card>
+      </Card>}
 
       {commentary && <section className="space-y-2 rounded-lg border border-zinc-800 p-4">
         <h2 className="font-semibold">Research commentary</h2>

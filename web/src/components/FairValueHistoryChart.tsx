@@ -5,6 +5,7 @@ type FvPoint = {
   date: string;
   verdict: string | null;
   fairValue: number | null;
+  fairValueBasis?: "model" | "legacy range" | null;
   intrinsicValueLow: number | null;
   intrinsicValueHigh: number | null;
   buyBelow: number | null;
@@ -99,7 +100,7 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
     const pricePoints = prices.map((p) => ({ t: ms(p.date), close: p.close }));
 
     const allT = [
-      ...fvPoints.map((p) => p.t),
+      ...fv.map((p) => ms(p.date)),
       ...pricePoints.map((p) => p.t),
       Date.now(),
     ];
@@ -115,6 +116,7 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
       ...ivPoints.flatMap((p) => [p.low, p.high]),
       ...pricePoints.map((p) => p.close),
     ];
+    if (!allV.length) return null;
     let lo = Math.min(...allV);
     let hi = Math.max(...allV);
     const pad = (hi - lo || hi || 1) * 0.1;
@@ -128,18 +130,14 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
       pts.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
 
     const priceLine = linePath(pricePoints.map((p) => ({ t: p.t, v: p.close })));
-    const fvLine = linePath(fvPoints.map((p) => ({ t: p.t, v: p.fairValue as number })));
-
-    // IV band: polygon for ≥2 points, otherwise a full-width horizontal strip.
-    let bandPath = "";
-    let bandStrip: { y1: number; y2: number } | null = null;
-    if (ivPoints.length >= 2) {
-      const top = ivPoints.map((p) => `${x(p.t).toFixed(1)},${y(p.high).toFixed(1)}`);
-      const bot = [...ivPoints].reverse().map((p) => `${x(p.t).toFixed(1)},${y(p.low).toFixed(1)}`);
-      bandPath = `M${top.join(" L")} L${bot.join(" L")} Z`;
-    } else if (ivPoints.length === 1) {
-      bandStrip = { y1: y(ivPoints[0].high), y2: y(ivPoints[0].low) };
-    }
+    // A gap or a change in valuation basis starts a new series. An isolated
+    // report supplies a dated observation, never a value for adjacent dates.
+    const fvLine = fv.map((p,i) => {
+      if (p.fairValue == null) return "";
+      const previous = fv[i-1];
+      const command = previous?.fairValue != null && previous.fairValueBasis === p.fairValueBasis ? "L" : "M";
+      return `${command}${x(ms(p.date)).toFixed(1)},${y(p.fairValue).toFixed(1)}`;
+    }).join(" ");
 
     // Y gridlines
     const ticks = 4;
@@ -147,9 +145,8 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
 
     return {
       x, y, t0, t1, lo, hi,
-      fvPoints, pricePoints, priceLine, fvLine, bandPath, bandStrip, yTicks,
+      fvPoints, ivPoints, pricePoints, priceLine, fvLine, yTicks,
       hasPrice: pricePoints.length > 0,
-      singleFv: fvPoints.length === 1 ? fvPoints[0] : null,
     };
   }, [fv, prices, innerW, innerH]);
 
@@ -164,7 +161,7 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
     );
   }
 
-  const onlyOneReport = fv && fv.length === 1;
+  const unpublished = fv?.filter(p => p.fairValue == null).length ?? 0;
 
   return (
     <div className="w-full">
@@ -176,7 +173,7 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
           </span>
         )}
         <span className="flex items-center gap-1.5">
-          <span className="inline-block w-4 h-0.5 bg-amber-400" /> Fair value
+          <span className="inline-block w-4 h-0.5 bg-amber-400" /> Fair value{fv?.some(p => p.fairValueBasis === "legacy range") ? " (older reports use the legacy range reference)" : ""}
         </span>
         <span className="flex items-center gap-1.5">
           <span className="inline-block w-3 h-2 rounded-sm bg-amber-500/20 border border-amber-500/40" /> IV range
@@ -203,31 +200,15 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
             </text>
           ))}
 
-          {/* IV band */}
-          {geom.bandPath && <path d={geom.bandPath} fill="rgba(245,158,11,0.14)" stroke="none" />}
-          {geom.bandStrip && (
-            <rect
-              x={CHART_MARGIN.left}
-              width={innerW}
-              y={Math.min(geom.bandStrip.y1, geom.bandStrip.y2)}
-              height={Math.abs(geom.bandStrip.y2 - geom.bandStrip.y1)}
-              fill="rgba(245,158,11,0.12)"
-            />
-          )}
+          {geom.ivPoints.map(p => <line key={p.t} x1={geom.x(p.t)} x2={geom.x(p.t)}
+            y1={geom.y(p.high)} y2={geom.y(p.low)} stroke="rgba(245,158,11,0.45)" strokeWidth={5}>
+            <title>Valuation range {fmt(p.low)}–{fmt(p.high)}</title>
+          </line>)}
 
           {/* Price line */}
           {geom.hasPrice && <path d={geom.priceLine} fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth={1.5} />}
 
-          {/* Fair value: line for ≥2 points, dashed reference line for a single point */}
-          {geom.singleFv ? (
-            <line
-              x1={CHART_MARGIN.left} x2={CHART_W - CHART_MARGIN.right}
-              y1={geom.y(geom.singleFv.fairValue as number)} y2={geom.y(geom.singleFv.fairValue as number)}
-              stroke="#fbbf24" strokeWidth={1.5} strokeDasharray="5 4"
-            />
-          ) : (
-            <path d={geom.fvLine} fill="none" stroke="#fbbf24" strokeWidth={1.75} />
-          )}
+          <path d={geom.fvLine} fill="none" stroke="#fbbf24" strokeWidth={1.75} />
 
           {/* Fair value markers, coloured by verdict */}
           {geom.fvPoints.map((p, i) => (
@@ -241,7 +222,7 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
               strokeWidth={1}
             >
               <title>
-                {p.date} — {p.verdict ?? "?"} · FV {fmt(p.fairValue as number)}
+                {p.date} — {p.verdict ?? "?"} · {p.fairValueBasis === "legacy range" ? "Legacy range reference" : "Fair value"} {fmt(p.fairValue as number)}
                 {p.intrinsicValueLow != null && p.intrinsicValueHigh != null
                   ? ` (IV ${fmt(p.intrinsicValueLow)}–${fmt(p.intrinsicValueHigh)})`
                   : ""}
@@ -251,9 +232,9 @@ export default function FairValueHistoryChart({ ticker, isCommodity, currency = 
         </svg>
       </div>
 
-      {onlyOneReport && (
+      {unpublished > 0 && (
         <p className="text-[11px] text-zinc-600 mt-2">
-          Only one report so far — the fair-value line is flat. It fills out as monthly refreshes accumulate.
+          {unpublished} {unpublished === 1 ? "report has" : "reports have"} no comparable fair value.
         </p>
       )}
     </div>

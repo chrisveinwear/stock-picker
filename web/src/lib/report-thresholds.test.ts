@@ -77,21 +77,21 @@ describe("resolveReportThresholds", () => {
 });
 
 describe("marginOfSafetyPct", () => {
-  it("is the % discount to the IV midpoint", () => {
-    // APA report convention: price 9.81 vs IV 8.50–10.50 (midpoint 9.50) = −3.26%.
-    expect(marginOfSafetyPct(8.5, 10.5, 9.81)).toBeCloseTo(-3.26, 1);
-    expect(marginOfSafetyPct(100, 165, 92.75)).toBeCloseTo(30, 5);
+  it("measures discount to the stated central value", () => {
+    expect(marginOfSafetyPct(2.0732344602789254, 3.25)).toBeCloseTo(-56.76, 2);
+    expect(marginOfSafetyPct(100, 70)).toBeCloseTo(30);
   });
 
-  it("falls back to the single bound when only one is present", () => {
+  it("can explicitly preserve the legacy range basis", () => {
     expect(midpointIv(null, 10)).toBe(10);
     expect(midpointIv(8, null)).toBe(8);
-    expect(marginOfSafetyPct(null, 10, 7)).toBeCloseTo(30, 5);
+    expect(marginOfSafetyPct(midpointIv(8.5, 10.5), 9.81)).toBeCloseTo(-3.26, 1);
   });
 
-  it("returns null without a usable price or IV", () => {
-    expect(marginOfSafetyPct(8.5, 10.5, null)).toBeNull();
-    expect(marginOfSafetyPct(8.5, 10.5, 0)).toBeNull();
-    expect(marginOfSafetyPct(null, null, 9.81)).toBeNull();
+  it("returns null without a finite positive price and valuation", () => {
+    expect(marginOfSafetyPct(null, 10)).toBeNull();
+    expect(marginOfSafetyPct(10, 0)).toBeNull();
+    expect(marginOfSafetyPct(10, Infinity)).toBeNull();
+    expect(marginOfSafetyPct(NaN, 1)).toBeNull();
   });
 });

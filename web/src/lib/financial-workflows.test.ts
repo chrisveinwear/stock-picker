@@ -10,12 +10,18 @@ import { positionTotals } from "./portfolio-totals";
 import { changeReportFiles, filesForTicker, getLatestReport, getReportPath } from "./report-store";
 import { reportAmounts, thresholdCurrency } from "./report-currency";
 import * as reports from "./report-store";
+import { reportThresholdDecision, VERIFIED_REPORT_SOURCE } from "./verified-report";
+import { detectMaterialChange, getFairValueSeries } from "./report-history";
+import { addReportToWatchlist } from "./watchlist";
 import { marginOfSafetyPct } from "./mos";
 import { getReferenceRate, historyInAud } from "./fx";
 import { validateSnapshot, type SharesightHolding } from "./sharesight";
 import { reconcileHoldings } from "./sharesight-sync";
 import { getResearchAlerts } from "./research-alerts";
 import { checkAlerts } from "./alerts";
+import { PUT as putAssumption, DELETE as deleteAssumption } from "@/app/api/valuation/assumptions/route";
+import type { NextRequest } from "next/server";
+import { GET as getPortfolioValuations } from "@/app/api/portfolio/consensus/route";
 
 let sqlite: Database.Database;
 let db: ReturnType<typeof drizzle<typeof schema>>;
@@ -37,9 +43,10 @@ beforeEach(() => {
   db = drizzle(sqlite, { schema });
   createTable(schema.portfolioHoldings, "ticker,account");
   createTable(schema.fundTransactions);
-  createTable(schema.watchlist);
+  createTable(schema.watchlist, "ticker");
   createTable(schema.researchReports);
   createTable(schema.alertLog);
+  createTable(schema.valuationAssumptions, "scope,key");
 });
 afterEach(() => {
   sqlite.close();
@@ -47,14 +54,89 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("valuation settings",() => {
+  const request = (body:unknown) => new Request("http://localhost/api/valuation/assumptions",{
+    method:"PUT",headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
+  }) as NextRequest;
+  it("rejects incompatible changes without replacing the last saved assumption",async () => {
+    expect((await putAssumption(request({scope:"global",key:"riskFreeRate",value:0.045,note:"as reviewed"}))).status).toBe(200);
+    expect((await putAssumption(request({scope:"global",key:"riskFreeRate",value:45}))).status).toBe(400);
+    expect((await putAssumption(request({scope:"global",key:"discountRateCeiling",value:0.05}))).status).toBe(400);
+    expect((await putAssumption(request({scope:"global",key:"unknown",value:1}))).status).toBe(400);
+    expect((await putAssumption(request({scope:"GOLD",key:"aisc50",value:100000}))).status).toBe(400);
+    expect(db.select().from(schema.valuationAssumptions).all()).toMatchObject([{scope:"global",key:"riskFreeRate",value:0.045,note:"as reviewed"}]);
+    expect((await deleteAssumption(request({scope:"global",key:"riskFreeRate"}))).status).toBe(200);
+    expect(db.select().from(schema.valuationAssumptions).all()).toEqual([]);
+  });
+});
+
 describe("AUD reporting", () => {
   it("converts both sides of the archived copper valuation with the report-date rate", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ date: "2026-07-08", base: "USD", quote: "AUD", rate: 1.4443 })));
-    const a = await reportAmounts(reports.getReportsByTicker("COPPER").find(f => f.frontmatter.reportDate === "2026-07-08")!.frontmatter);
+    const a = await reportAmounts({ ticker: "COPPER", commodity: "Copper (Physical Metal)", unit: "USD/lb",
+      reportDate: "2026-07-08", spotPrice: 6.17, spotPriceAUD: 9.25, intrinsicValueLow: 4.5, intrinsicValueHigh: 5.5 });
     expect(a.unit).toBe("AUD/lb");
     expect(a.spot).toBeCloseTo(8.911331);
-    expect(marginOfSafetyPct(a.low, a.high, a.spot)).toBeCloseTo(-23.4);
+    expect(marginOfSafetyPct(a.fairValue, a.spot)).toBeCloseTo(-23.4);
   });
+  it.each([
+    {ticker:"EDV.AX",price:3.25, fairValue:2.0732344602789254, low:1.1614984103165147, high:8.339843468339748, archived:31.59, margin:-56.76},
+    {ticker:"EBO.AX",price:17.45, fairValue:20.341941716839653, low:18.201193755556442, high:45.181680428621526, archived:44.94, margin:14.22},
+    {ticker:"SPK.AX",price:1.71, fairValue:1.9756825651369392, low:1.698480231618395, high:3.416905732814248, archived:33.14, margin:13.45},
+  ])("uses the same $ticker fair value in history, watchlist and the report margin", async ({ticker,price,fairValue,low,high,archived,margin}) => {
+    const date = "2026-11-30";
+    // Original dcf-v2 archives stored the midpoint-based margin in frontmatter.
+    const fm = { ticker, reportDate: date, generatedBy: VERIFIED_REPORT_SOURCE,
+      currency: "AUD", modelCurrency: "AUD", modelFairValue: fairValue, observedPriceAUD: price,
+      intrinsicValueLow: low, intrinsicValueHigh: high, marginOfSafety: archived };
+    vi.spyOn(reports, "getReportsByTicker").mockReturnValue([{ frontmatter: fm, content: "", filePath: "" }]);
+    vi.spyOn(reports, "getLatestReport").mockReturnValue({ frontmatter: fm, content: "", filePath: "" });
+    db.insert(schema.researchReports).values({ ...fm, fairValue }).run();
+    addReportToWatchlist({ ticker: fm.ticker, fairValue });
+    const amounts = await reportAmounts(fm);
+    expect(amounts.fairValueBasis).toBe("model");
+    expect(marginOfSafetyPct(amounts.fairValue, amounts.spot)).toBeCloseTo(margin, 2);
+    const [history] = await getFairValueSeries(fm.ticker);
+    expect(history.fairValue).toBe(fairValue);
+    expect(history.marginOfSafety).toBeCloseTo(margin, 2);
+    expect(db.select().from(schema.watchlist).get()?.intrinsicValue).toBe(fairValue);
+    expect((await getResearchAlerts())[0].fairValue).toBe(fairValue);
+    const old = { ...history, verdict: "watch", reportDate: date };
+    expect(detectMaterialChange(old, { modelFairValue: fairValue, verdict: "watch" })).toEqual([]);
+    expect(detectMaterialChange({...old, fairValueBasis:"legacy range"}, { modelFairValue: fairValue * 2 })).toEqual([]);
+    expect(detectMaterialChange(old, { modelFairValue: fairValue * 2 })).toMatchObject([{ kind: "fv_change", changePct: 100 }]);
+  });
+
+  it("retains historical thresholds at publication and expires live decisions at month end", () => {
+    const row = { ticker: "EDV.AX", reportDate: "2025-11-30", buyBelow: 1.4, sellAbove: 2.6,
+      generatedBy: VERIFIED_REPORT_SOURCE };
+    const fm = { ...row, modelBuyBelow: 1.4, modelSellAbove: 2.6, currency: "AUD",
+      modelCurrency: "AUD", modelFairValue: 2 };
+    expect(reportThresholdDecision(row, fm, "2025-11-29").thresholds).toBeNull();
+    expect(reportThresholdDecision({ ...row, valuationRunId: "revised" }, fm, row.reportDate).thresholds).toBeNull();
+    expect(reportThresholdDecision({ ...row, fairValue: 999 }, fm, row.reportDate).thresholds).toBeNull();
+    expect(reportThresholdDecision(row, fm, "2026-02-28").thresholds).toEqual({ buyBelow: 1.4, sellAbove: 2.6 });
+    expect(reportThresholdDecision(row, fm, "2026-03-01").reason).toContain("validity");
+    expect(reportThresholdDecision(row, { ...fm, thresholdWithheldReason: "Unresolved filing." }, row.reportDate))
+      .toEqual({ thresholds: null, reason: "Unresolved filing." });
+  });
+
+  it("expires the same prior signal in the watchlist, portfolio and alert log", async () => {
+    const fm = {ticker:"OLD.AX",reportDate:"2020-03-31",currency:"AUD",modelCurrency:"AUD",modelFairValue:10,
+      generatedBy:VERIFIED_REPORT_SOURCE,modelBuyBelow:7,modelSellAbove:13};
+    vi.spyOn(reports,"getLatestReport").mockReturnValue({content:"",filePath:"",frontmatter:fm});
+    db.insert(schema.researchReports).values({ticker:fm.ticker,reportDate:fm.reportDate,generatedBy:fm.generatedBy,
+      fairValue:10,buyBelow:7,sellAbove:13}).run();
+    db.insert(schema.watchlist).values({ticker:fm.ticker,alertEnabled:true}).run();
+    const [watch] = await getResearchAlerts();
+    expect(watch).toMatchObject({zone:"unknown",buyBelow:null,sellAbove:null,fairValue:10});
+    const portfolio = await (await getPortfolioValuations()).json();
+    expect(portfolio[fm.ticker]).toMatchObject({consensusBuyBelow:null,consensusSellAbove:null,fairValue:10,
+      thresholdWithheldReason:watch.thresholdWithheldReason});
+    await checkAlerts([{...watch,currentPrice:1}]);
+    expect(db.select().from(schema.alertLog).all()).toEqual([]);
+  });
+
   it("does not use a stale reference rate or a future rate for a history point", async () => {
     const fx = { date: "2026-03-10", base: "NZD", quote: "AUD", rate: 0.9 };
     vi.stubGlobal("fetch", vi.fn()
@@ -78,15 +160,16 @@ describe("AUD reporting", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ date: new Date().toISOString().slice(0,10), base: "USD", quote: "AUD", rate: 1.5 })));
     const date = new Date().toISOString().slice(0, 10);
     vi.spyOn(reports, "getLatestReport").mockReturnValue({ content: "", filePath: "", frontmatter: {
-      ticker: "COPPER", commodity: "Copper", unit: "AUD/lb", currency: "AUD", reportDate: date, modelCurrency: "AUD/lb",
-      modelBuyBelow: 7.5, modelSellAbove: 9.75, generatedBy: "claude-code",
+      ticker: "COPPER", commodity: "Copper", unit: "AUD/lb", currency: "AUD", reportDate: date, costCurveAsOf: date.slice(0,7),
+      modelBuyBelow: 7.5, modelSellAbove: 9.75, modelCurrency: "AUD", modelFairValue: 8.75, generatedBy: VERIFIED_REPORT_SOURCE,
     } });
     db.insert(schema.watchlist).values({ ticker: "COPPER", alertEnabled: true }).run();
-    db.insert(schema.researchReports).values({ ticker: "COPPER", reportDate: date, buyBelow: 7.5, sellAbove: 9.75, generatedBy: "claude-code" }).run();
+    db.insert(schema.researchReports).values({ ticker: "COPPER", reportDate: date, buyBelow: 7.5, sellAbove: 9.75, generatedBy: VERIFIED_REPORT_SOURCE }).run();
     const rows = await getResearchAlerts();
     expect(rows[0]).toMatchObject({ currentPrice: 6, buyBelow: 7.5, zone: "buy", currency: "A$" });
     await checkAlerts(rows);
-    expect(db.select().from(schema.alertLog).get()).toMatchObject({ triggerPrice: 6, targetPrice: 7.5 });
+    expect(db.select().from(schema.alertLog).get()).toMatchObject({ triggerPrice: 6, targetPrice: 7.5,
+      marginOfSafety: marginOfSafetyPct(8.75, 6) });
   });
 });
 

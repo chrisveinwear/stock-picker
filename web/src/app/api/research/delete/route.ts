@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { changeReportFiles, filesForTicker, validTicker } from "@/lib/report-store";
-import { eq } from "drizzle-orm";
+import path from "node:path";
+import { queueReportExport, recoverReportExports, exportName } from "@/db/report-archive";
+import { filesForTicker, validTicker } from "@/lib/report-store";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { researchReports } from "@/db/schema";
+import { VERIFIED_REPORT_SOURCE } from "@/lib/verified-report";
+import { researchReports, valuationRuns, watchlist } from "@/db/schema";
 
 export async function DELETE(req: NextRequest) {
   const { ticker } = await req.json() as { ticker: string };
@@ -12,14 +15,19 @@ export async function DELETE(req: NextRequest) {
   }
 
   const db = getDb();
-  const changes = filesForTicker(ticker).flatMap(({ filePath }) => [
-    { path: filePath, content: null },
-    { path: filePath.replace(/\.md$/, ".valuation.json"), content: null },
-  ]);
-  changeReportFiles(changes, publish => db.transaction(tx => {
+  const root = path.join(process.cwd(), "reports");
+  db.transaction(tx => {
+    for (const {filePath} of filesForTicker(ticker)) queueReportExport(db.$client, exportName(root,filePath), null);
+    const seededTargets = tx.select({ buyBelow: researchReports.buyBelow, generatedBy: researchReports.generatedBy }).from(researchReports)
+      .where(eq(researchReports.ticker, ticker)).all()
+      .flatMap(row => row.buyBelow == null || row.generatedBy === VERIFIED_REPORT_SOURCE ? [] : [row.buyBelow]);
+    if (seededTargets.length) tx.update(watchlist).set({ targetBuyPrice: null }).where(and(
+      eq(watchlist.ticker, ticker), inArray(watchlist.targetBuyPrice, seededTargets),
+    )).run();
     tx.delete(researchReports).where(eq(researchReports.ticker, ticker)).run();
-    publish();
-  }, { behavior: "immediate" }));
+    tx.delete(valuationRuns).where(eq(valuationRuns.ticker, ticker)).run();
+  }, { behavior: "immediate" });
+  recoverReportExports(db.$client, root);
 
   return NextResponse.json({ ok: true });
 }
