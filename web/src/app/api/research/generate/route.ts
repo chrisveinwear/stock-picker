@@ -40,6 +40,7 @@ import { resolveReportThresholds, type ThresholdModel } from "@/lib/report-thres
 import { runEquityValuation, type ValuationResult } from "@/lib/valuation";
 import { formatMorningstarForPrompt } from "@/lib/morningstar";
 import { runCommodityValuation, type CommodityValuationResult } from "@/lib/valuation/commodity";
+import { equitySensitivityText } from "@/lib/valuation/report-sensitivity";
 import { describeModelTemplate } from "@/lib/valuation/model-template";
 import type { ValuationSidecar } from "@/lib/valuation/store";
 import {
@@ -883,6 +884,10 @@ export async function POST(req: NextRequest) {
             parsed.data.fxUsdToAud = commodityFx.rate;
             parsed.data.fxDate = commodityFx.date;
             parsed.data.fxSource = FX_SOURCE;
+          }
+          if (valuation?.kind === "equity" && valuation.currency === reportFx.base) {
+            const sensitivity = equitySensitivityText(valuation, reportFx.rate);
+            if (sensitivity) parsed.content = [sensitivity, parsed.content].join("\n\n");
           }
           reportContent = matter.stringify(parsed.content, parsed.data);
 
