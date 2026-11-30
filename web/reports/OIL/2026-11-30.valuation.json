@@ -1,0 +1,70 @@
+{
+  "model": {
+    "kind": "commodity",
+    "modelVersion": "incentive-v1",
+    "ticker": "OIL",
+    "runAt": "2026-11-30T06:47:43.792Z",
+    "ok": true,
+    "currency": "USD/bbl",
+    "price": 84.39,
+    "codeFairValue": 75,
+    "codeIvLow": 66,
+    "codeIvHigh": 75,
+    "buyBelow": 63.75,
+    "sellAbove": 101.25,
+    "verdictZone": "hold",
+    "spotVsIncentivePct": 12.520000000000001,
+    "costCurve": {
+      "aisc50": 66,
+      "aisc90": 70,
+      "incentivePrice": 75,
+      "thesis": "energy",
+      "asOf": "2026-07",
+      "source": "Dallas Fed Energy Survey Q1-2026: avg new-well breakeven $66 (range $62–70, opex breakeven $43); incentive mid of breakeven→5yr WTI expectation $79"
+    },
+    "assumptions": {
+      "aisc50": {
+        "value": 66,
+        "source": "default"
+      },
+      "aisc90": {
+        "value": 70,
+        "source": "default"
+      },
+      "incentivePrice": {
+        "value": 75,
+        "source": "default"
+      },
+      "overvaluedBand": {
+        "value": 0.35,
+        "source": "default"
+      },
+      "mos": {
+        "value": 0.15,
+        "source": "default"
+      }
+    },
+    "warnings": []
+  },
+  "market": {
+    "price": 84.39,
+    "asOf": "2026-11-30T06:37:39.000Z",
+    "symbol": "CL=F",
+    "currency": "USD",
+    "changePercent": 1.5767905,
+    "instrument": "futures proxy"
+  },
+  "fx": {
+    "date": "2026-11-27",
+    "base": "USD",
+    "quote": "AUD",
+    "rate": 1.4996
+  },
+  "dbThresholds": {
+    "buyBelow": 95.5995,
+    "sellAbove": 151.8345,
+    "source": "incentive-v1"
+  },
+  "divergencePct": null,
+  "savedAt": "2026-11-30T06:47:43.792Z"
+}

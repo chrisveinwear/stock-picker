@@ -456,7 +456,7 @@ export function isRecentMarketPrice(price: number | null | undefined, asOf: stri
     age >= 0 && age <= 5 * 86400000;
 }
 
-type ObservedQuote = { price: number; asOf: string; symbol: string; currency: string; changePercent: number | null };
+type ObservedQuote = { issuer?: string; yearLow?: number; yearHigh?: number; price: number; asOf: string; symbol: string; currency: string; changePercent: number | null };
 
 export async function getObservedQuote(symbol: string): Promise<ObservedQuote | null> {
   try {
@@ -465,7 +465,7 @@ export async function getObservedQuote(symbol: string): Promise<ObservedQuote | 
     const price = q.regularMarketPrice;
     return q.symbol === symbol && q.currency && /^[A-Z]{3}$/.test(q.currency) &&
         asOf && price != null && isRecentMarketPrice(price, asOf)
-      ? { price, asOf, symbol, currency: q.currency, changePercent: q.regularMarketChangePercent ?? null }
+      ? { price, asOf, symbol, issuer: q.longName, yearLow: q.fiftyTwoWeekLow, yearHigh: q.fiftyTwoWeekHigh, currency: q.currency, changePercent: q.regularMarketChangePercent ?? null }
       : null;
   } catch {
     return null;

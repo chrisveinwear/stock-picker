@@ -46,7 +46,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
   const isCommodity = !!fm.commodity;
 
   let quote = null;
-  if (!isCommodity) {
+  if (!isCommodity && fm.reportType !== "listing review") {
     try { quote = await getQuote(decodedTicker); } catch {}
   }
 

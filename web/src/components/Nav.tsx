@@ -12,6 +12,7 @@ const links = [
   { href: "/portfolio", label: "Portfolio", icon: "💼" },
   { href: "/metals", label: "Metals", icon: "◆" },
   { href: "/settings", label: "Settings", icon: "⚙" },
+  { href: "/refresh-status", label: "Refresh Status", icon: "↻" },
 ];
 
 export default function Nav() {

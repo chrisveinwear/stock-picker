@@ -1,4 +1,6 @@
-import { COMMODITY_DEFAULTS, normaliseCommodity } from "./valuation/commodity";
+import { trackedSymbol } from "@/lib/tracked-symbol";
+import { hasListingReport } from "./listing-report";
+import { getLatestReport } from "./report-store";
 /**
  * Refresh rotation queue.
  *
@@ -13,8 +15,9 @@ import { COMMODITY_DEFAULTS, normaliseCommodity } from "./valuation/commodity";
  * small list from being needlessly regenerated every few days.
  */
 import { getDb } from "@/db";
-import { watchlist, portfolioHoldings, researchReports } from "@/db/schema";
+import { watchlist, portfolioHoldings, researchReports, stockPicks } from "@/db/schema";
 import { getMetalPositions } from "@/lib/metals";
+import { COMMODITY_DEFAULTS, normaliseCommodity } from "./valuation/commodity";
 import { isMetalTicker } from "@/lib/metal-tickers";
 import { desc } from "drizzle-orm";
 
@@ -24,7 +27,7 @@ export type RefreshTarget = {
   ticker: string; // canonical research ticker — ".AX" for equities, bare for metals
   type: RefreshType;
   name: string | null;
-  source: ("watchlist" | "portfolio" | "metals")[];
+  source: ("watchlist" | "portfolio" | "metals" | "report" | "pick")[];
   lastReportDate: string | null; // ISO "YYYY-MM-DD" of latest report, or null if never
   ageDays: number | null; // days since lastReportDate, or null if never researched
 };
@@ -56,7 +59,8 @@ function daysSince(isoDate: string | null): number | null {
   if (!isoDate) return null;
   const then = new Date(`${isoDate}T00:00:00Z`).getTime();
   if (Number.isNaN(then)) return null;
-  return Math.floor((Date.now() - then) / (24 * 60 * 60 * 1000));
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Australia/Brisbane" }).format(new Date());
+  return (Date.parse(today) - then) / 86_400_000;
 }
 
 /** Latest report date per ticker, from research_reports. */
@@ -79,7 +83,7 @@ function latestReportDates(): Record<string, string> {
  * portfolio and metals, annotated with how stale each one's latest report is.
  * Sorted most-stale first (never-researched at the top).
  */
-export function buildRefreshTargets(): RefreshTarget[] {
+export function buildRefreshTargets(includeSavedReports = false): RefreshTarget[] {
   const db = getDb();
   const latest = latestReportDates();
 
@@ -91,6 +95,11 @@ export function buildRefreshTargets(): RefreshTarget[] {
     name: string | null,
     source: RefreshTarget["source"][number]
   ) => {
+    // A saved listing review can still be refreshed when its former ASX
+    // security is ineligible for portfolio pricing or alert checks.
+    const active = source === "report" && hasListingReport(ticker) ? ticker : trackedSymbol(ticker);
+    if (!active) return;
+    ticker = active;
     const existing = byTicker.get(ticker);
     if (existing) {
       if (!existing.source.includes(source)) existing.source.push(source);
@@ -137,6 +146,26 @@ export function buildRefreshTargets(): RefreshTarget[] {
   for (const m of getMetalPositions(db)) {
     const ticker = m.metal.trim().toUpperCase();
     upsert(ticker, "metal", m.label ?? null, "metals");
+  }
+
+  if (includeSavedReports) {
+    for (const ticker of Object.keys(latest)) {
+      if (hasListingReport(ticker)) {
+        upsert(ticker, "stock", null, "report");
+        continue;
+      }
+      if (!trackedSymbol(ticker)) continue;
+      if (getLatestReport(ticker)?.frontmatter.archiveIdentityWarning) continue;
+      if (isMetalTicker(ticker)) upsert(ticker, "metal", null, "report");
+      else if (Object.hasOwn(COMMODITY_DEFAULTS, ticker)) upsert(ticker, "commodity", null, "report");
+      else if (isResearchableEquity(ticker)) upsert(normaliseEquityTicker(ticker), "stock", null, "report");
+    }
+    for (const pick of db.select().from(stockPicks).all()) {
+      if (pick.status === "sold") continue;
+      if (isMetalTicker(pick.ticker)) upsert(pick.ticker, "metal", pick.companyName, "pick");
+      else if (Object.hasOwn(COMMODITY_DEFAULTS, pick.ticker)) upsert(pick.ticker, "commodity", pick.companyName, "pick");
+      else if (isResearchableEquity(pick.ticker)) upsert(normaliseEquityTicker(pick.ticker), "stock", pick.companyName, "pick");
+    }
   }
 
   return [...byTicker.values()].sort((a, b) => {

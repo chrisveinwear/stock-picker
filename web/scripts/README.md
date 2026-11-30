@@ -1,33 +1,36 @@
-# Automated staggered research refresh
+# Automatic refresh on the Mac
 
-Keeps every watch-list name, portfolio holding and physical metal on a rolling
-monthly research cycle — one (or a few) reports regenerated per day, fully
-automatically, with no running dev server required.
+The macOS LaunchAgents run the scripts against the app's local SQLite database.
+They run in the logged-in Mac user session and require internet access. macOS
+can coalesce missed runs after sleep. A powered-off Mac cannot run the jobs.
 
-## How it works
+| Job | Brisbane schedule | What it refreshes |
+| --- | --- | --- |
+| `com.stockpicker.refresh` | 01:30, 07:30, 13:30, 19:30 | Research reports for saved tickers, active picks, watchlist entries, portfolio equities and physical metals |
+| `com.stockpicker.data` | 06:30, 18:30 | Both Sharesight portfolios, quote caches and watchlist alerts |
+| `com.stockpicker.news` | 07:00 daily | Portfolio-news digest |
 
-- **Rotation** (`src/lib/refresh-queue.ts`) — builds a de-duplicated target list
-  from `watchlist` + `portfolio_holdings` + `metal_holdings`, ranks them by how
-  stale their latest `research_reports` row is (never-researched first), and
-  selects the most-stale `ceil(N / 28)` whose last report is older than 25 days.
-  This guarantees the whole list cycles within ~a month while never needlessly
-  regenerating a fresh report.
-- **Generation** (`scripts/refresh-due.ts`) — drives the same
-  `/api/research/generate` handler the web app uses, in-process. Each report is
-  written to `reports/[TICKER]/[DATE].md` and a dated `research_reports` row, so
-  history accumulates over time.
-- **Memory** (`src/lib/report-history.ts`) — before generating, prior reports for
-  the ticker are injected into the prompt as a "Historical Context" block, so each
-  new report is aware of how its verdict / fair value / margin of safety have
-  drifted. After generating, a **material change** (verdict flip, or fair value
-  move ≥ 10%) is logged to `alert_log` and surfaces in the app's alerts feed.
-- **Auto-commit** (`scripts/refresh-due.ts`) — after a successful run the new
-  report files are committed (scoped to `web/reports/`, so nothing else in the
-  working tree is swept in) and pushed. A non-fast-forward push is retried once
-  after an `--autostash` rebase; push failures are logged, not fatal. The DB is
-  gitignored, so only the markdown reports are committed. Disable with `--no-commit`.
+Research enters the queue at six days old. Each run works through up to a fifth
+of the universe, rounded up. Failed tickers are retried after a cooldown, with
+untried tickers and the least recently attempted failures first. A report at
+least seven days old, or a ticker with no report, is shown as overdue.
+Reports and valuation sidecars are saved locally without an automatic Git push.
 
-## Run it manually
+Data sync retries each failed step twice. News retries tickers where both
+providers failed, while pacing daily Firecrawl requests. The next runs continue
+to retry. Open **Refresh Status** in the sidebar for timestamps, overdue reports
+and unresolved errors. Logs are in `web/scripts/refresh-due.log`,
+`web/scripts/refresh-data.log` and `web/scripts/refresh-news.log`.
+
+From `web/`, preview the research queue with
+`node --import tsx scripts/refresh-due.ts --weekly --dry-run`.
+On another Mac, update the plist paths to its checkout and Node binary before
+installing them under `~/Library/LaunchAgents` and loading them with
+`launchctl bootstrap gui/$(id -u) <plist>`.
+
+## Manual research refresh
+
+The manual rotation and individual-ticker commands are also available.
 
 ```bash
 cd web
@@ -43,28 +46,3 @@ npx tsx scripts/refresh-due.ts --ticker=GOLD --type=metal --name="Gold (XAU/USD)
 ```
 
 What's due is also visible via the API: `GET /api/research/refresh-due?all=1`.
-
-## Schedule it daily (launchd)
-
-```bash
-# 1. Copy the job into place
-cp web/scripts/com.stockpicker.refresh.plist ~/Library/LaunchAgents/
-
-# 2. Load it (runs daily at 07:30)
-launchctl load ~/Library/LaunchAgents/com.stockpicker.refresh.plist
-
-# Check / trigger / remove
-launchctl list | grep stockpicker
-launchctl start com.stockpicker.refresh        # run once now
-launchctl unload ~/Library/LaunchAgents/com.stockpicker.refresh.plist
-```
-
-Output is appended to `web/scripts/refresh-due.log`.
-
-### Requirements & caveats
-
-- The **Claude CLI must be authenticated** (`claude login`) — generation spawns it.
-- The Mac must be **awake at 07:30** (or it runs once shortly after waking).
-- If the CLI usage limit is hit mid-run, the script stops early; remaining targets
-  roll to the next day's run automatically.
-- To change the time, edit `StartCalendarInterval` in the plist and reload it.

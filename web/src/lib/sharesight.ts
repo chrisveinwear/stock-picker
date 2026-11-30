@@ -16,27 +16,20 @@ interface TokenStore {
   expires_at: number; // unix seconds
 }
 
-let memCache: TokenStore | null = null;
-
 function loadTokens(): TokenStore | null {
-  if (memCache) return memCache;
   try {
     const raw = fs.readFileSync(TOKEN_FILE, "utf-8");
-    memCache = JSON.parse(raw);
-    return memCache;
+    return JSON.parse(raw);
   } catch {
     return null;
   }
 }
 
 function saveTokens(store: TokenStore) {
-  memCache = store;
-  try {
-    fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true });
-    fs.writeFileSync(TOKEN_FILE, JSON.stringify(store, null, 2));
-  } catch (e) {
-    console.error("Failed to persist Sharesight tokens:", e);
-  }
+  fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true });
+  const temporaryFile = `${TOKEN_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(temporaryFile, JSON.stringify(store, null, 2), { mode: 0o600 });
+  fs.renameSync(temporaryFile, TOKEN_FILE);
 }
 
 export async function getAccessToken(): Promise<string> {
@@ -66,6 +59,7 @@ export async function refreshAccessToken(): Promise<string> {
 
   const res = await fetch(TOKEN_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(30_000),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "refresh_token",
@@ -76,13 +70,14 @@ export async function refreshAccessToken(): Promise<string> {
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Token refresh failed (${res.status}): ${text}`);
+    const body = await res.json().catch(() => null);
+    const reason = body?.error === "invalid_grant" ? "invalid_grant — reconnect Sharesight" : "OAuth request rejected";
+    throw new Error(`Token refresh failed (${res.status}): ${reason}`);
   }
 
   const data = await res.json();
   if (!data.access_token) {
-    throw new Error(`Token refresh returned no access_token: ${JSON.stringify(data)}`);
+    throw new Error("Token refresh returned no access token");
   }
 
   const expiresAt = (data.created_at ?? Math.floor(Date.now() / 1000)) + (data.expires_in ?? 1800);

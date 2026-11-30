@@ -36,9 +36,9 @@ function runClaude(prompt: string, timeoutMs = 120_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(
       CLAUDE_BINARY,
-      ["--print", "--dangerously-skip-permissions", "--model", MODEL, prompt],
+      ["--print", "--tools", "", "--model", MODEL, prompt],
       // Neutral cwd: avoids loading the project's .claude skills + CLAUDE.md.
-      { cwd: os.tmpdir(), env: { ...process.env, HOME: process.env.HOME ?? os.homedir() } }
+      { cwd: os.tmpdir(), stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOME: process.env.HOME ?? os.homedir() } }
     );
     let out = "";
     let err = "";
@@ -54,12 +54,16 @@ function runClaude(prompt: string, timeoutMs = 120_000): Promise<string> {
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (/usage limit|rate limit|not authenticated|please run \/login/i.test(out + err)) {
-        reject(new Error("claude CLI unavailable (auth/usage limit)"));
+      if (/not logged in|not authenticated|expired|failed to authenticate|auth login|please run \/login/i.test(out + err)) {
+        reject(new Error("Claude sign-in required. Run ~/.local/bin/claude auth login on this Mac."));
         return;
       }
-      if (code !== 0 && !out.trim()) {
-        reject(new Error(`claude CLI exited ${code}: ${err.slice(0, 200)}`));
+      if (/usage limit|rate limit/i.test(out + err)) {
+        reject(new Error("Claude usage limit reached"));
+        return;
+      }
+      if (code !== 0) {
+        reject(new Error(`Claude news classification exited with code ${code ?? "unknown"}`));
         return;
       }
       resolve(out);

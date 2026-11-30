@@ -27,6 +27,8 @@ web/.next/
 web/data/*.db
 web/data/*.db-*
 web/data/sharesight-tokens.json
+web/data/sharesight-tokens.json.*.tmp
+web/data/*-refresh-status.json*
 .asx-mcp
 CommSec*.csv
 *.csv

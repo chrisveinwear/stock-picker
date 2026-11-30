@@ -1,3 +1,4 @@
+import { trackedSymbol } from "@/lib/tracked-symbol";
 /**
  * Portfolio news intelligence — the "what moved my holdings" digest.
  *
@@ -7,7 +8,7 @@
  * and persist to news_items. The dashboard reads the cached classification — no
  * live fetch on page load.
  */
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { newsItems, newsFetchState, portfolioHoldings, researchReports, stockPicks } from "@/db/schema";
 import { fetchRecentNews } from "@/lib/news-fetcher";
@@ -39,7 +40,8 @@ export function heldEquityTickers(): { ticker: string; companyName: string | nul
   const seen = new Map<string, string | null>();
   for (const h of holdings) {
     if (!h.ticker.endsWith(".AX")) continue; // skip managed funds / super codes
-    if (!seen.has(h.ticker)) seen.set(h.ticker, h.companyName);
+    const ticker = trackedSymbol(h.ticker);
+    if (ticker && !seen.has(ticker)) seen.set(ticker, h.companyName);
   }
   return [...seen.entries()].map(([ticker, companyName]) => ({ ticker, companyName }));
 }
@@ -68,7 +70,7 @@ function getThesisContext(ticker: string): string {
   return parts.join("; ");
 }
 
-export type RefreshResult = { ticker: string; added: number; error: string | null };
+export type RefreshResult = { ticker: string; added: number; error: string | null; retryNeeded: boolean };
 export type DigestRunResult = { refreshed: number; added: number; classified: boolean; results: RefreshResult[] };
 
 type NovelItem = { title: string; url: string; publishedAt?: string; summary?: string };
@@ -85,14 +87,17 @@ type Collected = {
  * Refresh news for every held ASX equity: fetch since last fetch, dedupe, then
  * classify all new items in a single CLI call, store, and advance fetch pointers.
  */
-export async function buildNewsDigest(): Promise<DigestRunResult> {
+export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs?: number }): Promise<DigestRunResult> {
   const db = getDb();
   const nowISO = new Date().toISOString();
-  const held = heldEquityTickers();
+  const held = heldEquityTickers().filter(({ ticker }) => !options?.tickers || options.tickers.has(ticker));
 
   // 1. Collect novel items per ticker (no classification yet).
   const collected: Collected[] = [];
   for (const { ticker, companyName } of held) {
+    if (collected.length && options?.pauseMs) {
+      await new Promise((resolve) => setTimeout(resolve, options.pauseMs));
+    }
     const state = db.select().from(newsFetchState).where(eq(newsFetchState.ticker, ticker)).get();
     const floor = isoDaysAgo(MAX_LOOKBACK_DAYS);
     const since = state?.lastFetchedAt && state.lastFetchedAt > floor ? state.lastFetchedAt : floor;
@@ -132,18 +137,40 @@ export async function buildNewsDigest(): Promise<DigestRunResult> {
   const flat: ClassifyInput[] = collected.flatMap((c) =>
     c.novel.map((it) => ({ ticker: c.ticker, companyName: c.companyName, title: it.title, summary: it.summary, publishedAt: it.publishedAt }))
   );
+  const previouslyUnclassified = held.length ? db.select().from(newsItems).where(and(
+    inArray(newsItems.ticker, held.map(({ ticker }) => ticker)),
+    isNull(newsItems.sentiment),
+    gte(newsItems.fetchedAt, isoDaysAgo(MAX_LOOKBACK_DAYS)),
+  )).orderBy(desc(newsItems.fetchedAt)).limit(30).all() : [];
+  const batch = [...flat, ...previouslyUnclassified.map((item) => ({
+    ticker: item.ticker,
+    companyName: held.find(({ ticker }) => ticker === item.ticker)?.companyName ?? null,
+    title: item.title,
+    summary: item.summary ?? undefined,
+    publishedAt: item.publishedAt ?? undefined,
+  }))];
   let classifications: NewsClassification[] = [];
   let classified = false;
   let classifyError: string | null = null;
-  if (flat.length && classifierAvailable()) {
+  if (batch.length && classifierAvailable()) {
     const thesisByTicker: Record<string, string> = {};
-    for (const c of collected) if (c.novel.length) thesisByTicker[c.ticker] = getThesisContext(c.ticker);
+    for (const ticker of new Set(batch.map((item) => item.ticker))) thesisByTicker[ticker] = getThesisContext(ticker);
     try {
-      classifications = await classifyNews(flat, thesisByTicker);
+      classifications = await classifyNews(batch, thesisByTicker);
       classified = true;
     } catch (e) {
       classifyError = (e as Error).message?.slice(0, 150) ?? "classify failed";
     }
+  }
+
+  if (classified && previouslyUnclassified.length) {
+    db.transaction(() => {
+      for (const [index, item] of previouslyUnclassified.entries()) {
+        const classification = classifications[flat.length + index];
+        if (classification) db.update(newsItems).set(classification)
+          .where(and(eq(newsItems.id, item.id), isNull(newsItems.sentiment))).run();
+      }
+    });
   }
 
   // 3. Store items (unclassified items keep null fields for a future reclassify) + advance pointers.
@@ -172,7 +199,9 @@ export async function buildNewsDigest(): Promise<DigestRunResult> {
       added += rows.length;
     }
 
-    const err = c.error ?? (c.novel.length && !classified ? classifyError ?? "classifier unavailable" : null);
+    const classificationNeeded = c.novel.length || previouslyUnclassified.some((item) => item.ticker === c.ticker);
+    const err = [c.error, classificationNeeded && !classified ? classifyError ?? "News classifier unavailable" : null]
+      .filter(Boolean).join(" · ") || null;
     const pointer = c.advance ? nowISO : c.prevPointer;
     db.insert(newsFetchState)
       .values({ ticker: c.ticker, lastFetchedAt: pointer, lastError: err, updatedAt: nowISO })
@@ -181,7 +210,7 @@ export async function buildNewsDigest(): Promise<DigestRunResult> {
         set: { lastFetchedAt: pointer, lastError: err, updatedAt: nowISO },
       })
       .run();
-    results.push({ ticker: c.ticker, added: c.novel.length, error: err });
+    results.push({ ticker: c.ticker, added: c.novel.length, error: err, retryNeeded: !c.advance });
   }
 
   return { refreshed: held.length, added, classified, results };

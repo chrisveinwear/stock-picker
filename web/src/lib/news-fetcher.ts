@@ -1,14 +1,16 @@
 /**
  * Live news and ASX announcement fetching for research report enrichment.
  *
- * Primary: Firecrawl search API (real-time, full content)
- * Fallback: yahoo-finance2 quoteSummary news (delayed, summaries only)
+ * Primary: Firecrawl search API headlines and snippets
+ * Fallback: Yahoo Finance search headlines
  *
  * Firecrawl errors (rate limit 429, auth 401, network) are caught and logged;
  * the function always returns something usable.
  */
 
-import yahooFinance from "yahoo-finance2";
+import YahooFinance from "yahoo-finance2";
+
+const yahooFinance = new YahooFinance();
 
 // Env-only — never hardcode the key (this file is in a public repo). Set
 // FIRECRAWL_API_KEY in web/.env.local. Read lazily inside the fetch (not at
@@ -58,6 +60,7 @@ async function fetchViaFirecrawl(query: string, limit = 8): Promise<NewsItem[]> 
 
   const res = await fetch(`${FIRECRAWL_BASE}/search`, {
     method: "POST",
+    cache: "no-store",
     headers: {
       "Authorization": `Bearer ${apiKey}`,
       "Content-Type": "application/json",
@@ -105,28 +108,16 @@ async function fetchViaFirecrawl(query: string, limit = 8): Promise<NewsItem[]> 
 }
 
 async function fetchViaYahoo(ticker: string): Promise<NewsItem[]> {
-  try {
-    // Yahoo quoteSummary doesn't expose news easily; use search instead
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const search = await (yahooFinance as any).search(ticker, { newsCount: 8 });
-    const news = (search?.news ?? []) as Array<{
-      title: string;
-      link?: string;
-      providerPublishTime?: number;
-      publisher?: string;
-    }>;
-    return news.map((n) => ({
-      title: n.title,
-      url: n.link,
-      publishedAt: n.providerPublishTime
-        ? new Date(n.providerPublishTime * 1000).toISOString()
-        : undefined,
-      summary: `via ${n.publisher ?? "Yahoo Finance"}`,
-      source: "yahoo" as const,
-    }));
-  } catch {
-    return [];
-  }
+  const search = await yahooFinance.search(ticker, { quotesCount: 0, newsCount: 8 });
+  return (search.news ?? []).map((item) => ({
+    title: item.title,
+    url: item.link,
+    publishedAt: item.providerPublishTime
+      ? new Date(item.providerPublishTime).toISOString()
+      : undefined,
+    summary: `via ${item.publisher ?? "Yahoo Finance"}`,
+    source: "yahoo",
+  }));
 }
 
 /**
@@ -135,11 +126,14 @@ async function fetchViaYahoo(ticker: string): Promise<NewsItem[]> {
  */
 export async function fetchRecentNews(
   ticker: string,
-  companyName?: string
+  companyName?: string,
+  commoditySymbol?: string,
 ): Promise<NewsFetchResult> {
   const baseTicker = ticker.replace(".AX", "").replace(/\s+/g, "_");
   const nameHint = companyName ? ` ${companyName}` : "";
-  const query = `ASX:${baseTicker}${nameHint} ASX announcement results news`;
+  const query = commoditySymbol
+    ? `${ticker} commodity market supply demand inventories ${ticker === "GOLD" ? "ETF flows central bank purchases" : "production"}`
+    : `ASX:${baseTicker}${nameHint} ASX announcement results news`;
 
   try {
     const items = await fetchViaFirecrawl(query);
@@ -152,12 +146,11 @@ export async function fetchRecentNews(
     const warning = `Firecrawl unavailable (${(err as Error).message.slice(0, 120)}), using Yahoo Finance fallback.`;
     console.warn("[news-fetcher]", warning);
 
-    const yahooItems = await fetchViaYahoo(ticker);
-    if (yahooItems.length > 0) {
-      return { items: yahooItems, source: "yahoo", warning };
+    try {
+      return { items: await fetchViaYahoo(commoditySymbol ?? ticker), source: "yahoo", warning };
+    } catch (yahooError) {
+      return { items: [], source: "none", warning: `${warning} Yahoo Finance failed: ${String(yahooError).slice(0, 120)}` };
     }
-
-    return { items: [], source: "none", warning };
   }
 }
 

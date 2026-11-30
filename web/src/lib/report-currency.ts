@@ -1,6 +1,8 @@
 import type { ReportFrontmatter } from "./report-store";
 import { converted, getReferenceRate } from "./fx";
 
+export const VERIFIED_REPORT_SOURCE = "sourced-model-v1";
+
 export function reportCurrency(fm: ReportFrontmatter): string {
   return fm.commodity ? (fm.unit?.split("/")[0]?.toUpperCase() ?? "USD") : String(fm.currency ?? "AUD");
 }

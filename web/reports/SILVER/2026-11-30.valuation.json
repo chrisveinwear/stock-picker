@@ -1,0 +1,70 @@
+{
+  "model": {
+    "kind": "commodity",
+    "modelVersion": "incentive-v1",
+    "ticker": "SILVER",
+    "runAt": "2026-11-30T06:47:52.301Z",
+    "ok": true,
+    "currency": "USD/oz",
+    "price": 44.45,
+    "codeFairValue": 35,
+    "codeIvLow": 23,
+    "codeIvHigh": 35,
+    "buyBelow": 29.75,
+    "sellAbove": 45.5,
+    "verdictZone": "hold",
+    "spotVsIncentivePct": 27.000000000000007,
+    "costCurve": {
+      "aisc50": 23,
+      "aisc90": 30,
+      "incentivePrice": 35,
+      "thesis": "monetary",
+      "asOf": "2026-07",
+      "source": "Co-product basis: S&P Global Jan-2026 AISC $22.6 (2025) → $23.4 (2026F); World Silver Survey 2026. Incentive notional — ~72% of supply is by-product, so the cost curve barely disciplines price"
+    },
+    "assumptions": {
+      "aisc50": {
+        "value": 23,
+        "source": "default"
+      },
+      "aisc90": {
+        "value": 30,
+        "source": "default"
+      },
+      "incentivePrice": {
+        "value": 35,
+        "source": "default"
+      },
+      "overvaluedBand": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "mos": {
+        "value": 0.15,
+        "source": "default"
+      }
+    },
+    "warnings": []
+  },
+  "market": {
+    "price": 44.45,
+    "asOf": "2026-11-30T06:37:30.000Z",
+    "symbol": "SI=F",
+    "currency": "USD",
+    "changePercent": 1.7115947,
+    "instrument": "futures proxy"
+  },
+  "fx": {
+    "date": "2026-11-27",
+    "base": "USD",
+    "quote": "AUD",
+    "rate": 1.4996
+  },
+  "dbThresholds": {
+    "buyBelow": 44.6131,
+    "sellAbove": 68.2318,
+    "source": "incentive-v1"
+  },
+  "divergencePct": null,
+  "savedAt": "2026-11-30T06:47:52.302Z"
+}

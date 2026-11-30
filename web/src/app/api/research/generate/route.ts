@@ -5,6 +5,8 @@
  *  - "nemotron": OpenRouter free Nemotron endpoint (OPENROUTER_API_KEY)
  *  - "auto": Claude first, Nemotron when Claude is unavailable/out of credits
  */
+import { hasListingReport, listingReport } from "@/lib/listing-report";
+import { isSupportedIndexFund, indexFundReport } from "@/lib/index-fund-report";
 import { NextRequest } from "next/server";
 import { changeReportFiles, filesForTicker, getReportPath, validTicker } from "@/lib/report-store";
 import { converted, FX_SOURCE, getReferenceRate, type FxRate } from "@/lib/fx";
@@ -627,6 +629,36 @@ export async function POST(req: NextRequest) {
       status: 400,
       headers: { "Content-Type": "application/json" },
     });
+  }
+
+  const symbol = tickerUpper.includes(".") ? tickerUpper : `${tickerUpper}.AX`;
+  if (requestedType === "stock" && (hasListingReport(symbol) || isSupportedIndexFund(symbol))) {
+    try {
+      const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Australia/Brisbane" }).format(new Date());
+      const report = hasListingReport(symbol) ? await listingReport(symbol, date) : await indexFundReport(symbol, date);
+      const { meta } = report;
+      if (requestedCommentary?.model && requestedCommentary.model !== "off") {
+        const parsed = matter(report.content);
+        const result = await commentary(requestedCommentary, parsed.content)
+          .catch(() => ({ status: "Commentary unavailable." }));
+        report.content = matter.stringify(parsed.content, { ...parsed.data, commentary: result });
+      }
+      const filePath = filesForTicker(symbol).find(file => file.date === date)?.filePath ?? getReportPath(symbol, date);
+      const db = getDb();
+      changeReportFiles([
+        { path: filePath, content: report.content },
+        { path: filePath.replace(/\.md$/, ".valuation.json"), content: null },
+      ], publish => db.transaction(() => {
+        db.delete(researchReports).where(and(eq(researchReports.ticker, symbol), eq(researchReports.reportDate, date))).run();
+        db.insert(researchReports).values({
+          ticker: symbol, reportDate: date, companyName: meta.companyName, generatedBy: meta.generatedBy, filePath,
+        }).run();
+        publish();
+      }, { behavior: "immediate" }));
+      return new Response(`Report saved from sourced market data.\n\n__DONE__:${JSON.stringify({ path: "/research/" + symbol })}`);
+    } catch (error) {
+      return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 422 });
+    }
   }
 
   // Providers to try, in order. "auto" = Claude with Nemotron as the fallback.

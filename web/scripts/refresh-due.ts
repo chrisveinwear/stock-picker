@@ -21,9 +21,10 @@
  */
 import "@/lib/load-env"; // FIRST — loads .env.local so FIRECRAWL_API_KEY etc. are set
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { selectDueTargets, type RefreshTarget } from "@/lib/refresh-queue";
-import { POST } from "@/app/api/research/generate/route";
+import { buildRefreshTargets, selectDueTargets, type RefreshTarget } from "@/lib/refresh-queue";
+import { generate } from "./refresh-report";
 
 function arg(name: string): string | undefined {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -78,35 +79,58 @@ function commitAndPushReports(tickers: string[]): void {
   log(push.code === 0 ? "auto-pushed reports to remote." : `auto-push failed: ${push.out}`);
 }
 
-async function generate(target: RefreshTarget): Promise<{ ok: boolean; message: string }> {
-  const ticker = target.ticker;
+const weeklyStatusFile = "data/research-refresh-status.json";
+type ResearchFailure = { attemptedAt: string; error: string };
 
-  const req = new Request("http://localhost/api/research/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ticker, type: target.type, name: target.name ?? undefined,
-      commentary: { model: "auto-online", allowPaid: false, capUsd: 0 },
-    }),
-  });
+async function refreshWeekly(dryRun: boolean, perRun?: number) {
+  const previous: { failures: Record<string, ResearchFailure> } = existsSync(weeklyStatusFile)
+    ? JSON.parse(readFileSync(weeklyStatusFile, "utf8"))
+    : { failures: {} };
+  const all = buildRefreshTargets(true);
+  const due = all.filter((target) => target.ageDays === null || target.ageDays >= 6);
+  const failures = Object.fromEntries(due.flatMap(({ ticker }) =>
+    previous.failures[ticker] ? [[ticker, previous.failures[ticker]]] : []
+  ));
+  const targets = due
+    .filter(({ ticker }) => hasFlag("retry-now") || !failures[ticker] ||
+      Date.now() - Date.parse(failures[ticker].attemptedAt) >= 5 * 60 * 60 * 1000)
+    .sort((a, b) => (failures[a.ticker]?.attemptedAt ?? "").localeCompare(failures[b.ticker]?.attemptedAt ?? ""))
+    .slice(0, perRun ?? Math.ceil(all.length / 5));
 
-  const res = await POST(req as never);
-  if (!res.body) return { ok: false, message: `no response body (status ${res.status})` };
-
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value);
+  log(`${all.length} tracked · ${due.length} due · ${targets.length} selected`);
+  if (dryRun) {
+    for (const target of targets) log(`DRY-RUN would refresh ${target.ticker} (${target.type})`);
+    return;
   }
 
-  const err = buf.match(/__ERROR__:(.*)$/);
-  if (err) return { ok: false, message: err[1].trim() };
-  const doneMatch = buf.match(/__DONE__:(.*)$/);
-  if (doneMatch) return { ok: true, message: doneMatch[1].trim() };
-  return { ok: false, message: `no completion marker (${buf.length} chars streamed)` };
+  function saveStatus(running: string | null) {
+    const current = buildRefreshTargets(true);
+    const overdue = current.filter(({ ageDays }) => ageDays === null || ageDays >= 7);
+    writeFileSync(weeklyStatusFile + ".tmp", JSON.stringify({
+      updatedAt: new Date().toISOString(), running, failures, overdue,
+    }, null, 2) + "\n");
+    renameSync(weeklyStatusFile + ".tmp", weeklyStatusFile);
+    return overdue.length;
+  }
+
+  for (const target of targets) {
+    const attemptedAt = new Date().toISOString();
+    log(`refreshing ${target.ticker} (${target.type})`);
+    saveStatus(target.ticker);
+    try {
+      const result = await generate(target);
+      if (!result.ok) throw new Error(result.message);
+      delete failures[target.ticker];
+      log(`✓ ${target.ticker}: ${result.message}`);
+    } catch (error) {
+      failures[target.ticker] = { attemptedAt, error: String(error) };
+      log(`✗ ${target.ticker}: ${error}`);
+    }
+  }
+
+  const overdue = saveStatus(null);
+  log(`finished · ${overdue} overdue · ${Object.keys(failures).length} with unresolved errors`);
+  if (overdue || Object.keys(failures).length) process.exitCode = 1;
 }
 
 async function main() {
@@ -114,6 +138,12 @@ async function main() {
   const minAgeDays = arg("min-age") ? Number(arg("min-age")) : undefined;
   const dryRun = hasFlag("dry-run");
   const noCommit = hasFlag("no-commit");
+  if (hasFlag("weekly")) {
+    if (perDay !== undefined && (!Number.isSafeInteger(perDay) || perDay < 1)) {
+      throw new Error("--per-day must be a positive integer");
+    }
+    return refreshWeekly(dryRun, perDay);
+  }
   const refreshed: string[] = []; // tickers whose reports succeeded this run
 
   // --ticker=GOLD forces a one-off regeneration of a specific item, bypassing
@@ -173,7 +203,7 @@ async function main() {
 }
 
 main().then(
-  () => process.exit(0),
+  () => process.exit(process.exitCode ?? 0),
   (e) => {
     console.error("[refresh-due] fatal", e);
     process.exit(1);
