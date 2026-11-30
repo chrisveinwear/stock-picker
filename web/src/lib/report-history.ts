@@ -1,3 +1,6 @@
+import { converted, getReferenceRate } from "./fx";
+import { reportAmounts, reportCurrency, thresholdCurrency } from "./report-currency";
+import { getReportsByTicker } from "./report-store";
 /**
  * Report history — the persistent memory layer.
  *
@@ -13,6 +16,7 @@ import { eq, desc } from "drizzle-orm";
 
 export type ReportSnapshot = {
   reportDate: string;
+
   verdict: string | null;
   intrinsicValueLow: number | null;
   intrinsicValueHigh: number | null;
@@ -41,6 +45,7 @@ export function getReportHistory(
   const rows = db
     .select({
       reportDate: researchReports.reportDate,
+
       verdict: researchReports.verdict,
       intrinsicValueLow: researchReports.intrinsicValueLow,
       intrinsicValueHigh: researchReports.intrinsicValueHigh,
@@ -59,20 +64,25 @@ export function getReportHistory(
   return opts?.limit ? filtered.slice(0, opts.limit) : filtered;
 }
 
-/** The single most-recent prior report for a ticker (excluding today's, if given). */
-export function getPreviousReport(
-  ticker: string,
-  excludeDate?: string
-): ReportSnapshot | null {
-  return getReportHistory(ticker, { limit: 1, excludeDate })[0] ?? null;
+export async function getReportHistoryAud(ticker: string, rows = getReportHistory(ticker)): Promise<ReportSnapshot[]> {
+  const files = getReportsByTicker(ticker);
+  return Promise.all(rows.map(async row => {
+    const fm = files.find(f => (f.frontmatter.reportDate ?? f.frontmatter.date ?? f.filePath.slice(-13, -3)) === row.reportDate)?.frontmatter;
+    const rate = fm ? (await reportAmounts(fm, row.reportDate)).rate : ticker.endsWith(".AX") ? 1 : null;
+    const thresholdBase = fm && thresholdCurrency(fm, row.buyBelow, row.sellAbove);
+    const thresholdRate = fm && thresholdBase && thresholdBase !== reportCurrency(fm)
+      ? (await getReferenceRate(thresholdBase, "AUD", row.reportDate))?.rate ?? null : rate;
+    return { ...row, intrinsicValueLow: converted(row.intrinsicValueLow, rate),
+      intrinsicValueHigh: converted(row.intrinsicValueHigh, rate),
+      buyBelow: converted(row.buyBelow, thresholdRate), sellAbove: converted(row.sellAbove, thresholdRate) };
+  }));
 }
 
 /**
  * Render prior reports as a compact "Historical Context" block for the prompt.
  * Returns "" when there's no history, so callers can append unconditionally.
  */
-export function formatHistoryForPrompt(ticker: string, limit = 6): string {
-  const history = getReportHistory(ticker, { limit });
+export function formatHistoryForPrompt(ticker: string, history: ReportSnapshot[]): string {
   if (!history.length) return "";
 
   const lines = history.map((h) => {
@@ -91,7 +101,7 @@ export function formatHistoryForPrompt(ticker: string, limit = 6): string {
     return `- ${parts.join(" · ")}`;
   });
 
-  return `\n\n## Historical Context — prior reports for ${ticker}
+  return `\n\n## Historical Context — prior reports for ${ticker} (AUD)
 
 These are this asset's own previous research reports (newest first). Treat them as institutional memory: note how the verdict, fair value and margin of safety have drifted, comment explicitly on any change in your thesis versus the last report, and explain whether the change in fair value is justified by new fundamentals or is just estimate noise.
 
@@ -156,17 +166,8 @@ export function detectMaterialChange(
 }
 
 /** Full fair-value / verdict time series for a ticker, oldest first (for charting). */
-export function getFairValueSeries(ticker: string): {
-  date: string;
-  verdict: string | null;
-  fairValue: number | null;
-  intrinsicValueLow: number | null;
-  intrinsicValueHigh: number | null;
-  buyBelow: number | null;
-  sellAbove: number | null;
-  marginOfSafety: number | null;
-}[] {
-  return getReportHistory(ticker)
+export async function getFairValueSeries(ticker: string) {
+  return (await getReportHistoryAud(ticker))
     .map((h) => ({
       date: h.reportDate,
       verdict: h.verdict,

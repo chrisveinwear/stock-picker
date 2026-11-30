@@ -1,8 +1,7 @@
 import { getDb } from "@/db";
-import { watchlist, alertLog, researchReports } from "@/db/schema";
+import { alertLog } from "@/db/schema";
 import { eq, and, gte, desc } from "drizzle-orm";
-import { getQuotes, getCommoditySpotUsd } from "./yahoo-finance";
-import { COMMODITY_DEFAULTS, normaliseCommodity } from "./valuation/commodity";
+import { getResearchAlerts, type ResearchAlert } from "./research-alerts";
 import { marginOfSafetyPct } from "./mos";
 
 export type Alert = {
@@ -28,7 +27,7 @@ export type AlertLogEntry = {
 };
 
 function alreadyLoggedRecently(db: ReturnType<typeof getDb>, ticker: string, alertType: string): boolean {
-  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
   const existing = db
     .select({ id: alertLog.id })
     .from(alertLog)
@@ -43,92 +42,28 @@ function alreadyLoggedRecently(db: ReturnType<typeof getDb>, ticker: string, ale
   return !!existing;
 }
 
-export async function checkAlerts(): Promise<Alert[]> {
+export async function checkAlerts(snapshot?: ResearchAlert[]): Promise<Alert[]> {
+  const rows = snapshot ?? await getResearchAlerts();
   const db = getDb();
-
-  const items = db.select().from(watchlist).where(eq(watchlist.alertEnabled, true)).all();
-  if (!items.length) return [];
-
-  // Latest report per ticker: order by date desc, keep the first (most recent) seen.
-  const reports = db.select().from(researchReports).orderBy(desc(researchReports.reportDate)).all();
-  const reportMap: Record<string, (typeof reports)[number]> = {};
-  for (const r of reports) {
-    if (!(r.ticker in reportMap)) reportMap[r.ticker] = r;
-  }
-
-  // Commodity rows (GOLD, OIL, SILVER…) must be priced as USD spot per unit —
-  // quoting them like equities would resolve e.g. "GOLD" to GOLD.AX (the
-  // BetaShares ETF) and compare an ETF share price against per-ounce thresholds.
-  const isCommodity = (t: string) => normaliseCommodity(t) in COMMODITY_DEFAULTS;
-  const equityItems = items.filter((w) => !isCommodity(w.ticker));
-  const commodityItems = items.filter((w) => isCommodity(w.ticker));
-
-  const quotes = await getQuotes(equityItems.map((w) => w.ticker));
-  const quoteMap = Object.fromEntries(quotes.map((q) => [q.ticker, q]));
-
-  const spotEntries = await Promise.all(
-    commodityItems.map(async (w) => [w.ticker, await getCommoditySpotUsd(normaliseCommodity(w.ticker))] as const)
-  );
-  const spotMap = Object.fromEntries(spotEntries);
-
   const triggered: Alert[] = [];
-
-  const recordAlert = (alert: Alert) => {
-    triggered.push(alert);
-    if (!alreadyLoggedRecently(db, alert.ticker, alert.alertType)) {
-      db.insert(alertLog).values({
-        ticker: alert.ticker,
-        alertType: alert.alertType,
-        triggerPrice: alert.currentPrice,
-        targetPrice: alert.targetPrice,
-        marginOfSafety: alert.marginOfSafety,
-      }).run();
+  db.transaction(tx => {
+    for (const r of rows) {
+      if (!r.alertEnabled || r.currentPrice == null || (r.zone !== "buy" && r.zone !== "sell")) continue;
+      const targetPrice = r.zone === "buy" ? r.buyBelow : r.sellAbove;
+      if (targetPrice == null) continue;
+      const alert: Alert = {
+        ticker: r.ticker, companyName: r.companyName ?? null, currentPrice: r.currentPrice, targetPrice,
+        alertType: r.zone === "buy" ? "buy_zone" : "sell_zone",
+        source: r.zone === "sell" ? "research" : r.source,
+        marginOfSafety: r.zone === "buy" ? marginOfSafetyPct(r.intrinsicValueLow, r.intrinsicValueHigh, r.currentPrice) : null,
+      };
+      triggered.push(alert);
+      if (!alreadyLoggedRecently(db, r.ticker, alert.alertType)) {
+        tx.insert(alertLog).values({ ticker: r.ticker, alertType: alert.alertType, triggerPrice: r.currentPrice,
+          targetPrice, marginOfSafety: alert.marginOfSafety }).run();
+      }
     }
-  };
-
-  for (const item of items) {
-    const currentPrice = isCommodity(item.ticker)
-      ? spotMap[item.ticker]
-      : quoteMap[item.ticker]?.lastPrice;
-    if (currentPrice == null || currentPrice <= 0) continue;
-
-    const report = reportMap[item.ticker];
-
-    // Buy threshold: prefer the AI consensus buy price; fall back to a manual target.
-    // Evaluated independently of the sell threshold.
-    const buyBelow = report?.buyBelow ?? item.targetBuyPrice;
-    if (buyBelow != null && currentPrice <= buyBelow) {
-      const fromResearch = report?.buyBelow != null;
-      // MOS in percent vs the IV midpoint (the watchlist's manual
-      // intrinsicValue is already a single midpoint estimate).
-      const mos = fromResearch
-        ? marginOfSafetyPct(report?.intrinsicValueLow, report?.intrinsicValueHigh, currentPrice)
-        : marginOfSafetyPct(null, item.intrinsicValue, currentPrice);
-      recordAlert({
-        ticker: item.ticker,
-        companyName: item.companyName,
-        currentPrice,
-        targetPrice: buyBelow,
-        alertType: "buy_zone",
-        marginOfSafety: mos,
-        source: fromResearch ? "research" : "manual",
-      });
-    }
-
-    // Sell threshold: AI consensus only (no manual sell target exists).
-    if (report?.sellAbove != null && currentPrice >= report.sellAbove) {
-      recordAlert({
-        ticker: item.ticker,
-        companyName: item.companyName,
-        currentPrice,
-        targetPrice: report.sellAbove,
-        alertType: "sell_zone",
-        marginOfSafety: null,
-        source: "research",
-      });
-    }
-  }
-
+  }, { behavior: "immediate" });
   return triggered;
 }
 

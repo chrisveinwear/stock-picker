@@ -14,8 +14,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "ticker required" }, { status: 400 });
   }
   try {
-    const series = getFairValueSeries(ticker.trim().toUpperCase());
-    return NextResponse.json({ ticker, series });
+    const series = await getFairValueSeries(ticker.trim().toUpperCase());
+    return NextResponse.json({ ticker, series, currency: "AUD" });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

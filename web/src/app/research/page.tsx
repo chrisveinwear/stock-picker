@@ -1,3 +1,5 @@
+import { reportAmounts } from "@/lib/report-currency";
+import { converted } from "@/lib/fx";
 import { listReports, readReport } from "@/lib/report-store";
 import { getDb } from "@/db";
 import { researchReports } from "@/db/schema";
@@ -63,25 +65,13 @@ export default async function ResearchPage() {
       ? "metal"
       : "stock";
     const companyName = db?.companyName ?? report?.frontmatter.company ?? report?.frontmatter.companyName ?? null;
-    const intrinsicValueLow = db?.intrinsicValueLow ?? report?.frontmatter.intrinsicValueLow ?? null;
-    const intrinsicValueHigh = db?.intrinsicValueHigh ?? report?.frontmatter.intrinsicValueHigh ?? null;
-
-    // Margin of safety = discount of current price to the IV midpoint (the
-    // app-wide convention in lib/mos.ts, matching CLAUDE.md and the report
-    // text), computed live — the stored frontmatter `marginOfSafety` is
-    // unreliable (the LLM emits it inconsistently as a fraction or a percent).
-    // The price must be in the SAME currency as the IV: live quote for
-    // equities, base-currency spot for commodities (the card's IV is base
-    // currency, so using the AUD spot here would mix units and skew the %).
-    let price: number | null = null;
-    if (commodity) {
-      price =
-        report?.frontmatter.spotPrice ??
-        report?.frontmatter.spotPriceBrent ??
-        report?.frontmatter.spotPriceWTI ??
-        null;
-    } else {
-      try { price = (await getQuote(ticker))?.lastPrice ?? null; } catch {}
+    const amounts = report ? await reportAmounts(report.frontmatter, fs?.date) : null;
+    const rate = amounts ? amounts.rate : (type === "stock" ? 1 : null);
+    const intrinsicValueLow = converted(db?.intrinsicValueLow ?? report?.frontmatter.intrinsicValueLow, rate);
+    const intrinsicValueHigh = converted(db?.intrinsicValueHigh ?? report?.frontmatter.intrinsicValueHigh, rate);
+    let price = amounts?.spot ?? null;
+    if (!commodity) {
+      try { price = (await getQuote(ticker)).lastPrice; } catch {}
     }
     const mos = marginOfSafetyPct(intrinsicValueLow, intrinsicValueHigh, price);
 
@@ -176,7 +166,7 @@ export default async function ResearchPage() {
                   </div>
                   <div className="flex items-center gap-6 text-sm text-zinc-400">
                     {r.intrinsicValueLow && r.intrinsicValueHigh && (
-                      <span>IV ${r.intrinsicValueLow}–${r.intrinsicValueHigh}</span>
+                      <span>IV A${r.intrinsicValueLow.toFixed(2)}–A${r.intrinsicValueHigh.toFixed(2)}</span>
                     )}
                     {r.mos != null && (
                       <span className={r.mos >= 30 ? "text-emerald-400" : r.mos < 0 ? "text-red-400" : ""}>

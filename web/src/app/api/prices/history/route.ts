@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   if (!ticker) return NextResponse.json({ error: "ticker param required" }, { status: 400 });
 
   try {
-    const history = await getPriceHistory(ticker, period);
+    const history = await getPriceHistory(ticker, period, undefined, true);
     return NextResponse.json(history);
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

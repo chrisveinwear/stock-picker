@@ -8,7 +8,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const quotes = await getQuotes(tickers.split(",").map((t) => t.trim()));
+    const quotes = await getQuotes(tickers.split(",").map((t) => t.trim()), req.nextUrl.searchParams.get("exact") === "1");
     return NextResponse.json(quotes);
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

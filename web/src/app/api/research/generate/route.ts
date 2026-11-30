@@ -6,8 +6,9 @@
  *  - "auto": Claude first, Nemotron when Claude is unavailable/out of credits
  */
 import { NextRequest } from "next/server";
-import fs from "fs";
-import path from "path";
+import { changeReportFiles, filesForTicker, getReportPath, validTicker } from "@/lib/report-store";
+import { converted, FX_SOURCE, getReferenceRate, type FxRate } from "@/lib/fx";
+import { commodityModelInAud } from "@/lib/report-currency";
 import matter from "gray-matter";
 import { and, eq, gte } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -39,10 +40,11 @@ import { runEquityValuation, type ValuationResult } from "@/lib/valuation";
 import { formatMorningstarForPrompt } from "@/lib/morningstar";
 import { runCommodityValuation, type CommodityValuationResult } from "@/lib/valuation/commodity";
 import { describeModelTemplate } from "@/lib/valuation/model-template";
-import { saveValuationSidecar } from "@/lib/valuation/store";
+import type { ValuationSidecar } from "@/lib/valuation/store";
 import {
   formatHistoryForPrompt,
-  getPreviousReport,
+  getReportHistoryAud,
+  type ReportSnapshot,
   detectMaterialChange,
 } from "@/lib/report-history";
 import {
@@ -60,8 +62,6 @@ import {
 // itself at 14 min / 3 min of stall — see lib/ai/report-providers.
 export const maxDuration = 900;
 
-const PROJECT_ROOT = path.join(process.cwd(), "..");
-
 /** Local-timezone calendar date. toISOString() is UTC, which stamps reports
  *  generated before ~10am AEST with the previous day's date. */
 function today(): string {
@@ -75,21 +75,12 @@ function today(): string {
  * this the model anchors on the previous report's stale spot. Returns "" when
  * the commodity has no Yahoo symbol (the model then falls back to news context).
  */
-async function fetchCommoditySpot(ticker: string): Promise<string> {
-  try {
-    const [usd, aud] = await Promise.all([
-      getCommodityPriceHistory(ticker, "1mo", "usd"),
-      getCommodityPriceHistory(ticker, "1mo", "aud"),
-    ]);
-    const u = usd[usd.length - 1];
-    const a = aud[aud.length - 1];
-    if (!u) return "";
-    const usdStr = `US$${u.close.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-    const audStr = a ? ` (A$${a.close.toLocaleString("en-AU", { maximumFractionDigits: 0 })})` : "";
-    return `\n\n## Current Spot Price (authoritative)\n\nThe live spot price as of ${u.date} is **${usdStr}${audStr}**. You MUST use this exact figure as the current spot price throughout the report (frontmatter spotPrice/spotPriceAUD and all narrative). Do NOT carry over the spot price from any previous report — the market has moved.`;
-  } catch {
-    return "";
-  }
+async function fetchCommoditySpot(ticker: string, fx: FxRate): Promise<string> {
+  const history = await getCommodityPriceHistory(ticker, "1mo", "usd").catch(() => []);
+  const spot = history.at(-1);
+  const conversion = `FX source: ${FX_SOURCE}, 1 USD = ${fx.rate} AUD on ${fx.date}.`;
+  if (!spot) return `\n\n${conversion} Current spot unavailable. Omit the current spot field.`;
+  return `\n\n${conversion} Latest market price on ${spot.date}: A$${(spot.close * fx.rate).toFixed(4)} per unit (US$${spot.close}). Use the AUD value for spotPrice, spotPriceAUD and narrative comparisons.`;
 }
 
 /**
@@ -105,6 +96,10 @@ async function fetchEquitySnapshot(ticker: string): Promise<string> {
 
   const cur = f.priceCurrency ?? "AUD";
   const fcur = f.financialCurrency ?? cur;
+  const statementFx = await getReferenceRate(fcur, cur);
+  const conversion = statementFx && fcur !== cur
+    ? `Use ${FX_SOURCE}: 1 ${fcur} = ${statementFx.rate} ${cur} on ${statementFx.date}.`
+    : fcur !== cur ? "FX unavailable. Omit calculations requiring this conversion." : "";
   const n = (v: number | null, d = 2) =>
     v == null ? "n/a" : v.toLocaleString("en-US", { maximumFractionDigits: d });
   const bn = (v: number | null) => (v == null ? "n/a" : `${(v / 1e9).toFixed(2)}bn`);
@@ -134,7 +129,7 @@ async function fetchEquitySnapshot(ticker: string): Promise<string> {
 
 These are the live, verified market data and fundamentals for ${ticker}. You MUST anchor the report to them:
 - Use **${cur} ${n(f.price)}** as the current share price everywhere (frontmatter and narrative). Do NOT infer the price, share count, or any corporate action (splits, consolidations) from memory — if you "remember" a different price, it is stale; trust these figures.
-- Note the reporting currency is ${fcur}; convert consistently and state the FX rate used.
+- Note the reporting currency is ${fcur}; keep per-share values in ${cur}. ${conversion}
 ${lines.join("\n")}
 
 Reconciliation guard: after computing your intrinsic value, compare its midpoint to the current price above. If they differ by more than ~40%, STOP and re-examine your inputs and assumptions before finalising — a large gap to a liquid market price (and to the analyst consensus target) is far more often a sign of an input error on your side than a genuine 40%+ mispricing. Explicitly explain any remaining gap. Sanity-check your P/E, EPS and per-share figures against the authoritative numbers above.`;
@@ -353,7 +348,7 @@ Output ONLY the complete markdown report, beginning directly with the YAML front
   }
 
   const commodityLensesInstruction = `
-The frontmatter MUST include a priceLenses YAML array summarising the buy/hold/sell price targets from each applicable analysis lens, adapted to the commodity context (e.g. Wood Mackenzie cost curve, Goldman supply/demand, etc.), followed by consensus values. Every number must be a bare numeric value with no currency symbol or units. Use the same currency/unit as the rest of the frontmatter (AUD/oz for metals, USD/bbl for oil, etc.).
+The frontmatter MUST include a priceLenses YAML array summarising the buy/hold/sell price targets from each applicable analysis lens, adapted to the commodity context (e.g. Wood Mackenzie cost curve, Goldman supply/demand, etc.), followed by consensus values. Every number must be a bare numeric value with no currency symbol or units. Use AUD per physical unit throughout the report and its frontmatter, including spotPrice, all valuations, and lens targets. Set unit to AUD/oz, AUD/bbl, AUD/lb or the appropriate AUD unit.
 
 priceLenses:
   - name: "Cost Curve"
@@ -438,144 +433,137 @@ function saveReportToDB(
   codeThresholds: CodeThresholds | null,
   autoWatchlist: boolean,
   generatedBy: string,
-  livePrice: number | null
+  livePrice: number | null,
+  history: ReportSnapshot[],
+  rateToAud: number,
 ) {
-  try {
-    const { data } = matter(content);
+  const { data } = matter(content);
 
-    // Reject reports whose frontmatter didn't parse into a real report (e.g. the
-    // CLI bailed out mid-generation). Without this, malformed output creates rows
-    // with NULL buy/sell thresholds that silently break the alert engine.
-    const isValid =
-      data &&
-      typeof data === "object" &&
-      data.verdict != null &&
-      (data.intrinsicValueLow != null || data.intrinsicValueHigh != null);
-    if (!isValid) {
-      console.error(
-        `Report frontmatter invalid for ${ticker} — skipping DB save (no verdict/IV found)`
-      );
-      return;
-    }
+  // Reject reports whose frontmatter didn't parse into a real report (e.g. the
+  // CLI bailed out mid-generation). Without this, malformed output creates rows
+  // with NULL buy/sell thresholds that silently break the alert engine.
+  const isValid =
+    data &&
+    typeof data === "object" &&
+    data.verdict != null &&
+    (data.intrinsicValueLow != null || data.intrinsicValueHigh != null);
+  if (!isValid) throw new Error(`Invalid report metadata for ${ticker}`);
 
-    const db = getDb();
-    // Always use the caller's canonical ticker (e.g. "GOLD", "CSL.AX"), never the
-    // model's frontmatter ticker — it sometimes drifts (e.g. "XAU"), which would
-    // fragment the DB, watch list, history and material-change detection.
-    const finalTicker = ticker;
-    // YAML parses bare ISO dates (reportDate: 2026-06-27) into Date objects,
-    // which SQLite can't bind — normalise to a YYYY-MM-DD string.
-    const rawDate = data.reportDate ?? today();
-    const reportDate =
-      rawDate instanceof Date ? rawDate.toISOString().slice(0, 10) : String(rawDate);
+  const db = getDb();
+  // Always use the caller's canonical ticker (e.g. "GOLD", "CSL.AX"), never the
+  // model's frontmatter ticker — it sometimes drifts (e.g. "XAU"), which would
+  // fragment the DB, watch list, history and material-change detection.
+  const finalTicker = ticker;
+  // YAML parses bare ISO dates (reportDate: 2026-06-27) into Date objects,
+  // which SQLite can't bind — normalise to a YYYY-MM-DD string.
+  const rawDate = data.reportDate ?? today();
+  const reportDate =
+    rawDate instanceof Date ? rawDate.toISOString().slice(0, 10) : String(rawDate);
 
-    // Capture the prior report (any date other than this one) BEFORE we write,
-    // so we can detect material changes versus the last published view.
-    const previousReport = getPreviousReport(finalTicker, reportDate);
+  // Capture the prior report (any date other than this one) BEFORE we write,
+  // so we can detect material changes versus the last published view.
+  const previousReport = history.find(r => r.reportDate !== reportDate) ?? null;
 
-    db.delete(researchReports)
+  db.delete(researchReports)
+    .where(
+      and(
+        eq(researchReports.ticker, finalTicker),
+        eq(researchReports.reportDate, reportDate)
+      )
+    )
+    .run();
+
+  const ivLow = data.intrinsicValueLow ?? null;
+  const ivHigh = data.intrinsicValueHigh ?? null;
+
+  // Alert thresholds: credible code model first, report lens consensus as
+  // fallback, IV coherence clamp for stocks — see lib/report-thresholds.ts
+  // for the full policy.
+  const isCommodityReport = !!data.commodity || codeThresholds?.kind === "commodity";
+  const { buyBelow, sellAbove, modelRejectedReason } = resolveReportThresholds({
+    model: codeThresholds,
+    consensusBuyBelow: data.consensusBuyBelow ?? null,
+    consensusSellAbove: data.consensusSellAbove ?? null,
+    ivLow,
+    ivHigh,
+    isCommodity: isCommodityReport,
+  });
+  if (modelRejectedReason) {
+    console.log(`[thresholds] ${ticker}: ${modelRejectedReason} — using report consensus`);
+  }
+
+  // Stored MOS is system-computed to one convention: % discount of the price
+  // to the IV midpoint (per CLAUDE.md). The LLM's frontmatter value is unit-
+  // inconsistent (sometimes fraction, sometimes percent) and only kept as a
+  // last resort when no price is available to compute from.
+  const mosPrice = livePrice ?? (isCommodityReport
+    ? (data.spotPrice ?? data.spotPriceBrent ?? data.spotPriceWTI ?? null)
+    : null);
+  const mosLive = marginOfSafetyPct(ivLow, ivHigh, mosPrice);
+  const marginOfSafety =
+    mosLive != null ? Number(mosLive.toFixed(1)) : data.marginOfSafety ?? null;
+
+  db.insert(researchReports)
+    .values({
+      ticker: finalTicker,
+      companyName: data.companyName ?? data.company ?? null,
+      reportDate,
+      verdict: data.verdict ?? null,
+      intrinsicValueLow: ivLow,
+      intrinsicValueHigh: ivHigh,
+      marginOfSafety,
+      buyBelow,
+      sellAbove,
+      filePath,
+      generatedBy,
+    })
+    .run();
+
+  // Automatically add researched STOCKS to the watch list (idempotent).
+  // Commodities are excluded: the alert engine would quote "GOLD" as GOLD.AX
+  // (the BetaShares ETF) and compare an ETF share price to per-ounce thresholds.
+  if (autoWatchlist) {
+    addReportToWatchlist({
+      ticker: finalTicker,
+      companyName: data.companyName ?? data.company ?? null,
+      intrinsicValueLow: converted(ivLow, rateToAud),
+      intrinsicValueHigh: converted(ivHigh, rateToAud),
+      buyBelow: converted(buyBelow, rateToAud),
+    });
+  }
+
+  // Material-change detection: verdict flip or a fair-value move beyond the
+  // threshold versus the previous report. Logged to alert_log so it surfaces
+  // in the app's existing alerts feed (de-duped per ticker/type/day).
+  const changes = detectMaterialChange(previousReport, {
+    verdict: data.verdict ?? null,
+    intrinsicValueLow: converted(ivLow, rateToAud),
+    intrinsicValueHigh: converted(ivHigh, rateToAud),
+  });
+  for (const change of changes) {
+    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const dupe = db
+      .select({ id: alertLog.id })
+      .from(alertLog)
       .where(
         and(
-          eq(researchReports.ticker, finalTicker),
-          eq(researchReports.reportDate, reportDate)
+          eq(alertLog.ticker, finalTicker),
+          eq(alertLog.alertType, change.kind),
+          gte(alertLog.triggeredAt, cutoff)
         )
       )
-      .run();
-
-    const ivLow = data.intrinsicValueLow ?? null;
-    const ivHigh = data.intrinsicValueHigh ?? null;
-
-    // Alert thresholds: credible code model first, report lens consensus as
-    // fallback, IV coherence clamp for stocks — see lib/report-thresholds.ts
-    // for the full policy.
-    const isCommodityReport = !!data.commodity || codeThresholds?.kind === "commodity";
-    const { buyBelow, sellAbove, modelRejectedReason } = resolveReportThresholds({
-      model: codeThresholds,
-      consensusBuyBelow: data.consensusBuyBelow ?? null,
-      consensusSellAbove: data.consensusSellAbove ?? null,
-      ivLow,
-      ivHigh,
-      isCommodity: isCommodityReport,
-    });
-    if (modelRejectedReason) {
-      console.log(`[thresholds] ${ticker}: ${modelRejectedReason} — using report consensus`);
-    }
-
-    // Stored MOS is system-computed to one convention: % discount of the price
-    // to the IV midpoint (per CLAUDE.md). The LLM's frontmatter value is unit-
-    // inconsistent (sometimes fraction, sometimes percent) and only kept as a
-    // last resort when no price is available to compute from.
-    const mosPrice = livePrice ?? (isCommodityReport
-      ? (data.spotPrice ?? data.spotPriceBrent ?? data.spotPriceWTI ?? null)
-      : null);
-    const mosLive = marginOfSafetyPct(ivLow, ivHigh, mosPrice);
-    const marginOfSafety =
-      mosLive != null ? Number(mosLive.toFixed(1)) : data.marginOfSafety ?? null;
-
-    db.insert(researchReports)
+      .get();
+    if (dupe) continue;
+    db.insert(alertLog)
       .values({
         ticker: finalTicker,
-        companyName: data.companyName ?? data.company ?? null,
-        reportDate,
-        verdict: data.verdict ?? null,
-        intrinsicValueLow: ivLow,
-        intrinsicValueHigh: ivHigh,
-        marginOfSafety,
-        buyBelow,
-        sellAbove,
-        filePath,
-        generatedBy,
+        alertType: change.kind,
+        triggerPrice: change.newFairValue,
+        targetPrice: change.previousFairValue,
+        marginOfSafety: change.changePct,
       })
       .run();
-
-    // Automatically add researched STOCKS to the watch list (idempotent).
-    // Commodities are excluded: the alert engine would quote "GOLD" as GOLD.AX
-    // (the BetaShares ETF) and compare an ETF share price to per-ounce thresholds.
-    if (autoWatchlist) {
-      addReportToWatchlist({
-        ticker: finalTicker,
-        companyName: data.companyName ?? data.company ?? null,
-        intrinsicValueLow: ivLow,
-        intrinsicValueHigh: ivHigh,
-        buyBelow,
-      });
-    }
-
-    // Material-change detection: verdict flip or a fair-value move beyond the
-    // threshold versus the previous report. Logged to alert_log so it surfaces
-    // in the app's existing alerts feed (de-duped per ticker/type/day).
-    const changes = detectMaterialChange(previousReport, {
-      verdict: data.verdict ?? null,
-      intrinsicValueLow: data.intrinsicValueLow ?? null,
-      intrinsicValueHigh: data.intrinsicValueHigh ?? null,
-    });
-    for (const change of changes) {
-      const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      const dupe = db
-        .select({ id: alertLog.id })
-        .from(alertLog)
-        .where(
-          and(
-            eq(alertLog.ticker, finalTicker),
-            eq(alertLog.alertType, change.kind),
-            gte(alertLog.triggeredAt, cutoff)
-          )
-        )
-        .get();
-      if (dupe) continue;
-      db.insert(alertLog)
-        .values({
-          ticker: finalTicker,
-          alertType: change.kind,
-          triggerPrice: change.newFairValue,
-          targetPrice: change.previousFairValue,
-          marginOfSafety: change.changePct,
-        })
-        .run();
-      console.log(`[material-change] ${finalTicker}: ${change.detail}`);
-    }
-  } catch (e) {
-    console.error("DB save error:", e);
+    console.log(`[material-change] ${finalTicker}: ${change.detail}`);
   }
 }
 
@@ -630,7 +618,8 @@ export async function POST(req: NextRequest) {
     provider?: ReportProvider;
   };
 
-  if (!ticker) {
+  const tickerUpper = typeof ticker === "string" ? ticker.trim().toUpperCase().replace(/\s+/g, "_") : "";
+  if (!validTicker(tickerUpper)) {
     return new Response(JSON.stringify({ error: "ticker required" }), {
       status: 400,
       headers: { "Content-Type": "application/json" },
@@ -654,7 +643,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const tickerUpper = ticker.trim().toUpperCase();
   // A bare metal name always means the physical commodity, never an equity —
   // as a "stock" it would gain .AX and analyse the GOLD.AX ETF (which
   // happened: a stub report broke type detection upstream and the pipeline
@@ -671,7 +659,10 @@ export async function POST(req: NextRequest) {
 
   const newsResult = await fetchRecentNews(asxTicker, name?.trim());
   const newsContext = formatNewsForPrompt(newsResult);
-  const historyContext = formatHistoryForPrompt(asxTicker);
+  const history = await getReportHistoryAud(asxTicker);
+  const historyContext = formatHistoryForPrompt(asxTicker, history.slice(0, 6));
+  const commodityFx = type === "stock" ? null : await getReferenceRate("USD");
+  if (type !== "stock" && !commodityFx) return Response.json({ error: "USD/AUD rate unavailable" }, { status: 503 });
 
   // Deterministic valuation engine. Runs before the LLM so its computed IV +
   // assumptions are injected as the quantitative backbone and the LLM must
@@ -693,9 +684,9 @@ export async function POST(req: NextRequest) {
       const v = await runCommodityValuation(asxTicker);
       // Commodity `ok` only reflects the live-spot fetch; the maintained cost
       // curve (fair value, zones) is valid regardless — inject when it exists.
-      if (v.codeFairValue > 0) {
-        valuation = v;
-        valuationContext = formatCommodityValuationForPrompt(v);
+      if (v.codeFairValue > 0 && commodityFx) {
+        valuation = commodityModelInAud(v, commodityFx.rate);
+        valuationContext = formatCommodityValuationForPrompt(valuation);
       } else {
         console.error(`[valuation] ${asxTicker} has no maintained cost curve — model not injected:`, v.warnings);
       }
@@ -724,8 +715,8 @@ export async function POST(req: NextRequest) {
         ? formatFinancialHistoryForPrompt(valuation.history, f?.financialCurrency ?? f?.priceCurrency ?? "AUD")
         : "";
     marketContext = snapshot + historyBlock + technicals.block + valuationContext;
-  } else {
-    marketContext = (await fetchCommoditySpot(asxTicker)) + valuationContext;
+  } else if (commodityFx) {
+    marketContext = (await fetchCommoditySpot(asxTicker, commodityFx)) + valuationContext;
   }
 
   // Morningstar lens — only present if the user has imported a snapshot for this
@@ -734,6 +725,9 @@ export async function POST(req: NextRequest) {
     type === "stock"
       ? formatMorningstarForPrompt(asxTicker, (await getEquityFundamentals(asxTicker))?.price ?? null)
       : "";
+
+  const reportFx = await getReferenceRate(priceCurrency);
+  if (!reportFx) return Response.json({ error: `Missing ${priceCurrency}/AUD reference rate` }, { status: 503 });
 
   const prompt = buildPrompt(asxTicker, type, name?.trim(), newsContext, historyContext, marketContext, morningstarContext);
   const encoder = new TextEncoder();
@@ -837,10 +831,9 @@ export async function POST(req: NextRequest) {
         const generatedBy = result.generatedBy;
 
         try {
-          const normTicker = asxTicker.replace(".AX", "").replace(/\s+/g, "_");
-          const dir = path.join(PROJECT_ROOT, "web", "reports", normTicker);
-          fs.mkdirSync(dir, { recursive: true });
-          const filePath = path.join(dir, `${today()}.md`);
+          const date = today();
+          const filePath = filesForTicker(asxTicker).find(f => f.date === date)?.filePath ?? getReportPath(asxTicker, date);
+          let sidecar: ValuationSidecar | null = null;
 
           // Force the frontmatter ticker to the canonical one before saving, so
           // the file, DB row and page heading all agree even if the model drifted
@@ -854,6 +847,10 @@ export async function POST(req: NextRequest) {
           // failed generation, not a report (a 17-byte file got saved once).
           try {
             const { data: check } = matter(reportContent);
+            if (commodityFx && (!check.commodity || typeof check.unit !== "string" || !check.unit.startsWith("AUD/"))) {
+              emit("\n\n__ERROR__:Commodity report requires AUD per physical unit.");
+              return;
+            }
             if (
               check?.verdict == null ||
               (check.intrinsicValueLow == null && check.intrinsicValueHigh == null)
@@ -876,6 +873,16 @@ export async function POST(req: NextRequest) {
             .replace(/^generatedBy:.*\n?/m, "")
             .replace(/^integrityFlags:\n(?:\s+-.*\n?)*/m, "")
             .replace(/^ticker: .*$/m, (m) => `${m}\ngeneratedBy: ${generatedBy}${flagLines}`);
+
+          const parsed = matter(reportContent);
+          parsed.data.reportDate = date;
+          parsed.data.currency = priceCurrency;
+          if (commodityFx) {
+            parsed.data.fxUsdToAud = commodityFx.rate;
+            parsed.data.fxDate = commodityFx.date;
+            parsed.data.fxSource = FX_SOURCE;
+          }
+          reportContent = matter.stringify(parsed.content, parsed.data);
 
           // Layer 3: the technical-analysis section's readings table is
           // rendered in code and spliced in — the LLM never writes those
@@ -902,6 +909,7 @@ export async function POST(req: NextRequest) {
 
             const stamp = [
               `modelVersion: ${valuation.modelVersion}`,
+              `modelCurrency: ${valuation.currency}`,
               `modelIntrinsicValueLow: ${valuation.codeIvLow.toFixed(2)}`,
               `modelIntrinsicValueHigh: ${valuation.codeIvHigh.toFixed(2)}`,
               `modelFairValue: ${valuation.codeFairValue.toFixed(2)}`,
@@ -911,31 +919,33 @@ export async function POST(req: NextRequest) {
             ].filter(Boolean).join("\n");
             // Replace any model* lines the LLM may have emitted, then insert ours.
             reportContent = reportContent
-              .replace(/^(modelVersion|modelIntrinsicValueLow|modelIntrinsicValueHigh|modelFairValue|modelBuyBelow|modelSellAbove|valuationDivergencePct):.*$/gm, "")
+              .replace(/^(modelVersion|modelCurrency|modelIntrinsicValueLow|modelIntrinsicValueHigh|modelFairValue|modelBuyBelow|modelSellAbove|valuationDivergencePct):.*$/gm, "")
               .replace(/\n{3,}/g, "\n\n")
               .replace(/^ticker: .*$/m, (m) => `${m}\n${stamp}`);
 
-            try {
-              saveValuationSidecar(asxTicker, today(), {
-                model: valuation,
-                llm: {
-                  intrinsicValueLow: llmLow,
-                  intrinsicValueHigh: llmHigh,
-                  fairValue: llmFair,
-                  consensusBuyBelow: typeof fm.consensusBuyBelow === "number" ? fm.consensusBuyBelow : null,
-                  consensusSellAbove: typeof fm.consensusSellAbove === "number" ? fm.consensusSellAbove : null,
-                },
-                dbThresholds: codeThresholds,
-                divergencePct,
-                savedAt: new Date().toISOString(),
-              });
-            } catch (e) {
-              console.error("[valuation] sidecar save failed:", e);
-            }
+            sidecar = {
+              model: valuation,
+              fx: commodityFx ?? reportFx,
+              llm: {
+                intrinsicValueLow: llmLow,
+                intrinsicValueHigh: llmHigh,
+                fairValue: llmFair,
+                consensusBuyBelow: typeof fm.consensusBuyBelow === "number" ? fm.consensusBuyBelow : null,
+                consensusSellAbove: typeof fm.consensusSellAbove === "number" ? fm.consensusSellAbove : null,
+              },
+              dbThresholds: codeThresholds,
+              divergencePct,
+              savedAt: new Date().toISOString(),
+            };
           }
 
-          fs.writeFileSync(filePath, reportContent.trim(), "utf-8");
-          saveReportToDB(asxTicker, filePath, reportContent, codeThresholds, type === "stock", generatedBy, livePrice);
+          changeReportFiles([
+            { path: filePath, content: reportContent.trim() },
+            { path: filePath.replace(/\.md$/, ".valuation.json"), content: sidecar && JSON.stringify(sidecar, null, 2) },
+          ], publish => getDb().transaction(() => {
+            saveReportToDB(asxTicker, filePath, reportContent, codeThresholds, type === "stock", generatedBy, livePrice, history, reportFx.rate);
+            publish();
+          }, { behavior: "immediate" }));
 
           const redirectPath = `/research/${encodeURIComponent(asxTicker)}`;
           emit(`\n\n__DONE__:${JSON.stringify({ path: redirectPath })}`);

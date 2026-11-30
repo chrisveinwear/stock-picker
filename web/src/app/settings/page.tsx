@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 type Override = { id: number; scope: string; key: string; value: number; note: string | null; updatedAt: string };
 type CommodityDef = Record<string, number | string>;
 type Data = {
+  fx: { rate: number; date: string } | null;
+  fxSource: string;
   defaults: Record<string, number>;
   commodityDefaults: Record<string, CommodityDef>;
   overrides: Override[];
@@ -106,6 +108,11 @@ export default function SettingsPage() {
           values it used.
         </p>
       </div>
+
+      <p className="text-sm text-zinc-400">
+        Reporting currency: AUD. {data.fx ? `1 USD = A$${data.fx.rate} · published ${data.fx.date}` : "USD/AUD rate unavailable"} ·{" "}
+        <a className="underline" href="https://api.frankfurter.dev/v2/providers/ecb/rate/USD/AUD">{data.fxSource}</a>
+      </p>
 
       <Card className="bg-zinc-900 border-zinc-800">
         <CardContent className="pt-5">

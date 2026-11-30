@@ -42,83 +42,98 @@ export type Report = {
   filePath: string;
 };
 
-export function getReportPath(ticker: string, date: string): string {
-  const normTicker = ticker.replace(".AX", "").toUpperCase();
-  return path.join(REPORTS_DIR, normTicker, `${date}.md`);
+export function validTicker(ticker: unknown): ticker is string {
+  return typeof ticker === "string" && /^[A-Z0-9][A-Z0-9_-]*(?:\.[A-Z0-9]+)?$/.test(ticker);
 }
 
-export function listReports(): { ticker: string; date: string; filePath: string }[] {
-  if (!fs.existsSync(REPORTS_DIR)) return [];
-
-  const results: { ticker: string; date: string; filePath: string }[] = [];
-  const tickers = fs.readdirSync(REPORTS_DIR).filter((f) =>
-    fs.statSync(path.join(REPORTS_DIR, f)).isDirectory()
-  );
-
-  for (const tickerDir of tickers) {
-    const dir = path.join(REPORTS_DIR, tickerDir);
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort().reverse();
-    if (!files.length) continue;
-
-    // Read ticker from frontmatter of the latest file; fall back to dir name + .AX (stocks)
-    let canonicalTicker: string;
-    try {
-      const raw = fs.readFileSync(path.join(dir, files[0]), "utf-8");
-      const { data } = matter(raw);
-      canonicalTicker = typeof data.ticker === "string" && data.ticker.trim()
-        ? data.ticker.trim()
-        : `${tickerDir}.AX`;
-    } catch {
-      canonicalTicker = `${tickerDir}.AX`;
-    }
-
-    for (const file of files) {
-      results.push({
-        ticker: canonicalTicker,
-        date: file.replace(".md", ""),
-        filePath: path.join(dir, file),
-      });
-    }
+export function getReportPath(ticker: string, date: string): string {
+  if (!validTicker(ticker) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid report identifier");
+  const filePath = path.join(REPORTS_DIR, ticker, `${date}.md`);
+  if (fs.existsSync(filePath) && readReport(filePath)?.frontmatter.ticker !== ticker) {
+    throw new Error(`Existing report at ${date} belongs to a different instrument`);
   }
+  return filePath;
+}
 
-  return results.sort((a, b) => b.date.localeCompare(a.date));
+function reportFiles(dirName: string) {
+  const dir = path.join(REPORTS_DIR, dirName);
+  if (!fs.existsSync(dir) || !fs.lstatSync(dir).isDirectory()) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    if (!entry.isFile() || !/^\d{4}-\d{2}-\d{2}\.md$/.test(entry.name)) return [];
+    const filePath = path.join(dir, entry.name);
+    const ticker = readReport(filePath)?.frontmatter.ticker;
+    if (!validTicker(ticker)) return [];
+    return [{ ticker, date: entry.name.slice(0, 10), filePath }];
+  });
+}
+
+export function listReports() {
+  if (!fs.existsSync(REPORTS_DIR)) return [];
+  return fs.readdirSync(REPORTS_DIR).flatMap(reportFiles).sort((a,b) => b.date.localeCompare(a.date));
+}
+
+export function filesForTicker(ticker: string) {
+  ticker = ticker.trim().toUpperCase();
+  if (!validTicker(ticker)) return [];
+  // Older equities share the bare directory with any commodity of that name.
+  const dirs = new Set([ticker, ticker.replace(/\.AX$/, "")]);
+  return [...dirs].flatMap(reportFiles).filter(f => f.ticker === ticker)
+    .sort((a,b) => b.date.localeCompare(a.date));
 }
 
 export function readReport(filePath: string): Report | null {
   if (!fs.existsSync(filePath)) return null;
-  const raw = fs.readFileSync(filePath, "utf-8");
-  const { data, content } = matter(raw);
-  // gray-matter auto-parses YAML dates as JS Date objects — stringify them
-  const frontmatter = Object.fromEntries(
-    Object.entries(data).map(([k, v]) => [k, v instanceof Date ? v.toISOString().split("T")[0] : v])
-  ) as ReportFrontmatter;
-  return {
-    frontmatter,
-    content,
-    filePath,
-  };
+  try {
+    const { data, content } = matter(fs.readFileSync(filePath, "utf-8"));
+    const frontmatter = Object.fromEntries(
+      Object.entries(data).map(([key, value]) => [key, value instanceof Date ? value.toISOString().slice(0, 10) : value]),
+    ) as ReportFrontmatter;
+    return { frontmatter, content, filePath };
+  } catch {
+    return null;
+  }
 }
 
 export function getLatestReport(ticker: string): Report | null {
-  const normTicker = ticker.replace(".AX", "").toUpperCase();
-  const dir = path.join(REPORTS_DIR, normTicker);
-  if (!fs.existsSync(dir)) return null;
-
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort().reverse();
-  if (!files.length) return null;
-
-  return readReport(path.join(dir, files[0]));
+  const file = filesForTicker(ticker)[0];
+  return file ? readReport(file.filePath) : null;
 }
 
 export function getReportsByTicker(ticker: string): Report[] {
-  const normTicker = ticker.replace(".AX", "").toUpperCase();
-  const dir = path.join(REPORTS_DIR, normTicker);
-  if (!fs.existsSync(dir)) return [];
+  return filesForTicker(ticker).map(f => readReport(f.filePath)!).filter(Boolean);
+}
 
-  return fs.readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
-    .sort()
-    .reverse()
-    .map((f) => readReport(path.join(dir, f)))
-    .filter(Boolean) as Report[];
+// Synchronous publication keeps competing writers behind SQLite's write lock.
+// Restore prior files if a rename, metadata write or SQLite commit fails.
+export function changeReportFiles(
+  changes: { path: string; content: string | null }[],
+  transaction: (publish: () => void) => void,
+) {
+  const prior = new Map<string, Buffer | null>();
+  try {
+    transaction(() => {
+      for (const change of changes) {
+        const dir = path.dirname(change.path);
+        fs.mkdirSync(dir, { recursive: true });
+        prior.set(change.path, fs.existsSync(change.path) ? fs.readFileSync(change.path) : null);
+        if (change.content === null) {
+          fs.rmSync(change.path, { force: true });
+          continue;
+        }
+        const temp = path.join(dir, `.${crypto.randomUUID()}.tmp`);
+        try {
+          fs.writeFileSync(temp, change.content, { flag: "wx" });
+          fs.renameSync(temp, change.path);
+        } finally {
+          fs.rmSync(temp, { force: true });
+        }
+      }
+    });
+  } catch (error) {
+    for (const [file, bytes] of prior) {
+      if (bytes === null) fs.rmSync(file, { force: true });
+      else fs.writeFileSync(file, bytes);
+    }
+    throw error;
+  }
 }

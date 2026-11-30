@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { valuationAssumptions } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
+import { getReferenceRate, FX_SOURCE } from "@/lib/fx";
 import { DEFAULTS } from "@/lib/valuation/assumptions";
 import { COMMODITY_DEFAULTS } from "@/lib/valuation/commodity";
 
@@ -12,7 +13,7 @@ export async function GET() {
   try {
     const db = getDb();
     const overrides = db.select().from(valuationAssumptions).all();
-    return NextResponse.json({ defaults: DEFAULTS, commodityDefaults: COMMODITY_DEFAULTS, overrides });
+    return NextResponse.json({ fx: await getReferenceRate("USD"), fxSource: FX_SOURCE, defaults: DEFAULTS, commodityDefaults: COMMODITY_DEFAULTS, overrides });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

@@ -1,3 +1,5 @@
+import { convertLenses, reportAmounts } from "@/lib/report-currency";
+import { FX_SOURCE } from "@/lib/fx";
 import { getReportsByTicker } from "@/lib/report-store";
 import { getQuote } from "@/lib/yahoo-finance";
 import { MDXRemote } from "next-mdx-remote/rsc";
@@ -45,13 +47,17 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
     try { quote = await getQuote(decodedTicker); } catch {}
   }
 
-  // For commodities: prefer AUD fields, fall back to base-currency fields
-  const ivLow  = isCommodity ? (fm.intrinsicValueLowAUD  ?? fm.intrinsicValueLow)  : fm.intrinsicValueLow;
-  const ivHigh = isCommodity ? (fm.intrinsicValueHighAUD ?? fm.intrinsicValueHigh) : fm.intrinsicValueHigh;
-  const displayPrice = isCommodity
-    ? (fm.spotPriceAUD ?? fm.spotPriceBrent ?? fm.spotPrice ?? null)
-    : (quote?.lastPrice ?? null);
-  const priceUnit = isCommodity ? (fm.unit ?? "AUD/oz") : "";
+  const amounts = await reportAmounts(fm, reportDateStr ?? undefined);
+  const { low: ivLow, high: ivHigh, unit: priceUnit, rate } = amounts;
+  let fxNote = "";
+  if (typeof fm.fxSource === "string" && typeof fm.fxDate === "string") {
+    fxNote = `FX · ${fm.fxSource} · 1 USD = A$${fm.fxUsdToAud} · ${fm.fxDate}`;
+  } else if (amounts.fx && amounts.fx.base !== "AUD") {
+    fxNote = `FX · ${FX_SOURCE} · 1 ${amounts.fx.base} = A$${amounts.fx.rate} · ${amounts.fx.date}`;
+  } else if (!amounts.fx) {
+    fxNote = rate ? `FX from archived report · 1 USD = A$${rate.toFixed(4)}` : "AUD conversion unavailable";
+  }
+  const displayPrice = isCommodity ? amounts.spot : quote?.lastPrice ?? null;
 
   // App-wide MOS convention: % discount to the IV midpoint (see lib/mos.ts) —
   // matches the report text, which quotes its MOS against the midpoint.
@@ -70,6 +76,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
             )}
           </div>
           {(fm.companyName || fm.company) && <p className="text-zinc-400 mt-1">{fm.companyName ?? fm.company}</p>}
+          {fxNote && <p className="text-xs text-zinc-400">{fxNote}</p>}
           <p className="text-zinc-500 text-sm mt-0.5">Report date: {fm.reportDate ?? fm.date}</p>
         </div>
         {displayPrice && (
@@ -127,32 +134,27 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
       )}
 
       {/* Price range chart — shown when the report has per-lens price data */}
-      {fm.priceLenses && Array.isArray(fm.priceLenses) && fm.priceLenses.length > 0 && fm.consensusBuyBelow && fm.consensusSellAbove && (
+      {rate != null && fm.priceLenses && Array.isArray(fm.priceLenses) && fm.priceLenses.length > 0 && fm.consensusBuyBelow && fm.consensusSellAbove && (
         <Card className="bg-zinc-900 border-zinc-800">
           <CardContent className="pt-5 pb-4">
             <p className="text-xs text-zinc-400 uppercase tracking-wider mb-4 font-medium">
               Price Range Analysis — Buy / Hold / Sell Zones by Lens
             </p>
             <PriceRangeChart
-              lenses={fm.priceLenses}
-              consensusBuyBelow={fm.consensusBuyBelow}
-              consensusSellAbove={fm.consensusSellAbove}
-              intrinsicValueLow={fm.intrinsicValueLow}
-              intrinsicValueHigh={fm.intrinsicValueHigh}
-              currentPrice={
-                // For USD-denominated commodities, use USD spot price to match the lens scale
-                isCommodity && (fm.unit as string | undefined)?.includes("USD")
-                  ? ((fm.spotPrice ?? fm.spotPriceBrent ?? fm.spotPriceWTI) as number | undefined)
-                  : (displayPrice ?? undefined)
-              }
-              currency={isCommodity ? (fm.unit?.includes("USD") ? "US$" : "$") : "$"}
+              lenses={convertLenses(fm.priceLenses, rate)}
+              consensusBuyBelow={fm.consensusBuyBelow * rate}
+              consensusSellAbove={fm.consensusSellAbove * rate}
+              intrinsicValueLow={ivLow ?? undefined}
+              intrinsicValueHigh={ivHigh ?? undefined}
+              currentPrice={displayPrice ?? undefined}
+              currency="A$"
             />
           </CardContent>
         </Card>
       )}
 
       {/* Code valuation model vs report IV vs analyst — transparency & reconciliation */}
-      {valuationSidecar && <ValuationCard sidecar={valuationSidecar} />}
+      {valuationSidecar && <ValuationCard sidecar={valuationSidecar} reportRate={rate} date={fm.reportDate ?? fm.date ?? reportDateStr!} />}
 
       {/* Fair value vs price over time — fills out as monthly refreshes accumulate */}
       <Card className="bg-zinc-900 border-zinc-800">
@@ -163,7 +165,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
           <FairValueHistoryChart
             ticker={fm.ticker ?? decodedTicker}
             isCommodity={isCommodity}
-            currency={isCommodity ? (fm.unit?.includes("USD") ? "US$" : "$") : "$"}
+            currency="A$"
           />
         </CardContent>
       </Card>

@@ -15,6 +15,7 @@
  *   npx tsx scripts/backfill-thresholds.ts           # apply
  *   npx tsx scripts/backfill-thresholds.ts --dry-run # print only
  */
+import { filesForTicker } from "../src/lib/report-store";
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
@@ -50,7 +51,7 @@ for (const row of rows) {
     skipped++;
     continue;
   }
-  const reportPath = path.isAbsolute(row.filePath) ? row.filePath : path.resolve(row.filePath);
+  const reportPath = filesForTicker(row.ticker).find(f => f.date === row.reportDate)?.filePath ?? path.resolve(row.filePath);
   if (!fs.existsSync(reportPath)) {
     console.log(`SKIP  ${row.ticker} ${row.reportDate}: report file missing (${row.filePath})`);
     skipped++;

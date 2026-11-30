@@ -6,28 +6,10 @@ import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import PriceRangeChart, { LensPrice } from "@/components/PriceRangeChart";
+import PriceRangeChart from "@/components/PriceRangeChart";
 import Link from "next/link";
 
-type ResearchAlert = {
-  watchlistId: number;
-  ticker: string;
-  companyName: string | null;
-  verdict: string | null;
-  reportDate: string;
-  buyBelow: number;
-  sellAbove: number;
-  intrinsicValueLow: number | null;
-  intrinsicValueHigh: number | null;
-  currentPrice: number | null;
-  changePercent: number | null;
-  zone: "buy" | "hold" | "sell" | "unknown";
-  priceLenses: LensPrice[] | null;
-  consensusBuyBelow: number;
-  consensusSellAbove: number;
-  isCommodity: boolean;
-  currency: string;
-};
+import type { ResearchAlert } from "@/lib/research-alerts";
 
 type Pick = {
   id: number;
@@ -137,7 +119,7 @@ export default function ActionAlertsPage() {
     await loadAlerts();
   }
 
-  const fmt = (v: number, currency = "AU$") =>
+  const fmt = (v: number | null, currency = "AU$") => v == null ? "—" :
     `${currency}${v >= 1000 ? (v / 1000).toFixed(1) + "k" : v % 1 === 0 ? v.toFixed(0) : v.toFixed(2)}`;
 
   return (
@@ -189,7 +171,7 @@ export default function ActionAlertsPage() {
                           </Badge>
                         )}
                       </div>
-                      <p className="text-zinc-500 text-xs mt-0.5">Report: {a.reportDate}</p>
+                      <p className="text-zinc-500 text-xs mt-0.5">{a.reportDate ? `Report: ${a.reportDate}` : "Manual target"}</p>
                     </div>
 
                     <div className="text-right shrink-0 ml-4">
@@ -201,7 +183,7 @@ export default function ActionAlertsPage() {
                               {a.changePercent >= 0 ? "+" : ""}{a.changePercent.toFixed(2)}% today
                             </p>
                           )}
-                          {a.isCommodity && <p className="text-xs text-zinc-500">at report date</p>}
+                          {a.isCommodity && <p className="text-xs text-zinc-500">Futures proxy {a.asOf && new Date(a.asOf).toLocaleString("en-AU")} · FX {a.fxDate}</p>}
                         </>
                       ) : (
                         <p className="text-zinc-500 text-sm">—</p>
@@ -214,7 +196,7 @@ export default function ActionAlertsPage() {
                   </div>
 
                   {/* Price range chart */}
-                  {a.priceLenses && a.priceLenses.length > 0 ? (
+                  {a.consensusBuyBelow != null && a.consensusSellAbove != null && (a.priceLenses && a.priceLenses.length > 0 ? (
                     <PriceRangeChart
                       lenses={a.priceLenses}
                       consensusBuyBelow={a.consensusBuyBelow}
@@ -238,7 +220,7 @@ export default function ActionAlertsPage() {
                         mini
                       />
                     </div>
-                  )}
+                  ))}
 
                   {/* Card actions */}
                   <div className="flex items-center justify-end gap-2 mt-4 pt-3 border-t border-zinc-800/70">

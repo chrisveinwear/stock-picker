@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { researchReports } from "@/db/schema";
 import { isNotNull } from "drizzle-orm";
+import { converted, getReferenceRate } from "@/lib/fx";
+import { convertLenses, reportCurrency, thresholdCurrency } from "@/lib/report-currency";
 import { getLatestReport } from "@/lib/report-store";
 
 export const dynamic = "force-dynamic";
@@ -46,19 +48,27 @@ export async function GET() {
       if (Number.isNaN(Date.parse(r.reportDate))) continue;
       if (new Date(r.reportDate) < cutoff) continue;
 
-      const buyBelow = r.buyBelow!;
-      const sellAbove = r.sellAbove!;
+      const fm = getLatestReport(ticker)?.frontmatter;
+      const currency = fm ? reportCurrency(fm) : ticker.endsWith(".AX") ? "AUD" : null;
+      if (!currency) continue;
+      const rate = (await getReferenceRate(currency))?.rate ?? null;
+      const thresholdBase = fm ? thresholdCurrency(fm, r.buyBelow, r.sellAbove) : currency;
+      const thresholdRate = thresholdBase === currency ? rate : (await getReferenceRate(thresholdBase))?.rate ?? null;
+      const buyBelow = converted(r.buyBelow, thresholdRate);
+      const sellAbove = converted(r.sellAbove, thresholdRate);
+      if (buyBelow == null || sellAbove == null) continue;
+      const intrinsicValueLow = converted(r.intrinsicValueLow, rate);
+      const intrinsicValueHigh = converted(r.intrinsicValueHigh, rate);
 
       // Prefer the per-lens prices from the report frontmatter (so the chart
       // can derive a fair-value line). Fall back to a single synthetic lens
       // built from the IV midpoint, or the buy/sell midpoint, so a fair-value
       // marker always renders.
-      const fm = getLatestReport(ticker)?.frontmatter;
-      let lenses = fm?.priceLenses ?? [];
+      let lenses = fm?.priceLenses && rate != null ? convertLenses(fm.priceLenses, rate) : [];
       if (!lenses.length) {
         const fv =
-          r.intrinsicValueLow != null && r.intrinsicValueHigh != null
-            ? (r.intrinsicValueLow + r.intrinsicValueHigh) / 2
+          intrinsicValueLow != null && intrinsicValueHigh != null
+            ? (intrinsicValueLow + intrinsicValueHigh) / 2
             : (buyBelow + sellAbove) / 2;
         lenses = [{ name: "Consensus", buyBelow, fairValue: fv, sellAbove }];
       }
@@ -70,8 +80,8 @@ export async function GET() {
         consensusBuyBelow: buyBelow,
         consensusSellAbove: sellAbove,
         lenses,
-        intrinsicValueLow: r.intrinsicValueLow ?? null,
-        intrinsicValueHigh: r.intrinsicValueHigh ?? null,
+        intrinsicValueLow,
+        intrinsicValueHigh,
       };
     }
 

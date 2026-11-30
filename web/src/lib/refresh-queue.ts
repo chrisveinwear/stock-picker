@@ -1,3 +1,4 @@
+import { COMMODITY_DEFAULTS, normaliseCommodity } from "./valuation/commodity";
 /**
  * Refresh rotation queue.
  *
@@ -112,6 +113,10 @@ export function buildRefreshTargets(): RefreshTarget[] {
   for (const w of db.select().from(watchlist).all()) {
     if (isMetalTicker(w.ticker)) {
       upsert(w.ticker.trim().toUpperCase(), "metal", w.companyName ?? null, "watchlist");
+      continue;
+    }
+    if (Object.hasOwn(COMMODITY_DEFAULTS, normaliseCommodity(w.ticker))) {
+      upsert(normaliseCommodity(w.ticker), "commodity", w.companyName, "watchlist");
       continue;
     }
     if (!isResearchableEquity(w.ticker)) continue;

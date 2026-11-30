@@ -120,13 +120,55 @@ export interface SharesightPerformance {
   holdings: SharesightHolding[];
 }
 
-export async function fetchPortfolioPerformance(portfolioId: string | number): Promise<SharesightPerformance> {
+type SnapshotPosition = Pick<SharesightHolding, "id" | "quantity">;
+type PositionSnapshot = { portfolio_id: string | number; holdings: SnapshotPosition[] };
+
+export function validateSnapshot(id: string, perf: PositionSnapshot & SharesightPerformance, valuation: PositionSnapshot) {
+  if ([perf, valuation].some(r => String(r.portfolio_id) !== id || !Array.isArray(r.holdings))) {
+    throw new Error("Incomplete or mismatched Sharesight portfolio snapshot");
+  }
+  const quantities = (rows: SnapshotPosition[]) => {
+    const map = new Map<number, number>();
+    for (const h of rows) {
+      if (h.id == null || !Number.isFinite(h.quantity) || map.has(h.id)) throw new Error("Invalid Sharesight position");
+      if (h.quantity !== 0) map.set(h.id, h.quantity);
+    }
+    return map;
+  };
+  const positions = quantities(perf.holdings), confirmed = quantities(valuation.holdings);
+  if (positions.size !== confirmed.size || [...positions].some(([key, qty]) => confirmed.get(key) !== qty)) {
+    throw new Error("Performance and valuation holdings differ. Retry the sync.");
+  }
+  for (const h of perf.holdings) {
+    if (!h.symbol || !h.market || !Number.isFinite(h.value) || (h.quantity !== 0 && !Number.isFinite(h.capital_gain_percent))) {
+      throw new Error("Incomplete Sharesight holding");
+    }
+  }
+}
+
+export async function fetchPortfolioPerformance(portfolioId: string): Promise<SharesightPerformance> {
   const token = await getAccessToken();
-  const res = await fetch(`${API_BASE}/portfolios/${portfolioId}/performance.json`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) throw new Error(`Sharesight portfolio ${portfolioId} fetch failed: ${res.status}`);
-  return res.json();
+  const get = async (suffix: string) => {
+    const res = await fetch(`${API_BASE}/portfolios/${portfolioId}${suffix}`, {
+      headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`Sharesight portfolio fetch failed: ${res.status}`);
+    return res.json();
+  };
+  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Australia/Brisbane" }).format(new Date());
+  const [portfolio, perf, valuation] = await Promise.all([
+    get(".json"), get(`/performance.json?include_sales=false&end_date=${date}`),
+    get(`/valuation.json?include_sales=false&balance_date=${date}`),
+  ]);
+  if (String(portfolio.id) !== portfolioId || portfolio.currency_code !== "AUD") {
+    throw new Error("An AUD-base Sharesight portfolio is required for AUD cost bases.");
+  }
+  if (perf.end_date !== date || valuation.balance_date !== date || perf.include_sales !== false) {
+    throw new Error("Sharesight returned inconsistent report dates or filters");
+  }
+  validateSnapshot(portfolioId, perf, valuation);
+  return perf;
 }
 
 export function calcAvgCost(holding: SharesightHolding): number {
@@ -146,6 +188,7 @@ export function isApirCode(symbol: string): boolean {
 /** Normalise a Sharesight symbol to our portfolio ticker format */
 export function normaliseTicker(symbol: string, market: string): string {
   if (isApirCode(symbol)) return symbol;
-  if (market === "ASX") return `${symbol}.AX`;
-  return symbol;
+  const suffixes: Record<string, string> = { ASX: ".AX", NZX: ".NZ", NASDAQ: "", NYSE: "", AMEX: "", LSE: ".L" };
+  if (!Object.hasOwn(suffixes, market)) throw new Error(`Unsupported market ${market} for ${symbol}`);
+  return symbol + suffixes[market];
 }

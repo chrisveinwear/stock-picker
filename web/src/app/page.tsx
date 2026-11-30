@@ -1,3 +1,4 @@
+import { positionTotals } from "@/lib/portfolio-totals";
 import { getDb } from "@/db";
 import { watchlist, portfolioHoldings, stockPicks, researchReports } from "@/db/schema";
 import { desc } from "drizzle-orm";
@@ -45,7 +46,7 @@ export default async function DashboardPage() {
   const qMap: Record<string, number> = {};
   if (liveHoldings.length) {
     try {
-      const quotes = await getQuotes(liveHoldings.map(h => h.ticker));
+      const quotes = await getQuotes(liveHoldings.map(h => h.ticker), true);
       for (const q of quotes) qMap[q.ticker] = q.lastPrice;
     } catch {}
   }
@@ -68,21 +69,13 @@ export default async function DashboardPage() {
   // ── Per-account totals ────────────────────────────────────────────────────
   function equityTotals(account: string) {
     const group = allHoldings.filter(h => (h.account ?? "personal") === account);
-    // A holding with no resolvable price is excluded from BOTH value and cost —
-    // valuing it at $0 while still counting its cost would drag the unrealised
-    // P&L % hard negative whenever a quote fetch fails.
-    const priced = group.filter(h => priceFor(h) > 0);
-    const value = priced.reduce((s, h) => s + priceFor(h) * h.shares, 0);
-    const cost  = priced.reduce((s, h) => s + (h.avgCost ?? 0) * h.shares, 0);
-    return { value, cost, pnl: value - cost, count: group.length, holdings: group };
+    return { ...positionTotals(group.map(h => ({ units: h.shares, price: priceFor(h), unitCost: h.avgCost }))), holdings: group };
   }
 
   function metalTotals(account: string) {
     const group = allMetals.filter(m => (m.account ?? "personal") === account);
-    const value = group.reduce((s, m) => s + m.ounces * (spotMap[m.metal] ?? 0), 0);
-    const cost  = group.reduce((s, m) => s + m.ounces * (m.avgCostAud ?? 0), 0);
-    const oz    = group.reduce((s, m) => s + m.ounces, 0);
-    return { value, cost, pnl: value - cost, oz, holdings: group };
+    const totals = positionTotals(group.map(m => ({ units: m.ounces, price: spotMap[m.metal] ?? null, unitCost: m.avgCostAud })));
+    return { ...totals, oz: group.reduce((sum, m) => sum + m.ounces, 0), holdings: group };
   }
 
   const personal = equityTotals("personal");
@@ -94,17 +87,17 @@ export default async function DashboardPage() {
   // My total = personal equities + super + my metals
   const myTotal  = personal.value + superAcc.value + myMetals.value;
   const myCost   = personal.cost  + superAcc.cost  + myMetals.cost;
-  const myPnl    = myTotal - myCost;
+  const myPnl    = personal.pnl + superAcc.pnl + myMetals.pnl;
 
   // Maxwell total = maxwell equities + maxwell metals
   const mxTotal  = maxwell.value + mxMetals.value;
   const mxCost   = maxwell.cost  + mxMetals.cost;
-  const mxPnl    = mxTotal - mxCost;
+  const mxPnl    = maxwell.pnl + mxMetals.pnl;
 
   // Grand total
   const grandTotal = myTotal + mxTotal;
   const grandCost  = myCost  + mxCost;
-  const grandPnl   = grandTotal - grandCost;
+  const grandPnl   = myPnl + mxPnl;
   const grandPnlPct = grandCost > 0 ? (grandPnl / grandCost) * 100 : 0;
 
   // Buy/sell zones from the same source as the Action Alerts page: the latest
@@ -116,8 +109,8 @@ export default async function DashboardPage() {
   let sellZoneItems: string[] = [];
   try {
     const zones = await getResearchAlerts();
-    buyZoneItems = zones.filter(a => a.zone === "buy").map(a => a.ticker);
-    sellZoneItems = zones.filter(a => a.zone === "sell").map(a => a.ticker);
+    buyZoneItems = zones.filter(a => a.alertEnabled && a.zone === "buy").map(a => a.ticker);
+    sellZoneItems = zones.filter(a => a.alertEnabled && a.zone === "sell").map(a => a.ticker);
   } catch {}
   const buyZoneCount = buyZoneItems.length;
   const alertCount = buyZoneItems.length + sellZoneItems.length;
@@ -126,7 +119,7 @@ export default async function DashboardPage() {
     <div className="space-y-8 max-w-5xl">
       <div>
         <h1 className="text-2xl font-bold">Dashboard</h1>
-        <p className="text-zinc-400 text-sm mt-1">All portfolios overview</p>
+        <p className="text-zinc-400 text-sm mt-1">All portfolios · AUD · {personal.priced + superAcc.priced + maxwell.priced + myMetals.priced + mxMetals.priced} of {allHoldings.length + allMetals.length} positions priced</p>
       </div>
 
       {buyZoneCount > 0 && (
@@ -149,7 +142,7 @@ export default async function DashboardPage() {
             <p className="text-3xl font-bold">{grandTotal > 0 ? `$${fmt(grandTotal)}` : "—"}</p>
             {grandPnl !== 0 && (
               <p className={`text-sm mt-1 ${pnlColour(grandPnl)}`}>
-                {grandPnl >= 0 ? "+" : ""}${fmt(Math.abs(grandPnl))} ({grandPnlPct >= 0 ? "+" : ""}{grandPnlPct.toFixed(1)}%) unrealised
+                {grandPnl >= 0 ? "+" : "−"}${fmt(Math.abs(grandPnl))} ({grandPnlPct >= 0 ? "+" : ""}{grandPnlPct.toFixed(1)}%) unrealised
               </p>
             )}
           </CardContent>

@@ -1,3 +1,5 @@
+import { getReferenceRate, converted } from "@/lib/fx";
+import { commodityModelInAud } from "@/lib/report-currency";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ValuationSidecar } from "@/lib/valuation/store";
 
@@ -11,17 +13,23 @@ function num(v: number | null | undefined): string {
  * (LLM, reconciled) IV, with assumptions, method/cost-curve detail and any model
  * warnings. Renders an equity (DCF) or commodity (incentive-price) variant.
  */
-export default function ValuationCard({ sidecar }: { sidecar: ValuationSidecar }) {
-  const m = sidecar.model;
-  const llmFair = sidecar.llm?.fairValue ?? null;
-  const div = sidecar.divergencePct;
+export default async function ValuationCard({ sidecar, reportRate, date }: { sidecar: ValuationSidecar; reportRate: number | null; date: string }) {
+  const raw = sidecar.model;
+  const modelCurrency = raw.currency.split("/")[0];
+  const modelRate = sidecar.fx?.base === modelCurrency && sidecar.fx.quote === "AUD"
+    ? sidecar.fx : await getReferenceRate(modelCurrency, "AUD", date);
+  if (!modelRate) return <p>AUD model conversion unavailable for {date}.</p>;
+  const m = raw.kind === "commodity" ? commodityModelInAud(raw, modelRate.rate) : raw;
+  const llmFair = converted(sidecar.llm?.fairValue, reportRate);
+  const modelFair = m.codeFairValue * (m.kind === "equity" ? modelRate.rate : 1);
+  const div = llmFair != null && modelFair > 0 ? (llmFair / modelFair - 1) * 100 : null;
   const divColor = div == null ? "text-zinc-400" : Math.abs(div) <= 20 ? "text-emerald-400" : "text-amber-400";
 
   // Unit/currency-aware formatter.
   const isCommodity = m.kind === "commodity";
-  const cur = isCommodity ? "" : m.currency === "AUD" ? "A$" : m.currency === "USD" ? "US$" : m.currency;
-  const unit = isCommodity ? ` ${m.currency}` : "";
-  const fmt = (v: number | null | undefined) => (v == null ? "n/a" : `${cur ? cur + " " : ""}${num(v)}${unit}`);
+  const unit = isCommodity ? m.currency.slice(3) : "";
+  const fmtAud = (v: number | null | undefined) => v == null ? "n/a" : `A$${num(v)}${unit}`;
+  const fmt = (v: number | null | undefined) => fmtAud(converted(v, isCommodity ? 1 : modelRate.rate));
 
   const tile = (label: string, big: string, sub?: string, color?: string) => (
     <div className="bg-zinc-950/40 rounded-lg p-3 border border-zinc-800">
@@ -32,7 +40,7 @@ export default function ValuationCard({ sidecar }: { sidecar: ValuationSidecar }
   );
 
   const reportRange = sidecar.llm?.intrinsicValueLow != null
-    ? `range ${fmt(sidecar.llm.intrinsicValueLow)}–${fmt(sidecar.llm.intrinsicValueHigh)}`
+    ? `range ${fmtAud(converted(sidecar.llm.intrinsicValueLow, reportRate))}–${fmtAud(converted(sidecar.llm.intrinsicValueHigh, reportRate))}`
     : undefined;
 
   return (
@@ -47,7 +55,7 @@ export default function ValuationCard({ sidecar }: { sidecar: ValuationSidecar }
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {tile(isCommodity ? "Incentive price (fair)" : "Code model FV", fmt(m.codeFairValue), `range ${fmt(m.codeIvLow)}–${fmt(m.codeIvHigh)}`)}
-          {tile("Report (reconciled)", fmt(llmFair), reportRange)}
+          {tile("Report (reconciled)", fmtAud(llmFair), reportRange)}
           {isCommodity
             ? tile("Spot vs incentive", m.spotVsIncentivePct == null ? "n/a" : `${m.spotVsIncentivePct > 0 ? "+" : ""}${m.spotVsIncentivePct.toFixed(0)}%`, `zone: ${m.verdictZone}`)
             : tile("Analyst target", fmt(m.analystTargetMean))}

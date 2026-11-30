@@ -79,10 +79,7 @@ function commitAndPushReports(tickers: string[]): void {
 }
 
 async function generate(target: RefreshTarget): Promise<{ ok: boolean; message: string }> {
-  // Equity tickers go to the route as the bare code (it re-appends .AX); metals
-  // keep their bare upper-case name. `type` drives the equity vs commodity prompt.
-  const ticker =
-    target.type === "stock" ? target.ticker.replace(/\.AX$/, "") : target.ticker;
+  const ticker = target.ticker;
 
   const req = new Request("http://localhost/api/research/generate", {
     method: "POST",

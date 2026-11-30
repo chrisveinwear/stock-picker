@@ -1,3 +1,4 @@
+import { getReferenceRate, FX_SOURCE } from "../fx";
 /**
  * Valuation inputs — the anti-hallucination core. Pulls verified data (live
  * fundamentals + multi-year statements), normalises a base owner-earnings figure
@@ -18,7 +19,6 @@
 import {
   getEquityFundamentals,
   getFinancialTimeSeries,
-  getFxRate,
   type FinancialYear,
 } from "@/lib/yahoo-finance";
 import { DEFAULTS } from "./assumptions";
@@ -102,13 +102,10 @@ export async function getValuationInputs(ticker: string): Promise<ValuationInput
   // FX: convert financial-currency statement figures into the price currency.
   let fxFinToPrice = 1;
   if (financialCurrency !== priceCurrency) {
-    const fx = await getFxRate(financialCurrency, priceCurrency);
-    if (fx && fx > 0) {
-      fxFinToPrice = fx;
-      provenance.fxFinToPrice = { value: fx, source: `yahoo ${financialCurrency}${priceCurrency}=X` };
-    } else {
-      warnings.push(`Could not fetch ${financialCurrency}->${priceCurrency} FX; financial figures left unconverted.`);
-    }
+    const fx = await getReferenceRate(financialCurrency, priceCurrency);
+    if (!fx) throw new Error(`FX unavailable for ${financialCurrency}/${priceCurrency}`);
+    fxFinToPrice = fx.rate;
+    provenance.fxFinToPrice = { value: fx.rate, source: `${FX_SOURCE} ${financialCurrency}/${priceCurrency} ${fx.date}` };
   }
   const toPrice = (v: number | null | undefined) => (v == null ? null : v * fxFinToPrice);
 

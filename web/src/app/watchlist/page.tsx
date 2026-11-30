@@ -4,20 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { marginOfSafetyPct } from "@/lib/mos";
 
-type ResearchAlert = {
-  watchlistId: number;
-  ticker: string;
-  companyName: string | null;
-  buyBelow: number;
-  sellAbove: number;
-  intrinsicValueLow: number | null;
-  intrinsicValueHigh: number | null;
-  currentPrice: number | null;
-  changePercent: number | null;
-  zone: "buy" | "hold" | "sell" | "unknown";
-  isCommodity: boolean;
-  currency: string;
-};
+import type { ResearchAlert } from "@/lib/research-alerts";
 
 const LAST_CHECK_KEY = "alertLastCheckedAt";
 
@@ -27,25 +14,32 @@ export default function ActionAlertsPage() {
   const [checking, setChecking] = useState(false);
   const [lastChecked, setLastChecked] = useState<string | null>(null);
 
+  const [error, setError] = useState<string | null>(null);
+
   const load = useCallback(async () => {
-    const res = await fetch("/api/research/alerts");
-    const data = await res.json();
-    setAll(Array.isArray(data) ? data : []);
-    setLoading(false);
+    try {
+      const res = await fetch("/api/research/alerts");
+      if (!res.ok) throw new Error("Could not load alerts");
+      setAll(await res.json());
+      setError(null);
+    } catch { setError("Could not load alerts."); }
+    finally { setLoading(false); }
   }, []);
 
   const runCheck = useCallback(async () => {
     setChecking(true);
     try {
-      // Refresh live prices/zones and run the backend check (keeps the daily alert log current).
-      await Promise.all([load(), fetch("/api/alerts/check", { method: "POST" })]);
+      const res = await fetch("/api/alerts/check", { method: "POST" });
+      if (!res.ok) throw new Error("Alert check failed");
+      setAll((await res.json()).snapshot);
+      setError(null);
       const now = new Date().toISOString();
       localStorage.setItem(LAST_CHECK_KEY, now);
       setLastChecked(now);
-    } finally {
+    } catch { setError("Alert check failed. Try again."); } finally {
       setChecking(false);
     }
-  }, [load]);
+  }, []);
 
   useEffect(() => {
     const init = async () => {
@@ -58,11 +52,11 @@ export default function ActionAlertsPage() {
   const fmtDate = (iso: string | null) =>
     iso ? new Date(iso).toLocaleString("en-AU", { dateStyle: "short", timeStyle: "short" }) : "—";
 
-  const fmt = (v: number, currency = "AU$") =>
+  const fmt = (v: number | null, currency = "AU$") => v == null ? "—" :
     `${currency}${v >= 1000 ? (v / 1000).toFixed(1) + "k" : v % 1 === 0 ? v.toFixed(0) : v.toFixed(2)}`;
 
   // Only watch list items whose live price is currently in the buy or sell zone.
-  const alerts = all.filter((a) => a.zone === "buy" || a.zone === "sell");
+  const alerts = all.filter((a) => a.alertEnabled && (a.zone === "buy" || a.zone === "sell"));
 
   return (
     <div className="space-y-8 max-w-5xl">
@@ -90,11 +84,12 @@ export default function ActionAlertsPage() {
       </div>
 
       {/* Alerts — live, in-zone only */}
-      {loading ? (
+      {all.some(a => a.alertEnabled && a.zone === "unknown") && <p>Price or threshold unavailable for {all.filter(a => a.alertEnabled && a.zone === "unknown").map(a => a.ticker).join(", ")}.</p>}
+      {error ? <p role="alert">{error}</p> : loading ? (
         <p className="text-zinc-500 text-sm">Loading…</p>
       ) : alerts.length === 0 ? (
         <p className="text-zinc-500 text-sm">
-          No active alerts — all watch list stocks are within thresholds.
+          No triggered alerts among evaluated positions.
         </p>
       ) : (
         <div className="space-y-2">
@@ -126,6 +121,7 @@ export default function ActionAlertsPage() {
                   <div className="text-right">
                     <p className="text-xs text-zinc-400">Price</p>
                     <p className="font-medium">{fmt(price, a.currency)}</p>
+                    <p className="text-xs text-zinc-500">{a.isCommodity && "Futures proxy · "}{fmtDate(a.asOf)}{a.fxDate && ` · FX ${a.fxDate}`}</p>
                     {!a.isCommodity && a.changePercent != null && (
                       <p className={`text-xs ${a.changePercent >= 0 ? "text-emerald-400" : "text-red-400"}`}>
                         {a.changePercent >= 0 ? "+" : ""}{a.changePercent.toFixed(2)}%

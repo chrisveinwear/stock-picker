@@ -1,4 +1,5 @@
 "use client";
+import { positionTotals } from "@/lib/portfolio-totals";
 import { useEffect, useState, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ type MetalPrices = {
   silverUsd: number;
   silverAud: number;
   audUsd: number;
+  fxDate: string;
   goldSilverRatio: number;
   goldChangePercent: number | null;
   silverChangePercent: number | null;
@@ -95,7 +97,7 @@ export default function MetalsPage() {
       fetch("/api/metals/transactions"),
     ]);
     setHoldings(await hRes.json());
-    setPrices(await pRes.json());
+    setPrices(pRes.ok ? await pRes.json() : null);
     setTransactions(await tRes.json());
     setLoading(false);
   }, []);
@@ -179,7 +181,7 @@ export default function MetalsPage() {
           },
           {
             label: "AUD/USD", value: prices ? prices.audUsd.toFixed(4) : "—",
-            sub: "Exchange rate", subColour: "text-zinc-500", usd: null,
+            sub: prices ? `ECB via Frankfurter · ${prices.fxDate}` : "Rate unavailable", subColour: "text-zinc-500", usd: null,
           },
           {
             label: "Gold/Silver Ratio", value: prices ? `${fmt(prices.goldSilverRatio, 1)}×` : "—",
@@ -322,10 +324,9 @@ export default function MetalsPage() {
         <div className="space-y-6">
           {ACCOUNT_ORDER.filter(acct => holdings.some(h => (h.account ?? "personal") === acct)).map(acct => {
             const group = holdings.filter(h => (h.account ?? "personal") === acct);
-            const groupValue = group.reduce((s, h) => s + h.ounces * spotForMetal(h.metal), 0);
-            const groupCost  = group.reduce((s, h) => s + (h.avgCostAud ? h.ounces * h.avgCostAud : 0), 0);
-            const groupPnl   = groupValue - groupCost;
-            const groupPnlPct = groupCost > 0 ? (groupPnl / groupCost) * 100 : 0;
+            const { value: groupValue, pnl: groupPnl, pnlPct: groupPnlPct, priced } = positionTotals(
+              group.map(h => ({ units: h.ounces, price: spotForMetal(h.metal), unitCost: h.avgCostAud }))
+            );
             return (
               <div key={acct} className="space-y-2">
                 {/* Account section header */}
@@ -333,9 +334,9 @@ export default function MetalsPage() {
                   <h2 className="text-sm font-semibold text-zinc-300 uppercase tracking-wide">
                     {ACCOUNT_LABELS[acct] ?? acct}
                   </h2>
-                  {groupCost > 0 && (
+                  {groupPnlPct != null && (
                     <span className="text-xs text-zinc-500">
-                      ${fmt(groupValue, 0)} value ·{" "}
+                      ${fmt(groupValue, 0)} value · {priced}/{group.length} priced ·{" "}
                       <span className={groupPnl >= 0 ? "text-emerald-400" : "text-red-400"}>
                         {groupPnl >= 0 ? "+" : ""}{fmt(groupPnlPct, 1)}%
                       </span>

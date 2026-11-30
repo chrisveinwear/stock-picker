@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { positionTotals } from "@/lib/portfolio-totals";
 import PriceRangeChart, { type LensPrice } from "@/components/PriceRangeChart";
 
 type Holding = {
@@ -99,7 +100,7 @@ export default function PortfolioPage() {
     setHoldings(data);
     setMetals(await metalRes.json());
     const mp = await metalPriceRes.json();
-    if (!mp.error) setMetalPrices(mp);
+    setMetalPrices(mp.error ? null : mp);
     const cData = await consensusRes.json();
     if (!cData.error) setConsensus(cData);
     setFundTransactions(await fundTxRes.json());
@@ -107,9 +108,9 @@ export default function PortfolioPage() {
     const liveHoldings = data.filter((h: Holding) => h.priceType !== "manual");
     if (liveHoldings.length) {
       const tickers = liveHoldings.map((h: Holding) => h.ticker).join(",");
-      const qRes = await fetch(`/api/prices?tickers=${tickers}`);
+      const qRes = await fetch(`/api/prices?exact=1&tickers=${encodeURIComponent(tickers)}`);
       const qData = await qRes.json();
-      setQuotes(Object.fromEntries(qData.map((q: Quote) => [q.ticker, q])));
+      setQuotes(Object.fromEntries((Array.isArray(qData) ? qData : []).map((q: Quote) => [q.ticker, q])));
     }
     setLoading(false);
   }
@@ -120,7 +121,7 @@ export default function PortfolioPage() {
     setSyncing(account);
     setSyncMsg(null);
     try {
-      const res = await fetch(`/api/sharesight/sync?portfolioId=${portfolioId}&account=${account}`);
+      const res = await fetch(`/api/sharesight/sync?portfolioId=${portfolioId}&account=${account}`, { method: "POST" });
       const data = await res.json();
       if (data.ok) {
         setSyncMsg(`✓ Synced ${data.synced} holdings for ${label}`);
@@ -189,34 +190,16 @@ export default function PortfolioPage() {
     byAccount[acct].push(h);
   }
 
-  // Compute totals per account
-  function accountTotals(list: Holding[]) {
-    let cost = 0, value = 0;
-    for (const h of list) {
-      if (h.avgCost > 0) cost += h.avgCost * h.shares;
-      const p = getPrice(h);
-      if (p) value += p * h.shares;
-    }
-    return { cost, value, pnl: value - cost, pnlPct: cost > 0 ? ((value - cost) / cost) * 100 : 0 };
-  }
-
-  // Metals totals
-  function metalValue(m: MetalHolding) {
-    if (!metalPrices) return 0;
-    const key = METAL_SPOT[m.metal];
-    return key ? m.ounces * (metalPrices[key] as number) : 0;
-  }
-  function accountMetalsValue(acct: string) {
-    return metals.filter(m => (m.account ?? "personal") === acct).reduce((s, m) => s + metalValue(m), 0);
-  }
-  const metalsValue = metals.reduce((s, m) => s + metalValue(m), 0);
-  const metalsCost = metals.reduce((s, m) => s + (m.avgCostAud ? m.ounces * m.avgCostAud : 0), 0);
-
-  // Grand totals (all accounts + metals)
-  const grandCost = holdings.reduce((s, h) => s + (h.avgCost > 0 ? h.avgCost * h.shares : 0), 0) + metalsCost;
-  const grandValue = holdings.reduce((s, h) => { const p = getPrice(h); return s + (p ? p * h.shares : 0); }, 0) + metalsValue;
-  const grandPnl = grandValue - grandCost;
-  const grandPnlPct = grandCost > 0 ? (grandPnl / grandCost) * 100 : 0;
+  const equityPosition = (h: Holding) => ({ units: h.shares, unitCost: h.avgCost, price: getPrice(h) });
+  const metalPosition = (m: MetalHolding) => ({
+    units: m.ounces, unitCost: m.avgCostAud, price: metalPrices?.[METAL_SPOT[m.metal]] ?? null,
+  });
+  const accountTotals = (list: Holding[]) => positionTotals(list.map(equityPosition));
+  const accountMetalsValue = (account: string) => positionTotals(
+    metals.filter(m => (m.account ?? "personal") === account).map(metalPosition)
+  ).value;
+  const grand = positionTotals([...holdings.map(equityPosition), ...metals.map(metalPosition)]);
+  const { fullCost: grandCost, value: grandValue, pnl: grandPnl, pnlPct: grandPnlPct } = grand;
 
   // Weight denominator per account — super rolls up into "my" total so its
   // holdings show % of my whole portfolio, not 100% of super alone.
@@ -228,7 +211,7 @@ export default function PortfolioPage() {
     return accountTotals(byAccount[acct] ?? []).value + accountMetalsValue(acct);
   }
 
-  const accountsToShow = ACCOUNT_ORDER.filter((a) => byAccount[a]?.length);
+  const accountsToShow = ACCOUNT_ORDER.filter((a) => byAccount[a]?.length || metals.some(m => (m.account ?? "personal") === a));
 
   return (
     <div className="space-y-8 max-w-5xl">
@@ -236,7 +219,7 @@ export default function PortfolioPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold">Portfolio</h1>
-          <p className="text-zinc-400 text-sm mt-1">All accounts — Stock market holdings synced from Sharesight</p>
+          <p className="text-zinc-400 text-sm mt-1">All accounts · AUD{!loading && ` · ${grand.priced} of ${grand.count} positions priced`}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -275,10 +258,10 @@ export default function PortfolioPage() {
         <div className="grid grid-cols-3 gap-4">
           {[
             { label: "Total Cost Base", value: `$${grandCost.toLocaleString("en-AU", { maximumFractionDigits: 0 })}` },
-            { label: "Current Value", value: grandValue > 0 ? `$${grandValue.toLocaleString("en-AU", { maximumFractionDigits: 0 })}` : "Loading…" },
+            { label: "Current Value", value: grand.priced > 0 ? `$${grandValue.toLocaleString("en-AU", { maximumFractionDigits: 0 })}` : loading ? "Loading…" : "Unavailable" },
             {
               label: "Unrealised P&L",
-              value: grandValue > 0 ? `${grandPnl >= 0 ? "+" : ""}$${Math.abs(grandPnl).toLocaleString("en-AU", { maximumFractionDigits: 0 })} (${grandPnlPct.toFixed(1)}%)` : "—",
+              value: grandPnlPct != null ? `${grandPnl >= 0 ? "+" : "−"}$${Math.abs(grandPnl).toLocaleString("en-AU", { maximumFractionDigits: 0 })} (${grandPnlPct.toFixed(1)}%)` : "—",
               color: grandPnl >= 0 ? "text-emerald-400" : "text-red-400",
             },
           ].map((c) => (
@@ -377,13 +360,15 @@ export default function PortfolioPage() {
 
       {loading ? (
         <p className="text-zinc-500 text-sm">Loading…</p>
-      ) : holdings.length === 0 ? (
+      ) : grand.count === 0 ? (
         <p className="text-zinc-500 text-sm">No holdings yet.</p>
       ) : (
         <>
         {accountsToShow.map((acct) => {
           const list = byAccount[acct] ?? [];
-          const { cost, value: acctValue, pnl, pnlPct } = accountTotals(list);
+          const { cost, value: acctValue, pnl, pnlPct } = positionTotals([
+            ...list.map(equityPosition), ...metals.filter(m => (m.account ?? "personal") === acct).map(metalPosition),
+          ]);
           const wtDenom = weightDenominator(acct);
           return (
             <div key={acct} className="space-y-3">
@@ -396,7 +381,7 @@ export default function PortfolioPage() {
                   <span className="text-xs text-zinc-500">
                     {acctValue > 0 ? `$${acctValue.toLocaleString("en-AU", { maximumFractionDigits: 0 })} value` : ""}
                     {acctValue > 0 && cost > 0 ? ` · ` : ""}
-                    {cost > 0 ? (
+                    {pnlPct != null ? (
                       <span className={pnl >= 0 ? "text-emerald-500" : "text-red-500"}>
                         {pnl >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
                       </span>
@@ -552,9 +537,7 @@ export default function PortfolioPage() {
               {(() => {
                 const acctMetals = metals.filter(m => (m.account ?? "personal") === acct);
                 if (acctMetals.length === 0) return null;
-                const mv = acctMetals.reduce((s, m) => s + metalValue(m), 0);
-                const mc = acctMetals.reduce((s, m) => s + (m.avgCostAud ? m.ounces * m.avgCostAud : 0), 0);
-                const mPnlPct = mc > 0 ? ((mv - mc) / mc) * 100 : null;
+                const { value: mv, fullCost: mc, pnlPct: mPnlPct } = positionTotals(acctMetals.map(metalPosition));
                 const mWeight = wtDenom > 0 ? (mv / wtDenom) * 100 : null;
                 return (
                   <a href="/metals" className="flex items-start justify-between p-4 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 transition-colors">

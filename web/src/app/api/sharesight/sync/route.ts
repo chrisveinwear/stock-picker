@@ -1,17 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { reconcileHoldings } from "@/lib/sharesight-sync";
 import { getDb } from "@/db";
-import { portfolioHoldings, fundTransactions } from "@/db/schema";
-import {
-  fetchPortfolioPerformance,
-  calcAvgCost,
-  isApirCode,
-  normaliseTicker,
-} from "@/lib/sharesight";
+
+import { fetchPortfolioPerformance } from "@/lib/sharesight";
 
 export const dynamic = "force-dynamic";
 
-/** Holdings to skip — expired instruments */
-const EXPIRED_SYMBOLS = new Set(["CIM", "LNK"]);
+const syncing = new Map<string, Promise<ReturnType<typeof reconcileHoldings>>>();
 
 /**
  * POST/GET /api/sharesight/sync
@@ -22,73 +17,22 @@ const EXPIRED_SYMBOLS = new Set(["CIM", "LNK"]);
 export async function POST(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const portfolioId = searchParams.get("portfolioId") ?? process.env.SHARESIGHT_PORTFOLIO_ID ?? "515525";
-  // Infer account from portfolioId if not explicitly set
-  const defaultAccount = portfolioId === "1280686" ? "maxwell" : "personal";
-  const account = searchParams.get("account") ?? defaultAccount;
-
+  const owner = portfolioId === (process.env.SHARESIGHT_PORTFOLIO_ID ?? "515525") ? "personal"
+    : portfolioId === (process.env.SHARESIGHT_MAXWELL_PORTFOLIO_ID ?? "1280686") ? "maxwell" : null;
+  const account = searchParams.get("account") ?? owner;
+  if (!account || account !== owner) return NextResponse.json({ error: "Portfolio/account mismatch" }, { status: 400 });
   try {
-    const perf = await fetchPortfolioPerformance(portfolioId);
-    const db = getDb();
-    const results: { ticker: string; action: string; shares: number; avgCost: number }[] = [];
-
-    // Ledger-backed holdings (e.g. FSF0581AU) derive units/avg cost from
-    // fund_transactions — Sharesight's numbers lag behind (it has to be
-    // manually refreshed) and would silently clobber the reconciled ledger
-    // values, so skip them here entirely.
-    const ledgerRows = db.selectDistinct({ ticker: fundTransactions.ticker, account: fundTransactions.account }).from(fundTransactions).all();
-    const ledgerKeys = new Set(ledgerRows.map((r) => `${r.ticker}|${r.account}`));
-
-    for (const h of perf.holdings) {
-      if (EXPIRED_SYMBOLS.has(h.symbol)) continue;
-
-      const ticker = normaliseTicker(h.symbol, h.market);
-      const avgCost = calcAvgCost(h);
-      const isSuper = isApirCode(h.symbol);
-      const priceType = isSuper ? "manual" : "live";
-      const source = isSuper ? "super" : "sharesight";
-      // Super fund goes under personal account (it's in the user's Sharesight, not Maxwell's)
-      const holdingAccount = isSuper ? "super" : account;
-      const manualPrice = isSuper ? h.value / h.quantity : null;
-
-      if (ledgerKeys.has(`${ticker}|${holdingAccount}`)) {
-        results.push({ ticker, action: "skipped (ledger-derived)", shares: h.quantity, avgCost });
-        continue;
-      }
-
-      db.insert(portfolioHoldings)
-        .values({
-          ticker,
-          companyName: h.name,
-          shares: h.quantity,
-          avgCost,
-          account: holdingAccount,
-          source,
-          priceType,
-          manualPrice,
-          updatedAt: new Date().toISOString(),
-        })
-        .onConflictDoUpdate({
-          target: [portfolioHoldings.ticker, portfolioHoldings.account],
-          set: {
-            companyName: h.name,
-            shares: h.quantity,
-            avgCost,
-            account: holdingAccount,
-            source,
-            priceType,
-            manualPrice,
-            updatedAt: new Date().toISOString(),
-          },
-        })
-        .run();
-
-      results.push({ ticker, action: "upserted", shares: h.quantity, avgCost });
+    let pending = syncing.get(portfolioId);
+    if (!pending) {
+      pending = fetchPortfolioPerformance(portfolioId)
+        .then(perf => reconcileHoldings(getDb(), account, perf.holdings))
+        .finally(() => syncing.delete(portfolioId));
+      syncing.set(portfolioId, pending);
     }
-
-    return NextResponse.json({ ok: true, account, portfolioId, synced: results.length, holdings: results });
+    const results = await pending;
+    return NextResponse.json({ ok: true, account, portfolioId, synced: results.filter(r => r.action === "upserted").length, holdings: results });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
 }
 

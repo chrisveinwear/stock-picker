@@ -9,13 +9,14 @@ import path from "path";
 import type { ValuationResult } from "./index";
 import type { CommodityValuationResult } from "./commodity";
 
-const REPORTS_DIR = path.join(process.cwd(), "reports");
+import { getReportPath, filesForTicker } from "../report-store";
 
 /** Either valuation kind — discriminated by `kind`. */
 export type ValuationModel = ValuationResult | CommodityValuationResult;
 
 export type ValuationSidecar = {
   model: ValuationModel;
+  fx?: import("../fx").FxRate;
   llm?: {
     intrinsicValueLow: number | null;
     intrinsicValueHigh: number | null;
@@ -31,8 +32,7 @@ export type ValuationSidecar = {
 };
 
 function sidecarPath(ticker: string, date: string): string {
-  const normTicker = ticker.replace(".AX", "").replace(/\s+/g, "_").toUpperCase();
-  return path.join(REPORTS_DIR, normTicker, `${date}.valuation.json`);
+  return getReportPath(ticker, date).replace(/\.md$/, ".valuation.json");
 }
 
 export function saveValuationSidecar(
@@ -48,7 +48,9 @@ export function saveValuationSidecar(
 
 export function readValuationSidecar(ticker: string, date: string): ValuationSidecar | null {
   try {
-    const p = sidecarPath(ticker, date);
+    const report = filesForTicker(ticker).find(f => f.date === date);
+    if (!report) return null;
+    const p = report.filePath.replace(/\.md$/, ".valuation.json");
     if (!fs.existsSync(p)) return null;
     return JSON.parse(fs.readFileSync(p, "utf-8")) as ValuationSidecar;
   } catch {

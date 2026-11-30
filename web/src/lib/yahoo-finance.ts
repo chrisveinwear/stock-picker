@@ -12,6 +12,8 @@ import { getDb } from "@/db";
 import { priceCache } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
+import { converted, getReferenceRate, historyInAud } from "./fx";
+
 const CACHE_TTL_MINUTES = 15;
 
 export type StockQuote = {
@@ -39,8 +41,7 @@ function isCacheStale(fetchedAt: string): boolean {
   return age > CACHE_TTL_MINUTES * 60 * 1000;
 }
 
-export async function getQuote(ticker: string): Promise<StockQuote> {
-  const normTicker = normaliseTicker(ticker);
+async function getNativeQuote(normTicker: string): Promise<StockQuote> {
   const db = getDb();
 
   // Check cache first
@@ -66,13 +67,14 @@ export async function getQuote(ticker: string): Promise<StockQuote> {
   // Fetch fresh data
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const quote: any = await yahooFinance.quote(normTicker);
+  if (!(quote?.regularMarketPrice > 0)) throw new Error(`Yahoo Finance returned no price for ${normTicker}`);
   const now = new Date().toISOString();
 
   const row = {
     ticker: normTicker,
     lastPrice: quote.regularMarketPrice ?? null,
     previousClose: quote.regularMarketPreviousClose ?? null,
-    currency: quote.currency ?? "AUD",
+    currency: quote.currency ?? (normTicker.endsWith(".AX") ? "AUD" : "unknown"),
     marketCap: quote.marketCap ?? null,
     peRatio: quote.trailingPE ?? null,
     fiftyTwoWeekHigh: quote.fiftyTwoWeekHigh ?? null,
@@ -96,8 +98,19 @@ export async function getQuote(ticker: string): Promise<StockQuote> {
   };
 }
 
-export async function getQuotes(tickers: string[]): Promise<StockQuote[]> {
-  const results = await Promise.allSettled(tickers.map(getQuote));
+export async function getQuote(ticker: string, exactSymbol = false): Promise<StockQuote> {
+  const q = await getNativeQuote(exactSymbol ? ticker.toUpperCase() : normaliseTicker(ticker));
+  if (!(q.lastPrice > 0)) throw new Error(`No price for ${ticker}`);
+  if (q.currency === "AUD") return q;
+  const fx = await getReferenceRate(q.currency);
+  if (!fx) throw new Error(`No ${q.currency}/AUD rate for ${ticker}`);
+  return { ...q, currency: "AUD", lastPrice: q.lastPrice * fx.rate,
+    previousClose: converted(q.previousClose, fx.rate), marketCap: converted(q.marketCap, fx.rate),
+    fiftyTwoWeekHigh: converted(q.fiftyTwoWeekHigh, fx.rate), fiftyTwoWeekLow: converted(q.fiftyTwoWeekLow, fx.rate) };
+}
+
+export async function getQuotes(tickers: string[], exactSymbol = false): Promise<StockQuote[]> {
+  const results = await Promise.allSettled([...new Set(tickers)].map(t => getQuote(t, exactSymbol)));
   return results
     .filter((r): r is PromiseFulfilledResult<StockQuote> => r.status === "fulfilled")
     .map((r) => r.value);
@@ -200,18 +213,6 @@ export async function getFinancialTimeSeries(
   }));
 }
 
-/** Spot FX rate as price of 1 unit of `base` in `quote` (e.g. AUDUSD ~0.65). */
-export async function getFxRate(base: string, quote: string): Promise<number | null> {
-  if (base === quote) return 1;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const q: any = await yahooFinance.quote(`${base}${quote}=X`);
-    return q?.regularMarketPrice ?? null;
-  } catch {
-    return null;
-  }
-}
-
 // A single report generation hits fundamentals 3+ times (snapshot, valuation
 // inputs, Morningstar price) — cache per ticker for a few minutes to avoid
 // hammering Yahoo and to keep all consumers on identical figures.
@@ -304,6 +305,7 @@ export type MetalPrices = {
   silverUsd: number;
   silverAud: number;
   audUsd: number;
+  fxDate: string;
   goldSilverRatio: number;
   goldChangePercent: number | null;
   silverChangePercent: number | null;
@@ -328,18 +330,20 @@ export async function getMetalPrices(): Promise<MetalPrices> {
   // Check cache — stored as a single JSON blob in the lastPrice field won't work,
   // so we cache each synthetic ticker separately
   const goldCache  = db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_GOLD")).get();
-  const audCache   = db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_AUDUSD")).get();
+  const silverCache = db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_SILVER")).get();
+  const fx = await getReferenceRate("USD");
+  if (!fx) throw new Error("USD/AUD reference rate unavailable");
+  const audUsd = 1 / fx.rate;
 
-  if (goldCache?.fetchedAt && !isCacheStale(goldCache.fetchedAt) && audCache?.fetchedAt && !isCacheStale(audCache.fetchedAt)) {
-    const silverCache = db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_SILVER")).get();
-    const goldUsd   = goldCache.lastPrice ?? 0;
-    const silverUsd = silverCache?.lastPrice ?? 0;
-    const audUsd    = audCache.lastPrice ?? 0;
+  if (goldCache?.lastPrice && goldCache.fetchedAt && !isCacheStale(goldCache.fetchedAt) &&
+      silverCache?.lastPrice && silverCache.fetchedAt && !isCacheStale(silverCache.fetchedAt)) {
+    const goldUsd = goldCache.lastPrice;
+    const silverUsd = silverCache.lastPrice;
     // Always compute AUD prices via USD/AUDUSD — never expose raw USD values as AUD
     const goldAud   = audUsd > 0 ? goldUsd / audUsd : 0;
     const silverAud = audUsd > 0 ? silverUsd / audUsd : 0;
     return {
-      goldUsd, goldAud, silverUsd, silverAud, audUsd,
+      goldUsd, goldAud, silverUsd, silverAud, audUsd, fxDate: fx.date,
       goldSilverRatio: silverUsd > 0 ? goldUsd / silverUsd : 0,
       goldChangePercent: goldCache.lastPrice && goldCache.previousClose
         ? ((goldCache.lastPrice - goldCache.previousClose) / goldCache.previousClose) * 100 : null,
@@ -352,13 +356,13 @@ export async function getMetalPrices(): Promise<MetalPrices> {
 
   // Fetch live — GC=F (gold futures USD/oz), SI=F (silver futures USD/oz), AUDUSD=X
   // AUD prices are always derived as: priceUsd / audUsd — never exposed as raw USD
-  const [gold, silver, fx] = await Promise.all([
+  const [gold, silver] = await Promise.all([
     getRawQuote("GC=F"),
     getRawQuote("SI=F"),
-    getRawQuote("AUDUSD=X"),
+
   ]);
 
-  const audUsd    = fx.price;
+  if (!(gold.price > 0 && silver.price > 0)) throw new Error("Metal spot unavailable");
   const goldUsd   = gold.price;
   const silverUsd = silver.price;
   // Guard against missing FX rate — fall back to 0 rather than showing USD price as AUD
@@ -373,10 +377,10 @@ export async function getMetalPrices(): Promise<MetalPrices> {
 
   upsert("METAL_GOLD",   goldUsd,   gold.prevClose);
   upsert("METAL_SILVER", silverUsd, silver.prevClose);
-  upsert("METAL_AUDUSD", audUsd,    fx.prevClose);
+
 
   return {
-    goldUsd, goldAud, silverUsd, silverAud, audUsd,
+    goldUsd, goldAud, silverUsd, silverAud, audUsd, fxDate: fx.date,
     goldSilverRatio: silverUsd > 0 ? goldUsd / silverUsd : 0,
     goldChangePercent: gold.prevClose ? ((goldUsd - gold.prevClose) / gold.prevClose) * 100 : null,
     silverChangePercent: silver.prevClose ? ((silverUsd - silver.prevClose) / silver.prevClose) * 100 : null,
@@ -396,7 +400,8 @@ export type PriceHistory = {
 export async function getPriceHistory(
   ticker: string,
   period: "1mo" | "3mo" | "6mo" | "1y" | "2y" | "5y" = "1y",
-  interval?: "1d" | "1wk"
+  interval?: "1d" | "1wk",
+  aud = false,
 ): Promise<PriceHistory[]> {
   const normTicker = normaliseTicker(ticker);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -405,7 +410,7 @@ export async function getPriceHistory(
     interval: interval ?? (period === "1mo" ? "1d" : period === "3mo" ? "1d" : "1wk"),
   });
 
-  return (result.quotes ?? [])
+  const points: PriceHistory[] = (result.quotes ?? [])
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .filter((q: any) => q.close != null)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -414,6 +419,7 @@ export async function getPriceHistory(
       close: q.close!,
       volume: q.volume ?? 0,
     }));
+  return aud ? historyInAud(points, result.meta?.currency ?? (normTicker.endsWith(".AX") ? "AUD" : "unknown")) : points;
 }
 
 function getPeriodStart(period: string): Date {
@@ -437,21 +443,40 @@ const COMMODITY_SYMBOLS: Record<string, string> = {
   COPPER: "HG=F",    // USD/lb
 };
 
-/**
- * Live USD spot for a physical commodity (GOLD, OIL, …) via its futures symbol.
- * Used by the alert engine so commodity watch-list rows are priced per-unit in
- * USD — NOT quoted as "<TICKER>.AX" (which for GOLD would be the BetaShares ETF).
- */
-export async function getCommoditySpotUsd(commodity: string): Promise<number | null> {
-  const symbol = COMMODITY_SYMBOLS[commodity.trim().toUpperCase()];
-  if (!symbol) return null;
+export function marketTimestamp(value: unknown): string | null {
+  if (typeof value !== "string" && !(value instanceof Date)) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+export function isRecentMarketPrice(price: number | null | undefined, asOf: string | null | undefined, now = Date.now()): boolean {
+  const age = now - Date.parse(asOf ?? "");
+  // Allow weekends and exchange holidays, using the market observation time.
+  return typeof price === "number" && Number.isFinite(price) && price > 0 &&
+    age >= 0 && age <= 5 * 86400000;
+}
+
+type ObservedQuote = { price: number; asOf: string; symbol: string; currency: string; changePercent: number | null };
+
+export async function getObservedQuote(symbol: string): Promise<ObservedQuote | null> {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const q: any = await yahooFinance.quote(symbol);
-    return q?.regularMarketPrice ?? null;
+    const q = await yahooFinance.quote(symbol);
+    const asOf = marketTimestamp(q.regularMarketTime);
+    const price = q.regularMarketPrice;
+    return q.symbol === symbol && q.currency && /^[A-Z]{3}$/.test(q.currency) &&
+        asOf && price != null && isRecentMarketPrice(price, asOf)
+      ? { price, asOf, symbol, currency: q.currency, changePercent: q.regularMarketChangePercent ?? null }
+      : null;
   } catch {
     return null;
   }
+}
+
+/** A recent USD futures quote used as a proxy for the physical commodity. */
+export async function getCommodityQuote(commodity: string): Promise<ObservedQuote | null> {
+  const symbol = COMMODITY_SYMBOLS[commodity.trim().toUpperCase()];
+  const quote = symbol ? await getObservedQuote(symbol) : null;
+  return quote?.currency === "USD" ? quote : null;
 }
 
 /** Raw weekly close series for a Yahoo symbol that must NOT be ".AX"-normalised. */
@@ -474,7 +499,7 @@ async function getRawHistory(symbol: string, period: string): Promise<PriceHisto
 
 /**
  * Historical spot for a physical commodity. Yahoo quotes these in USD; when
- * `currency` is "aud" the series is converted per-date using AUDUSD history so
+ * `currency` is "aud" the series is converted per-date using ECB rate history so
  * it matches AUD-denominated reports (e.g. gold shown in AUD/oz). Returns [] for
  * unknown commodities so callers can render without the price line.
  */
@@ -489,19 +514,5 @@ export async function getCommodityPriceHistory(
   const usdSeries = await getRawHistory(symbol, period);
   if (currency === "usd" || usdSeries.length === 0) return usdSeries;
 
-  // Convert USD → AUD using AUDUSD=X history, matching each point to the latest
-  // available FX rate on or before its date.
-  const fx = await getRawHistory("AUDUSD=X", period);
-  if (!fx.length) return usdSeries; // no FX — better to show USD than nothing
-  const fxAsc = [...fx].sort((a, b) => a.date.localeCompare(b.date));
-
-  let i = 0;
-  let lastRate = fxAsc[0].close;
-  return usdSeries.map((p) => {
-    while (i < fxAsc.length && fxAsc[i].date <= p.date) {
-      lastRate = fxAsc[i].close;
-      i++;
-    }
-    return { date: p.date, close: lastRate > 0 ? p.close / lastRate : p.close, volume: p.volume };
-  });
+  return historyInAud(usdSeries, "USD");
 }
