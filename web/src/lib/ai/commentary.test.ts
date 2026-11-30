@@ -31,6 +31,19 @@ describe("research commentary", () => {
     expect(await commentary(defaults, "Report")).toEqual({ model: models[0].id, text: "Local summary" });
     expect(send.mock.calls[0][1].think).toBe(false);
   });
+  it("archives only the four final paragraphs from the local GOLD writer", async () => {
+    const discover = globalThis.fetch;
+    const thesis = { valuation: "The cost anchor is unchanged.", marketEvidence: "ETF demand supports the premium.",
+      changes: "Real yields rose.", outlook: "Weaker demand would weigh on the thesis." };
+    vi.stubGlobal("fetch", (url: string, options: RequestInit) => {
+      if (!url.endsWith("/api/chat")) return discover(url, options);
+      expect(JSON.parse(String(options.body)).format.required).toEqual(Object.keys(thesis));
+      return Promise.resolve(Response.json({ message: { content: "draft</think>" + JSON.stringify(thesis) } }));
+    });
+    expect(await commentary({ ...defaults, model: "ollama/qwen3:4b" }, "Report", "gold"))
+      .toEqual({ model: "ollama/qwen3:4b", text: Object.values(thesis).join("\n\n") });
+  });
+
   it("uses a free hosted model for unattended refreshes without probing Ollama", async () => {
     const dir = await mkdtemp(join(tmpdir(), "opencode-test-"));
     try {

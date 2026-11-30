@@ -26,6 +26,7 @@ import {
 import { isMetalTicker } from "@/lib/metal-tickers";
 import { midpointIv, marginOfSafetyPct } from "@/lib/mos";
 import { resolveReportThresholds, type ThresholdModel } from "@/lib/report-thresholds";
+import { publishGoldReport } from "@/lib/valuation/publish-gold";
 import { publishEquityReport } from "@/lib/valuation/publish-equity";
 import { runCommodityValuation, type CommodityValuationResult } from "@/lib/valuation/commodity";
 import type { ValuationSidecar } from "@/lib/valuation/store";
@@ -385,6 +386,8 @@ export async function POST(req: NextRequest) {
   if (requestedType !== "stock" && requestedType !== "metal" && requestedType !== "commodity") {
     return Response.json({ error: "Invalid research type" }, { status: 400 });
   }
+
+  if (tickerUpper === "GOLD") return publishGoldReport(requestedCommentary);
 
   // Providers to try, in order. "auto" = Claude with Nemotron as the fallback.
   const providerChain: Exclude<ReportProvider, "auto">[] =

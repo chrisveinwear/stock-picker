@@ -199,7 +199,7 @@ export function renderVerifiedReport(args: {
       "### Cost curve assumptions",
       `Maintained estimates dated ${literal(model.costCurve.asOf)}. Median AISC ${format(model.costCurve.aisc50 * fx.rate)}, high-cost AISC ${format(model.costCurve.aisc90 * fx.rate)}, incentive price ${format(model.costCurve.incentivePrice * fx.rate)} ${unit}.`,
       `Basis for the maintained defaults: ${literal(model.costCurve.source)}.`,
-      "Physical spot, production, inventory, and third-party forecasts are unavailable in the report inputs.",
+      ticker === "GOLD" ? "The cost model uses maintained mining-cost assumptions. Quarterly mine production and demand observations are reported separately when available." : "Physical spot, production, inventory, and third-party forecasts are unavailable in the report inputs.",
     );
   } else {
     const filings = (args.filings ?? []).filter(f => f.ticker === ticker && f.publishedAt <= date);

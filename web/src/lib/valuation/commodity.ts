@@ -159,7 +159,7 @@ function resolveCommodityAssumptions(key: string): { d: CommodityDefaults; tagge
   return { d, tagged };
 }
 
-export async function runCommodityValuation(ticker: string): Promise<CommodityValuationResult> {
+export async function runCommodityValuation(ticker: string, quote?: { price: number }): Promise<CommodityValuationResult> {
   const key = normaliseCommodity(ticker);
   const warnings: string[] = [];
   const base = COMMODITY_DEFAULTS[key];
@@ -186,8 +186,8 @@ export async function runCommodityValuation(ticker: string): Promise<CommodityVa
   }
 
   // Live spot (USD, in the commodity's unit).
-  let spot = 0;
-  try {
+  let spot = quote?.price ?? 0;
+  if (!quote) try {
     const hist = await getCommodityPriceHistory(key, "1mo", "usd");
     spot = hist.at(-1)?.close ?? 0;
   } catch {
@@ -196,15 +196,15 @@ export async function runCommodityValuation(ticker: string): Promise<CommodityVa
   if (!spot) warnings.push("Could not fetch live spot price; valuation context only.");
 
   const fairValue = d.incentivePrice;
-  const buyBelow = d.incentivePrice;
+  const buyBelow = key === "GOLD" ? fairValue * (1 - d.mos) : fairValue;
   const sellAbove = d.incentivePrice * (1 + d.overvaluedBand);
   const spotVsIncentivePct = spot && fairValue ? ((spot - fairValue) / fairValue) * 100 : null;
 
   let verdictZone: CommodityVerdictZone = "hold";
   if (spot) {
-    if (spot < fairValue * (1 - d.mos)) verdictZone = "buy";
+    if (spot < fairValue * (1 - d.mos) || (key === "GOLD" && spot === buyBelow)) verdictZone = "buy";
     else if (spot < fairValue) verdictZone = "watch";
-    else if (spot <= sellAbove) verdictZone = "hold";
+    else if (spot < sellAbove || (key !== "GOLD" && spot === sellAbove)) verdictZone = "hold";
     else verdictZone = "avoid";
   }
   if (d.thesis === "monetary" && spot > sellAbove) {

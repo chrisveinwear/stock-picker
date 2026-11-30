@@ -42,7 +42,7 @@ function saveReport(report: EquityReport, filePath: string, companyName: string 
     buyBelow: meta.modelBuyBelow, sellAbove: meta.modelSellAbove, marginOfSafety: meta.marginOfSafety,
   }).run();
 
-  addReportToWatchlist({ ticker: meta.ticker, companyName, fairValue });
+  if (meta.ticker !== "GOLD") addReportToWatchlist({ ticker: meta.ticker, companyName, fairValue });
 
   if (previous?.generatedBy !== VERIFIED_REPORT_SOURCE || previous.fairValue == null || fairValue == null) return;
   for (const change of detectMaterialChange(previous, meta)) {
@@ -70,6 +70,11 @@ async function publishReport(report: EquityReport, companyName: string | null,
     commentaryStatus = "model" in result ? `Commentary by ${result.model}.` : result.status;
     report.content = matter.stringify(parsed.content, {...parsed.data, commentary: result});
   }
+  return archiveVerifiedReport(report, companyName, commentaryStatus, replay);
+}
+
+export function archiveVerifiedReport(report: EquityReport, companyName: string | null, commentaryStatus: string, replay?: EquityRun) {
+  const { ticker, reportDate: date } = report.meta;
   const filePath = filesForTicker(ticker).find(f => f.date === date)?.filePath ?? getReportPath(ticker,date);
 
   const id = randomUUID();
@@ -85,7 +90,7 @@ async function publishReport(report: EquityReport, companyName: string | null,
   commitRevision(db.$client, root, filePath, {
     id, ticker, date, created: new Date().toISOString(), build: build.id,
     version: String(parsed.data.modelVersion ?? parsed.data.reportType ?? parsed.data.priceInstrument ?? report.meta.generatedBy),
-    replay: JSON.stringify(replay), markdown, sidecar,
+    replay: replay ? JSON.stringify(replay) : null, markdown, sidecar,
   }, () => saveReport(report, filePath, companyName, id), build.source);
   recoverReportExports(db.$client, root);
 

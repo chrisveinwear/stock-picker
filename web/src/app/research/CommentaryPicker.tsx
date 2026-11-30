@@ -53,7 +53,7 @@ export default function CommentaryPicker() {
           save({ ...settings, capUsd: Number(e.target.value) });
         }}/></label>}
     </div>
-    <p className="text-xs text-zinc-400">The selected model writes a short summary of the valuation. Auto tries local qwen3:4b first, then other available free models. Scheduled refreshes use free online models. OpenCode receives the report text when used for commentary.</p>
+    <p className="text-xs text-zinc-400">The selected model writes the investment thesis for GOLD and a valuation summary for other reports. Auto tries local qwen3:4b first, then other available free models. Scheduled refreshes use free online models. OpenCode receives the report text when used for commentary.</p>
     {!!catalog.status.length && <p role="status" className="text-xs text-zinc-400">{catalog.status.join(" ")}</p>}
   </section>;
 }
