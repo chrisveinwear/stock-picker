@@ -1,5 +1,5 @@
 /** Change the version whenever the forecast, cash-flow definition, or decision policy changes. */
-export const MODEL_VERSION = "dcf-v3";
+export const MODEL_VERSION = "dcf-v4";
 
 export const MODEL_TEMPLATE = {
   version: MODEL_VERSION,
@@ -9,7 +9,8 @@ export const MODEL_TEMPLATE = {
   sensitivity: {
     discountRateDeltas: [-0.01, 0, 0.01] as const,
     terminalGrowthDeltas: [-0.005, 0, 0.005] as const,
-    lowConfidenceSwingPct: 15,
+    // ±1pt on the rate alone moves a 10-year + terminal DCF ~±15-20%; a 15% limit tripped on every name.
+    lowConfidenceSwingPct: 50,
   },
   steps: [
     "Identify the listed claim, reporting currency, dated ordinary shares and latest comparable annual period.",

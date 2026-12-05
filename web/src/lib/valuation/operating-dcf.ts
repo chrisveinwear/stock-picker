@@ -16,6 +16,10 @@ export type OperatingDcfParams = {
   basePeriod: string;
   asOf?: string;
   baseCashFlow?: number | null;
+  /** Net income on the same periods as baseCashFlow, so opening retention compares like with like. */
+  baseNetIncome?: number | null;
+  /** Cash above debt, in projection currency; added to equity value (FCFE excludes the stock of cash). */
+  excessCash?: number;
   growthRange?: { low: number; high: number };
   marginRange?: { low: number; high: number };
   roeRange?: { low: number; high: number };
@@ -75,7 +79,9 @@ export function operatingDcf(p: OperatingDcfParams): OperatingForecast | null {
 
 function openingRetention(p: OperatingDcfParams): number | null {
   // A cash release above earnings can occur in a single year. Project no recurring release.
-  return p.baseCashFlow == null ? null : Math.max(0, 1 - p.baseCashFlow / (p.revenue * p.netMargin));
+  if (p.baseCashFlow == null) return null;
+  const income = p.baseNetIncome != null && p.baseNetIncome > 0 ? p.baseNetIncome : p.revenue * p.netMargin;
+  return Math.max(0, 1 - p.baseCashFlow / income);
 }
 
 function project(p: OperatingDcfParams, initialRetention: number | null): OperatingForecast | null {
@@ -130,7 +136,8 @@ function project(p: OperatingDcfParams, initialRetention: number | null): Operat
   const terminalCashFlow = profit * (1 + terminalGrowth) * (1 - terminalRetention);
   const terminalValue = terminalCashFlow / (discountRate - terminalGrowth);
   const pvTerminal = terminalValue * (1 + discountRate) ** -(years - elapsed);
-  const equityValue = pvExplicit + pvTerminal;
+  const excessCash = Number.isFinite(p.excessCash) && p.excessCash! > 0 ? p.excessCash! : 0;
+  const equityValue = pvExplicit + pvTerminal + excessCash;
   if (![equityValue, terminalValue, terminalCashFlow].every(Number.isFinite)) return null;
   return { schedule, perShare: Math.max(0, equityValue / shares), equityValue, pvExplicit, pvTerminal,
     terminalShare: equityValue > 0 ? pvTerminal / equityValue : 0, terminalValue, terminalCashFlow,

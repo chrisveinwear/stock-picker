@@ -84,7 +84,8 @@ describe("annual observations and point-in-time filing reconciliation", () => {
     const row = inputs.history.find(y => y.date === "2025-06-30")!;
     expect(row).toMatchObject({totalRevenue:6669700000,netIncome:896000000,operatingCashFlow:1833000000,
       capitalExpenditure:-957200000,freeCashFlow:875800000,filing:{publishedAt:"2026-08-20"}});
-    expect(inputs.cashFlowBridge.at(-1)?.cashFlow).toBeCloseTo(630900000,-1);
+    // Filed equity cash 630.9m excluding net debt repaid of 262.1m: net borrowing is not owner cash.
+    expect(inputs.cashFlowBridge.at(-1)?.cashFlow).toBeCloseTo(893000000,-1);
     expect(JSON.stringify(s)).toBe(before);
   });
 
@@ -92,7 +93,7 @@ describe("annual observations and point-in-time filing reconciliation", () => {
     const r = normaliseEquityObservations(archived("ING.AX","AUD"),defaults);
     expect(r.history.some(y => y.date === "2026-06-30")).toBe(false);
     expect(r.history.at(-1)).toMatchObject({date:"2026-06-27",freeCashFlow:236300000,operatingCashFlow:313700000});
-    expect(r.cashFlowBridge.at(-1)).toMatchObject({cashFlow:140300000,financingAdjustments:-104700000,basis:"filed equity cash flow"});
+    expect(r.cashFlowBridge.at(-1)).toMatchObject({cashFlow:82900000,financingAdjustments:-162100000,basis:"filed equity cash flow"});
   });
 
   it("uses EBOS filed AUD facts and rejects incompatible vendor amounts within that fiscal year", () => {

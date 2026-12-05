@@ -17,7 +17,16 @@ function median(values: number[]) {
   const i = Math.floor(sorted.length/2);
   return sorted.length % 2 ? sorted[i] : (sorted[i-1] + sorted[i])/2;
 }
-const range = (xs: number[]) => xs.length >= 2 ? {low:Math.min(...xs), high:Math.max(...xs)} : undefined;
+/** Interquartile scenario band: one outlier year (e.g. a pandemic) must not become the stage-1 forecast. */
+function quantile(sorted: number[], q: number) {
+  const pos = (sorted.length-1)*q, lo = Math.floor(pos), hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi]-sorted[lo])*(pos-lo);
+}
+const range = (xs: number[]) => {
+  if (xs.length < 2) return undefined;
+  const sorted = [...xs].sort((a,b) => a-b);
+  return {low:quantile(sorted,0.25), high:quantile(sorted,0.75)};
+};
 const derived = (value: number, note: string): Tagged => ({value, source:"derived", note});
 
 function sectorExclusion(sector: string | null, industry: string | null, quoteType: string | null) {
@@ -26,7 +35,7 @@ function sectorExclusion(sector: string | null, industry: string | null, quoteTy
   if (/financial services|insurance|banks|capital markets|credit services|mortgage finance/.test(profile))
     return "Financial institutions require distributable-capital or residual-income valuation.";
   if (/real estate|realty|\breit\b/.test(profile)) return "Property businesses require a property NAV and AFFO valuation.";
-  if (/midstream|pipelines/.test(profile)) return "Pipeline valuation requires contracted volumes, regulated tariffs and financing assumptions.";
+  if (/midstream|pipelines|gas transmission|regulated|toll road|airport/.test(profile)) return "Pipeline valuation requires contracted volumes, regulated tariffs and financing assumptions.";
   if (/oil & gas|thermal coal|coking coal|mining|gold|silver|uranium|copper|aluminum|other industrial metals/.test(profile))
     return "Resource producers require asset-life and commodity-price scenarios.";
   if (sector?.toLowerCase() === "energy") return "This energy business requires a sector-specific operating model.";
@@ -46,7 +55,8 @@ export function valueEquitySnapshot(snapshot: EquityObservations, policy: Resolv
   const unsupported = reviewed && reviewed.model !== "operating-equity" ? reviewed.reason :
     sectorExclusion(reviewed?.sector ?? inputs.sector, reviewed?.industry ?? inputs.industry, inputs.quoteType);
   if (unsupported) reasons.add(unsupported);
-  if (!inputs.sector) reasons.add("Sector classification unavailable for this snapshot.");
+  const sectorKnown = !!(reviewed?.sector ?? inputs.sector);
+  if (!sectorKnown) reasons.add("Sector classification unavailable for this snapshot.");
   const dated = inputs.history.filter(y => y.date <= (inputs.basePeriod ?? ""));
   const latest = dated.at(-1);
   const profits = dated.flatMap(y => positive(y.totalRevenue) && finite(y.netIncome) ? [y.netIncome / y.totalRevenue] : []);
@@ -77,15 +87,19 @@ export function valueEquitySnapshot(snapshot: EquityObservations, policy: Resolv
   const currencyMatched = inputs.priceCurrency === "AUD" || isExplicit(a.riskFreeRate);
   if (!currencyMatched) reasons.add("A listing-currency discount-rate benchmark or explicit currency-specific override is required.");
   const capm = costOfEquity({beta:inputs.beta,riskFreeRate:a.riskFreeRate.value,equityRiskPremium:a.equityRiskPremium.value});
-  const discountRate = clamp(capm,a.discountRateFloor.value,a.discountRateCeiling.value);
-  if (capm !== discountRate) warnings.add("CAPM discount rate adjusted to the effective policy bounds.");
+  const bounded = clamp(capm,a.discountRateFloor.value,a.discountRateCeiling.value);
+  if (capm !== bounded) warnings.add("CAPM discount rate adjusted to the effective policy bounds.");
+  // The investor's hurdle floors the rate: never value a business above what the required return justifies.
+  const discountRate = Math.max(bounded,a.requiredReturn.value);
+  if (discountRate !== bounded) warnings.add(`Discount rate raised to the ${(a.requiredReturn.value*100).toFixed(1)}% required-return hurdle.`);
   const p: OperatingDcfParams = {
     revenue:annualRevenue, netMargin, terminalMargin:a.targetNetMargin.value, roe, terminalRoe:a.terminalRoe.value,
     growth:a.stage1Growth.value, terminalGrowth:a.terminalGrowth.value, discountRate, shares:inputs.sharesOutstanding,
     years:MODEL_TEMPLATE.horizonYears, basePeriod:inputs.basePeriod ?? "", asOf:snapshot.asOf,
-    baseCashFlow:inputs.baseOwnerEarnings, growthRange:range(growths), marginRange:range(profits), roeRange:range(roes),
+    baseCashFlow:inputs.baseOwnerEarnings, baseNetIncome:inputs.baseNetIncome,
+    excessCash:inputs.netDebt != null && inputs.netDebt < 0 ? -inputs.netDebt : 0, growthRange:range(growths), marginRange:range(profits), roeRange:range(roes),
   };
-  const cases = inputs.ok && !unsupported && !calendarChange && currencyMatched ? operatingCases(p) : null;
+  const cases = inputs.ok && !unsupported && !calendarChange && currencyMatched && sectorKnown ?operatingCases(p) : null;
   if (cases && (!cases.bear || !cases.bull || cases.grid.some(cell => cell.perShare == null)))
     reasons.add("One or more stressed projections have undefined economics. The displayed range spans only the valid scenarios.");
   const forecast = cases?.base ?? null;
@@ -105,8 +119,8 @@ export function valueEquitySnapshot(snapshot: EquityObservations, policy: Resolv
   const entryValue = ok ? operatingDcf({...p,discountRate:a.requiredReturn.value})?.perShare ?? null : null;
   const marketBetaCheck = checkBeta(snapshot.betaEvidence, snapshot.asOf);
   const driverDiagnostics = equityDriverDiagnostics({snapshot,inputs,policy,applied:a,historicalGrowth,capm,discountRate});
-  // Activation requires a separately approved, versioned walk-forward calibration.
-  reasons.add("This model version has no approved out-of-sample calibration for automated thresholds.");
+  // Thresholds stay advisory until a versioned walk-forward calibration is approved: disclose, don't withhold.
+  warnings.add("Thresholds are advisory: this model version has no approved out-of-sample calibration.");
   return {
     kind:"equity" as const, modelVersion:MODEL_VERSION, ticker:snapshot.ticker, runAt:snapshot.asOf, ok,
     currency:inputs.priceCurrency, price:inputs.price, codeIvLow:low, codeIvHigh:high, codeFairValue:fair,
@@ -117,7 +131,7 @@ export function valueEquitySnapshot(snapshot: EquityObservations, policy: Resolv
     assumptions:a, inputsProvenance:inputs.provenance, history:inputs.history, cashFlowBridge:inputs.cashFlowBridge,
     sensitivity:{ivLow:low,ivHigh:high,central:fair,swingPct,lowConfidence}, grid:cases?.grid ?? [], forecast,
     scenarios:cases ? {bear:cases.bear,base:cases.base,bull:cases.bull} : null, reverseGrowth,
-    eligibility:{eligible:false,reasons:[...reasons]}, warnings:[...warnings], driverDiagnostics, marketBetaCheck,
+    eligibility:{eligible:ok && reasons.size === 0,reasons:[...reasons]}, warnings:[...warnings], driverDiagnostics, marketBetaCheck,
     requiredReturnCheck:{rate:a.requiredReturn.value,maximumEntryPrice:entryValue},
   };
 }

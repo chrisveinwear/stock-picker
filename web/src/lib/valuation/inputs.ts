@@ -33,7 +33,7 @@ export type ValuationInputs = {
   ticker: string; sector: string | null; industry: string | null; quoteType: string | null;
   priceCurrency: string; financialCurrency: string; fxFinToPrice: number;
   price: number; sharesOutstanding: number; beta: number; taxRate: number; costOfDebt: number;
-  netDebt: number | null; baseOwnerEarnings: number; baseBasis: string; basePeriod: string | null;
+  netDebt: number | null; baseOwnerEarnings: number; baseNetIncome: number | null; baseBasis: string; basePeriod: string | null;
   cashBaseDates: string[];
   revenueTTM: number | null; bookValuePerShare: number | null; epsTrailing: number | null; epsForward: number | null;
   analystTargetMean: number | null; returnOnEquityPct: number | null; profitMarginsPct: number | null; marketCap: number | null;
@@ -222,11 +222,14 @@ function reconcileCash(row: FinancialYear, filingPeriod: ResolvedPeriod | undefi
       const equityFlow = filedEquityCashFlow(filing,period);
       const groupFlow = filedConsolidatedCashFlow(filing,period);
       if (groupFlow != null) {
-        bridge.financingAdjustments = (f.borrowingProceeds! + f.borrowingsRepaid! + f.leasePrincipal! + f.financingInterest!) * filing.scale;
+        // Net borrowing is excluded: debt raised in one year is not recurring owner cash and would
+        // otherwise inflate the base (and zero out projected reinvestment). Leases and interest stay.
+        const netBorrowing = (f.borrowingProceeds! + f.borrowingsRepaid!) * filing.scale;
+        bridge.financingAdjustments = (f.leasePrincipal! + f.financingInterest!) * filing.scale;
         bridge.netBusinessInvestment = f.netBusinessInvestment! * filing.scale;
         bridge.assetDisposalProceeds = f.assetDisposalProceeds! * filing.scale;
         bridge.nonCommonEquityAdjustment = equityFlow != null ? equityFlow - groupFlow : null;
-        bridge.cashFlow = equityFlow ?? groupFlow;
+        bridge.cashFlow = (equityFlow ?? groupFlow) - netBorrowing;
         bridge.basis = equityFlow != null ? "filed equity cash flow" : "filed consolidated cash flow";
       }
     }
@@ -319,6 +322,8 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
   const basePeriod = chosen.at(-1)?.date ?? null;
   const cashBaseDates = chosen.map(y => y.date);
   const baseOwnerEarnings = toPrice(median(chosen.map(y => y.cashFlow!))) ?? 0;
+  const chosenDates = new Set(chosen.map(y => y.date));
+  const baseNetIncome = toPrice(median(history.flatMap(y => chosenDates.has(y.date) && finite(y.netIncome) ? [y.netIncome] : [])));
   const baseBasis = `Median signed ${basis ?? "unavailable cash flow"} across ${cashBaseDates.join(", ") || "no usable years"}`;
   if (basis === "filed consolidated cash flow") reasons.add("Consolidated cash flow includes other owners. Common-holder cash attribution requires reconciliation.");
   if (basis !== "filed equity cash flow") reasons.add("A filing-backed equity cash-flow bridge is unavailable for the latest annual period.");
@@ -352,7 +357,7 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
   return {
     ticker:s.ticker,sector:f?.sector ?? null,industry:f?.industry ?? null,quoteType:f?.quoteType ?? null,
     priceCurrency,financialCurrency,fxFinToPrice,price:price ?? 0,sharesOutstanding:shares ?? 0,beta,taxRate,costOfDebt,netDebt,
-    baseOwnerEarnings,baseBasis,basePeriod,cashBaseDates,revenueTTM,bookValuePerShare:equity != null && shares && shares>0 ? equity/shares : null,
+    baseOwnerEarnings,baseNetIncome,baseBasis,basePeriod,cashBaseDates,revenueTTM,bookValuePerShare:equity != null && shares && shares>0 ? equity/shares : null,
     epsTrailing:trailing.value,epsForward:forward.value,analystTargetMean:num(f?.targetMeanPrice),
     returnOnEquityPct:num(f?.returnOnEquityPct),profitMarginsPct:num(f?.profitMarginsPct),marketCap:num(f?.marketCap),
     history,cashFlowBridge,provenance,warnings:[...new Set([...warnings,...reasons])], eligibilityReasons:[...reasons],

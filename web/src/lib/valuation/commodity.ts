@@ -20,7 +20,9 @@ import { getDb } from "@/db";
 import { valuationAssumptions } from "@/db/schema";
 import type { Tagged } from "./assumptions";
 
-export const COMMODITY_MODEL_VERSION = "incentive-v1";
+export const COMMODITY_MODEL_VERSION = "incentive-v2";
+/** CLAUDE.md standing margin of safety; per-commodity `mos` can only raise it. */
+export const COMMODITY_MIN_MOS = 0.30;
 
 export type CommodityDefaults = {
   unit: string;          // e.g. "USD/oz", "USD/bbl", "USD/lb", "USD/t"
@@ -196,7 +198,8 @@ export async function runCommodityValuation(ticker: string, quote?: { price: num
   if (!spot) warnings.push("Could not fetch live spot price; valuation context only.");
 
   const fairValue = d.incentivePrice;
-  const buyBelow = key === "GOLD" ? fairValue * (1 - d.mos) : fairValue;
+  // The house 30% margin of safety applies to every commodity, not only gold.
+  const buyBelow = fairValue * (1 - Math.max(d.mos, COMMODITY_MIN_MOS));
   const sellAbove = d.incentivePrice * (1 + d.overvaluedBand);
   const spotVsIncentivePct = spot && fairValue ? ((spot - fairValue) / fairValue) * 100 : null;
 

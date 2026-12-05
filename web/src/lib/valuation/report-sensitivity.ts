@@ -7,7 +7,7 @@ export const sensitivityNumber = new Intl.NumberFormat("en-AU", { minimumFractio
 
 export function equitySensitivityText(model: Pick<ValuationResult, "ok" | "modelVersion" | "sensitivity">, rate: number) {
   const version: string = model.modelVersion;
-  if (version !== "dcf-v2" && version !== MODEL_TEMPLATE.version) return "";
+  if (version !== "dcf-v2" && version !== "dcf-v3" && version !== MODEL_TEMPLATE.version) return "";
   const s = model.sensitivity;
   const heading = "### DCF sensitivity";
   if (!model.ok || !Number.isFinite(rate) || rate <= 0 || !s || ![s.central, s.ivLow, s.ivHigh, s.swingPct].every(Number.isFinite) || s.central <= 0) {
@@ -16,6 +16,7 @@ export function equitySensitivityText(model: Pick<ValuationResult, "ok" | "model
   const archived = version === "dcf-v2";
   const scope = archived ? "across nine discount-rate and terminal-growth combinations"
     : "across the available operating scenarios and discount-rate and terminal-growth combinations";
+  // Archived v2/v3 runs were judged against the 15% limit in force at the time.
   const limit = version === MODEL_TEMPLATE.version ? MODEL_TEMPLATE.sensitivity.lowConfidenceSwingPct : ARCHIVED_V2_SWING_LIMIT;
   return [
     heading,

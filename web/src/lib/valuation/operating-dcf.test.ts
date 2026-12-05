@@ -9,6 +9,17 @@ const base: OperatingDcfParams = {
 };
 
 describe("operating company equity DCF", () => {
+  it("adds net cash to equity value once and measures opening retention on matched net income", () => {
+    const plain = operatingDcf(base)!;
+    const cash = operatingDcf({ ...base, excessCash: 200 })!;
+    expect(cash.equityValue - plain.equityValue).toBeCloseTo(200, 9);
+    expect(cash.perShare - plain.perShare).toBeCloseTo(10, 9);
+    // Median cash 80 vs median income 80 means no historical retention, regardless of a spike in latest income.
+    const matched = operatingDcf({ ...base, netMargin: 0.2, terminalMargin: 0.2, baseCashFlow: 80, baseNetIncome: 80 })!;
+    const latestOnly = operatingDcf({ ...base, netMargin: 0.2, terminalMargin: 0.2, baseCashFlow: 80 })!;
+    expect(matched.perShare).toBeGreaterThan(latestOnly.perShare);
+  });
+
   it("reconciles a sustainable-growth perpetuity to its closed form", () => {
     const f = operatingDcf(base)!;
     const dividend1 = 100 * 1.04 * (1 - 0.04 / 0.2);
