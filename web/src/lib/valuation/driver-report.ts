@@ -1,4 +1,22 @@
 import type { ValuationResult } from "./index";
+import { fmtRate } from "../report-format";
+
+type CashPeriod = NonNullable<ValuationResult["driverDiagnostics"]>["cashBase"]["periods"][number];
+
+/** The vendor operating-cash field the reconciliation could actually observe. Yahoo
+ * often omits the headline field but reports the direct-method or continuing and
+ * discontinued components, which the input reconciliation then accepts. */
+export function providerOperatingCash(p: CashPeriod): { value: number | null; label: string | null } {
+  if (p.providerOperatingCashFlow != null) return { value: p.providerOperatingCashFlow, label: null };
+  if (p.providerOperatingCashFlowDirect != null) return { value: p.providerOperatingCashFlowDirect, label: "direct method" };
+  if (p.providerOperatingCashFlowContinuing != null) {
+    const discontinued = p.providerOperatingCashFlowDiscontinued;
+    return discontinued != null
+      ? { value: p.providerOperatingCashFlowContinuing + discontinued, label: "continuing + discontinued" }
+      : { value: p.providerOperatingCashFlowContinuing, label: "continuing only" };
+  }
+  return { value: null, label: null };
+}
 
 const escapeCell = (s:string) => s.replace(/[\r\n]/g," ").replace(/[&<>]/g,c => c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;")
   .replace(/[\[\]*_`|\\]/g,"\\$&");
@@ -7,7 +25,7 @@ export function equityDriverReport(model: ValuationResult): string {
   const d = model.driverDiagnostics;
   if (!d) return "";
   const fmt = (v:number|null|undefined,percent=false) => v == null || !Number.isFinite(v)
-    ? "Unavailable" : (percent ? 100*v : v).toLocaleString("en-AU",{maximumFractionDigits:4}) + (percent ? "%" : "");
+    ? "Unavailable" : percent ? fmtRate(v) : v.toLocaleString("en-AU",{maximumFractionDigits:Math.abs(v) >= 1000 ? 0 : 2});
   const span = (lo:number|null,hi:number|null,pct=false) => fmt(lo,pct) + " to " + fmt(hi,pct);
   const {beta,discountRate,growth,analystEps:eps,cashBase:cash} = d;
   const drivers = [
@@ -20,7 +38,14 @@ export function equityDriverReport(model: ValuationResult): string {
   const financials = cash.periods.map(p => {
     const evidence = p.sourceUrl && /^https:\/\//.test(p.sourceUrl) ? ` [Filing](<${new URL(p.sourceUrl).href}>)` : "";
     const vendor = (value:number|null,ccy:string|undefined) => value == null ? fmt(null) : fmt(value) + " " + escapeCell(ccy ?? "(currency unrecorded)");
-    return `| ${p.date}${p.providerPeriodEnd && p.providerPeriodEnd !== p.date ? " (vendor " + p.providerPeriodEnd + ")" : ""} | ${escapeCell(p.statementCurrency)} | ${vendor(p.providerOperatingCashFlow,p.providerFieldCurrencies.operatingCashFlow)} | ${vendor(p.providerCapex,p.providerFieldCurrencies.capitalExpenditure)} | ${vendor(p.providerFreeCashFlow,p.providerFieldCurrencies.freeCashFlow)} | ${fmt(p.netIncome)} | ${fmt(p.depreciationAndAmortization)} | ${fmt(p.operatingCashFlow)} | ${fmt(p.capex)} | ${fmt(p.signedCashFlow)} | ${p.selected ? "Included" : "Excluded"} · ${escapeCell(p.basis)} · ${escapeCell(p.reason)}${evidence} |`;
+    const providerCash = providerOperatingCash(p);
+    const providerCashCell = vendor(providerCash.value,p.providerFieldCurrencies.operatingCashFlow ?? p.statementCurrency) +
+      (providerCash.label ? ` (${providerCash.label})` : "");
+    const source = p.operatingCashFlowSource;
+    const accepted = !source ? "" : source.startsWith("Yahoo Finance")
+      ? ` Accepted operating cash is the Yahoo Finance ${providerCash.label ?? "headline"} figure.`
+      : ` Accepted operating cash from ${source}.`;
+    return `| ${p.date}${p.providerPeriodEnd && p.providerPeriodEnd !== p.date ? " (vendor " + p.providerPeriodEnd + ")" : ""} | ${escapeCell(p.statementCurrency)} | ${escapeCell(providerCashCell)} | ${vendor(p.providerCapex,p.providerFieldCurrencies.capitalExpenditure)} | ${vendor(p.providerFreeCashFlow,p.providerFieldCurrencies.freeCashFlow)} | ${fmt(p.netIncome)} | ${fmt(p.depreciationAndAmortization)} | ${fmt(p.operatingCashFlow)} | ${fmt(p.capex)} | ${fmt(p.signedCashFlow)} | ${p.selected ? "Included" : "Excluded"} · ${escapeCell(p.basis)} · ${escapeCell(p.reason)}${escapeCell(accepted)}${evidence} |`;
   });
   const epsTable = [
     "| Estimate | Provider raw | Reconciled (" + perShare + ") | Use in this model |",

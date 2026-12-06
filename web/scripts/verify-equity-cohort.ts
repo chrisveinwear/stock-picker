@@ -153,7 +153,8 @@ for (const entry of fs.readdirSync(root,{withFileTypes:true}).sort((a,b)=>a.name
   const fm=matter(report.content).data;
   assert.equal(fm.modelBuyBelow,null); assert.equal(fm.modelSellAbove,null);
   if (fm.modelFairValue != null) {
-    assert.ok(Math.abs(fm.marginOfSafety - 100*(1-fm.observedPriceAUD/fm.modelFairValue))<1e-8);
+    // MOS is rounded to 1dp from the 2dp published fair value and price.
+    assert.ok(Math.abs(fm.marginOfSafety - 100*(1-fm.observedPriceAUD/fm.modelFairValue))<=0.05+1e-9);
     assert.ok(fm.modelIntrinsicValueLow<=fm.modelFairValue && fm.modelIntrinsicValueHigh>=fm.modelFairValue);
   } else { assert.equal(fm.marginOfSafety,null); assert.ok(fm.thresholdWithheldReason); }
   const published = level(side.model.codeFairValue,side.model.currency);

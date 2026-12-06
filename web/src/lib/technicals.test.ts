@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeTechnicals, rsi, macd } from "./technicals";
+import { computeTechnicals, formatTechnicalsForPrompt, formatTechnicalsTableMarkdown, levelText, rsi, macd } from "./technicals";
 import type { PriceHistory } from "./yahoo-finance";
 
 const day = (i: number): string => {
@@ -66,6 +66,28 @@ describe("computeTechnicals", () => {
     expect(t.rsi14).toBe(100);
     expect(t.macd!.state).toBe("bullish");
     expect(t.return3mPct!).toBeGreaterThan(0);
+  });
+
+  it("reports no resistance when the last close is the window high, instead of echoing the close", () => {
+    const closes = Array.from({ length: 300 }, (_, i) => 100 + i * 0.5);
+    const t = computeTechnicals(series(closes))!;
+    expect(t.resistance3m).toBeNull();
+    expect(t.resistance6m).toBeNull();
+    expect(formatTechnicalsTableMarkdown(t, "AUD")).toContain("| Resistance (3m / 6m) | none (price at window closing high) / none (price at window closing high) |");
+    expect(formatTechnicalsForPrompt(t, "AUD")).not.toContain(`Resistance (3m/6m prior closing highs): AUD ${t.close.toFixed(2)}`);
+  });
+
+  it("uses prior closes for levels, so a pullback has real resistance above and support below", () => {
+    // Rally to ~150, then fall back to ~140: resistance is the prior peak, 6m support the earlier rally low.
+    const closes = [...Array.from({ length: 250 }, (_, i) => 100 + i * 0.2), ...Array.from({ length: 50 }, (_, i) => 150 - i * 0.2)];
+    const t = computeTechnicals(series(closes))!;
+    const last = closes.at(-1)!;
+    expect(t.resistance3m!).toBeGreaterThan(last);
+    expect(t.resistance3m).toBe(Math.max(...closes.slice(-63, -1)));
+    expect(t.support6m!).toBeLessThan(last);
+    // At a fresh low there is no support below.
+    expect(t.support3m).toBeNull();
+    expect(levelText(t.support3m, "AUD", "support")).toBe("none (price at window closing low)");
   });
 
   it("sorts an unsorted series before computing", () => {

@@ -1,5 +1,6 @@
 import type { ValuationResult } from "./index";
 import { MODEL_TEMPLATE } from "./model-template";
+import { fmtPct } from "../report-format";
 
 // The archived v2 policy belongs to that model version, even if the live policy changes.
 export const ARCHIVED_V2_SWING_LIMIT = 15;
@@ -21,6 +22,6 @@ export function equitySensitivityText(model: Pick<ValuationResult, "ok" | "model
   return [
     heading,
     `Base DCF **A$${sensitivityNumber.format(s.central * rate)} per share**. The stressed range ${scope} is **A$${sensitivityNumber.format(s.ivLow * rate)} to A$${sensitivityNumber.format(s.ivHigh * rate)} per share**.`,
-    `The full high-to-low range is **${sensitivityNumber.format(s.swingPct)}%** of the base DCF. The sensitivity limit for alerts is **${sensitivityNumber.format(limit)}%**.`,
+    `The full high-to-low range is **${fmtPct(s.swingPct)}** of the base DCF. The sensitivity limit for alerts is **${fmtPct(limit)}**.`,
   ].join("\n\n");
 }

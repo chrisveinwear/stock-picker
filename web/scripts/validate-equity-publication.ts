@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import matter from "gray-matter";
+import { roundPrice } from "../src/lib/report-format";
 
 const cwd=process.cwd();
 function prepare(date: string) {
@@ -103,8 +104,9 @@ async function validate() {
       if (r.fair_value!=null) {
         const side=JSON.parse(fs.readFileSync(r.file_path.replace(/\.md$/,".valuation.json"),"utf8"));
         assert.equal(side.valuationRunId,id); assert.deepEqual(side.model,model);
-        assert.equal(side.model.codeFairValue*side.fx.rate,r.fair_value);
-        assert.ok(Math.abs(fm.marginOfSafety-100*(1-fm.observedPriceAUD/r.fair_value))<1e-8);
+        // Published values are display-rounded (report-format.ts); the sidecar keeps full precision.
+        assert.equal(roundPrice(side.model.codeFairValue*side.fx.rate),r.fair_value);
+        assert.ok(Math.abs(fm.marginOfSafety-100*(1-fm.observedPriceAUD/r.fair_value))<=0.05+1e-9);
         // Reconstruct the PV from the saved schedule and economic assumptions independently of the DCF function.
         const schedule = fresh.forecast!.schedule;
         const explicit = schedule.reduce((sum,y)=>sum+(y.netIncome-y.reinvestment)*y.remainingFraction*y.discountFactor,0);
@@ -114,7 +116,8 @@ async function validate() {
         const terminal = terminalCash/(fresh.discountRate-growth)*last.discountFactor;
         const shares = Number(fresh.inputsProvenance.sharesOutstanding.value);
         const independent = Math.max(0,(explicit+terminal)/shares)*side.fx.rate;
-        assert.ok(Math.abs(independent/r.fair_value-1)<1e-10,"Independent schedule PV differs from published fair value");
+        assert.ok(Math.abs(independent/(side.model.codeFairValue*side.fx.rate)-1)<1e-10,"Independent schedule PV differs from the sidecar fair value");
+        assert.equal(roundPrice(independent),r.fair_value,"Independent schedule PV differs from published fair value");
       } else {
         assert.ok(fm.thresholdWithheldReason);assert.equal(fm.marginOfSafety,null);assert.equal(r.buy_below,null);
         assert.equal(fs.existsSync(r.file_path.replace(/\.md$/,".valuation.json")),false);
