@@ -9,10 +9,12 @@
  *                 OPENROUTER_API_KEY in web/.env.local
  *
  * "auto" tries Claude first and falls back to Nemotron when Claude is
- * unavailable (binary missing, not logged in, usage/session limit reached).
+ * unavailable (binary missing, not logged in, usage/session limit reached,
+ * timed out).
  */
-import { spawn } from "child_process";
+import { spawn, type ChildProcess } from "child_process";
 import fs from "fs";
+import os from "os";
 import path from "path";
 
 export type ReportProvider = "auto" | "claude" | "nemotron";
@@ -28,28 +30,166 @@ export const OPENROUTER_MODEL =
 
 const PROJECT_ROOT = path.join(process.cwd(), "..");
 
-function resolveClaudeBinary(): string {
-  // Prefer the symlink on PATH (stays current across updates)
-  const onPath = "/Users/christophermccallum/.local/bin/claude";
-  if (fs.existsSync(onPath)) return onPath;
+/**
+ * Locate the Claude Code CLI without baking in a user's home directory:
+ *  1. CLAUDE_BINARY env override
+ *  2. `claude` on PATH
+ *  3. ~/.local/bin/claude (the installer's symlink; launchd and Next may run
+ *     with a minimal PATH that omits it)
+ *  4. the newest versioned bundle under the Claude desktop app's data directory
+ */
+type EnvLike = Record<string, string | undefined>;
 
-  // Fall back to the latest versioned bundle under the Claude app directory
-  const base = "/Users/christophermccallum/Library/Application Support/Claude/claude-code";
+export function resolveClaudeBinary(
+  env: EnvLike = process.env,
+  home: string = os.homedir(),
+): string {
+  if (env.CLAUDE_BINARY) return env.CLAUDE_BINARY;
+
+  for (const dir of (env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, "claude");
+    if (fs.existsSync(candidate)) return candidate;
+  }
+
+  const symlink = path.join(home, ".local", "bin", "claude");
+  if (fs.existsSync(symlink)) return symlink;
+
+  const base = path.join(home, "Library", "Application Support", "Claude", "claude-code");
   if (fs.existsSync(base)) {
     const versions = fs.readdirSync(base).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     for (const v of versions.reverse()) {
-      const candidate = `${base}/${v}/claude.app/Contents/MacOS/claude`;
+      const candidate = path.join(base, v, "claude.app", "Contents", "MacOS", "claude");
       if (fs.existsSync(candidate)) return candidate;
     }
   }
 
-  return onPath; // will fail gracefully with "not found" error below
+  return symlink; // will fail gracefully with "not found" error below
 }
 
 export const CLAUDE_BINARY = resolveClaudeBinary();
 
 export function claudeAvailable(): boolean {
   return fs.existsSync(CLAUDE_BINARY);
+}
+
+/** Hard cap on one CLI generation. A healthy tool-less run finishes well inside
+ *  this; past it the process is hung, and the route's 15-minute maxDuration
+ *  would otherwise kill the request with no explanation. */
+export const CLAUDE_TIMEOUT_MS = Number(process.env.CLAUDE_REPORT_TIMEOUT_MS) || 10 * 60_000;
+/** Time between SIGTERM and SIGKILL once the timeout fires. */
+const KILL_GRACE_MS = 5_000;
+
+export type CliRunResult = {
+  output: string;
+  /** Model reported by the CLI's stream-json events, if any. */
+  model: string | null;
+  code: number | null;
+  timedOut: boolean;
+  spawnError?: string;
+};
+
+/** Model id from a stream-json event: the `system`/`init` event carries
+ *  `model`, and each `assistant` message carries `message.model`. */
+export function modelFromStreamEvent(event: unknown): string | null {
+  if (!event || typeof event !== "object") return null;
+  const e = event as { type?: unknown; model?: unknown; message?: { model?: unknown } };
+  if (e.type === "system" && typeof e.model === "string" && e.model) return e.model;
+  if (e.type === "assistant" && typeof e.message?.model === "string" && e.message.model) return e.message.model;
+  return null;
+}
+
+/** Signal the child's whole process group (it is spawned detached, so it leads
+ *  one), falling back to the child alone. This reaches MCP/tool grandchildren
+ *  too, which would otherwise hold stdout open. */
+function killTree(child: ChildProcess, signal: NodeJS.Signals) {
+  if (child.pid == null) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    try { child.kill(signal); } catch { /* already gone */ }
+  }
+}
+
+/**
+ * Spawn a CLI that writes Claude Code stream-json to stdout, forwarding text
+ * blocks to `emit`. Enforces `timeoutMs`: on expiry the process group gets
+ * SIGTERM, then SIGKILL after `killGraceMs`, and the promise resolves with
+ * `timedOut: true` as soon as the child exits.
+ */
+export function runCliStream(
+  binary: string,
+  args: string[],
+  opts: {
+    emit: (text: string) => void;
+    timeoutMs?: number;
+    killGraceMs?: number;
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+  },
+): Promise<CliRunResult> {
+  const { emit, timeoutMs = CLAUDE_TIMEOUT_MS, killGraceMs = KILL_GRACE_MS } = opts;
+  return new Promise((resolve) => {
+    let output = "";
+    let model: string | null = null;
+    let timedOut = false;
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const child = spawn(binary, args, { cwd: opts.cwd, env: opts.env, detached: true });
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child, "SIGTERM");
+      killTimer = setTimeout(() => killTree(child, "SIGKILL"), killGraceMs);
+    }, timeoutMs);
+
+    const finish = (r: { code: number | null; spawnError?: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(killTimer);
+      resolve({ output, model, timedOut, ...r });
+    };
+
+    let jsonBuf = "";
+    child.stdout?.on("data", (chunk: Buffer) => {
+      jsonBuf += chunk.toString();
+      const lines = jsonBuf.split("\n");
+      jsonBuf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const event = JSON.parse(line);
+          model = modelFromStreamEvent(event) ?? model;
+          if (event.type === "assistant") {
+            for (const block of event.message?.content ?? []) {
+              if (block.type === "text" && block.text) {
+                output += block.text;
+                emit(block.text);
+              }
+            }
+          }
+          if (event.type === "result" && event.result && output.trim() === "") {
+            output = event.result;
+            emit(event.result);
+          }
+        } catch {
+          // not valid JSON, skip
+        }
+      }
+    });
+
+    child.stderr?.on("data", (chunk: Buffer) => {
+      console.error("[claude stderr]", chunk.toString());
+    });
+
+    child.on("error", (err) => finish({ code: null, spawnError: err.message }));
+    // After a timeout, resolve on exit: a surviving grandchild could hold the
+    // pipes open and delay `close` indefinitely.
+    child.on("exit", (code) => { if (timedOut) finish({ code }); });
+    child.on("close", (code) => finish({ code }));
+  });
 }
 
 /**
@@ -67,124 +207,110 @@ export function inlineReferenceDoc(prompt: string, type: "stock" | "metal" | "co
   }
 }
 
-export function generateWithClaudeCli(
+export async function generateWithClaudeCli(
   prompt: string,
-  emit: (text: string) => void
+  emit: (text: string) => void,
+  timeoutMs: number = CLAUDE_TIMEOUT_MS,
 ): Promise<GenerationResult> {
-  return new Promise((resolve) => {
-    if (!claudeAvailable()) {
-      resolve({ ok: false, error: `Claude CLI not found at ${CLAUDE_BINARY}`, unavailable: true });
-      return;
-    }
+  if (!claudeAvailable()) {
+    return {
+      ok: false,
+      error: `Claude CLI not found at ${CLAUDE_BINARY} (set CLAUDE_BINARY to override)`,
+      unavailable: true,
+    };
+  }
 
-    let fullOutput = "";
-
-    const child = spawn(
-      CLAUDE_BINARY,
-      [
-        "--output-format", "stream-json",
-        "--verbose",
-        "--dangerously-skip-permissions",
-        // Reports are print-to-stdout only. Read stays allowed (COMMODITIES.md
-        // reference), but mutating tools are blocked — observed runs otherwise
-        // wander off editing report files themselves (source of reportDate
-        // drift and 20-minute generations).
-        // Network and sub-agent tools are blocked too: the prompt embeds fetched
-        // news text, so a tool-enabled run would let injected text in an
-        // article trigger fetches. Live context is supplied in the prompt.
-        "--disallowedTools", "Write,Edit,NotebookEdit,Bash,WebFetch,WebSearch,Task,Agent",
-        "--print",
-        prompt,
-      ],
-      {
-        cwd: PROJECT_ROOT,
-        env: { ...process.env, HOME: process.env.HOME ?? "/Users/christophermccallum" },
-      }
-    );
-
-    let jsonBuf = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      jsonBuf += chunk.toString();
-      const lines = jsonBuf.split("\n");
-      jsonBuf = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const event = JSON.parse(line);
-          if (event.type === "assistant") {
-            for (const block of event.message?.content ?? []) {
-              if (block.type === "text" && block.text) {
-                fullOutput += block.text;
-                emit(block.text);
-              }
-            }
-          }
-          if (event.type === "result" && event.result) {
-            if (fullOutput.trim() === "") {
-              fullOutput = event.result;
-              emit(event.result);
-            }
-          }
-        } catch {
-          // not valid JSON, skip
-        }
-      }
-    });
-
-    child.stderr.on("data", (chunk: Buffer) => {
-      console.error("[claude stderr]", chunk.toString());
-    });
-
-    child.on("error", (err) => {
-      resolve({ ok: false, error: `Failed to start Claude CLI: ${err.message}`, unavailable: true });
-    });
-
-    child.on("close", (code) => {
-      // Detect auth failure
-      if (fullOutput.includes("Not logged in") || fullOutput.includes("Please run /login")) {
-        resolve({
-          ok: false,
-          error: `Claude CLI is not authenticated. Run this once in your terminal:\n\n"${CLAUDE_BINARY}" login`,
-          unavailable: true,
-        });
-        return;
-      }
-
-      // Detect rate/session limit — otherwise the limit message gets saved as a "report"
-      // Only treat short outputs as a limit notice — a full commodity report can
-      // legitimately mention "rate limit" (e.g. policy-rate limits) in its body.
-      if (fullOutput.trim().length < 2000 && /hit your (usage|session) limit|usage limit reached|rate limit/i.test(fullOutput)) {
-        const resetMatch = fullOutput.match(/resets?[^\n]*/i);
-        const resetHint = resetMatch ? ` (${resetMatch[0].trim()})` : "";
-        resolve({
-          ok: false,
-          error: `Claude CLI usage limit reached${resetHint}.`,
-          unavailable: true,
-        });
-        return;
-      }
-
-      if (code !== 0 && fullOutput.trim() === "") {
-        resolve({ ok: false, error: `Claude CLI exited with code ${code}`, unavailable: true });
-        return;
-      }
-
-      // A clean exit with (near-)empty output is still a failure — observed
-      // overnight: exit 0 with ~nothing on stdout produced a 17-byte stub
-      // report. Report unavailable so "auto" falls through to Nemotron.
-      if (fullOutput.trim().length < 500) {
-        resolve({
-          ok: false,
-          error: `Claude CLI exited ${code ?? 0} but produced no report (${fullOutput.trim().length} chars)`,
-          unavailable: true,
-        });
-        return;
-      }
-
-      resolve({ ok: true, output: fullOutput, generatedBy: "claude-code" });
-    });
-  });
+  const run = await runCliStream(
+    CLAUDE_BINARY,
+    [
+      "--output-format", "stream-json",
+      "--verbose",
+      "--dangerously-skip-permissions",
+      // Reports are print-to-stdout only. Read stays allowed (COMMODITIES.md
+      // reference), but mutating tools are blocked — observed runs otherwise
+      // wander off editing report files themselves (source of reportDate
+      // drift and 20-minute generations).
+      // Network and sub-agent tools are blocked too: the prompt embeds fetched
+      // news text, so a tool-enabled run would let injected text in an
+      // article trigger fetches. Live context is supplied in the prompt.
+      "--disallowedTools", "Write,Edit,NotebookEdit,Bash,WebFetch,WebSearch,Task,Agent",
+      "--print",
+      prompt,
+    ],
+    {
+      emit,
+      timeoutMs,
+      cwd: PROJECT_ROOT,
+      env: { ...process.env, HOME: process.env.HOME ?? os.homedir() },
+    },
+  );
+  return interpretClaudeRun(run, timeoutMs);
 }
+
+/** Map a finished CLI run to a GenerationResult. */
+export function interpretClaudeRun(run: CliRunResult, timeoutMs: number): GenerationResult {
+  const fullOutput = run.output;
+
+  if (run.spawnError) {
+    return { ok: false, error: `Failed to start Claude CLI: ${run.spawnError}`, unavailable: true };
+  }
+
+  // A timed-out run is never saved, even with partial output: a truncated
+  // report could pass the frontmatter checks and publish half an analysis.
+  if (run.timedOut) {
+    const limit = timeoutMs >= 60_000 ? `${Math.round(timeoutMs / 60_000)} minutes` : `${Math.round(timeoutMs / 1000)}s`;
+    return {
+      ok: false,
+      error: `Claude CLI timed out after ${limit} and was killed; ${fullOutput.trim().length} chars of partial output discarded.`,
+      unavailable: true,
+    };
+  }
+
+  // Detect auth failure
+  if (fullOutput.includes("Not logged in") || fullOutput.includes("Please run /login")) {
+    return {
+      ok: false,
+      error: `Claude CLI is not authenticated. Run this once in your terminal:\n\n"${CLAUDE_BINARY}" login`,
+      unavailable: true,
+    };
+  }
+
+  // Detect rate/session limit — otherwise the limit message gets saved as a "report"
+  // Only treat short outputs as a limit notice — a full commodity report can
+  // legitimately mention "rate limit" (e.g. policy-rate limits) in its body.
+  if (fullOutput.trim().length < 2000 && /hit your (usage|session) limit|usage limit reached|rate limit/i.test(fullOutput)) {
+    const resetMatch = fullOutput.match(/resets?[^\n]*/i);
+    const resetHint = resetMatch ? ` (${resetMatch[0].trim()})` : "";
+    return { ok: false, error: `Claude CLI usage limit reached${resetHint}.`, unavailable: true };
+  }
+
+  if (run.code !== 0 && fullOutput.trim() === "") {
+    return { ok: false, error: `Claude CLI exited with code ${run.code}`, unavailable: true };
+  }
+
+  // A clean exit with (near-)empty output is still a failure — observed
+  // overnight: exit 0 with ~nothing on stdout produced a 17-byte stub
+  // report. Report unavailable so "auto" falls through to Nemotron.
+  if (fullOutput.trim().length < 500) {
+    return {
+      ok: false,
+      error: `Claude CLI exited ${run.code ?? 0} but produced no report (${fullOutput.trim().length} chars)`,
+      unavailable: true,
+    };
+  }
+
+  // Record the model the CLI actually used. When the stream reported none, the
+  // run used whatever the CLI's configured default was at the time.
+  return { ok: true, output: fullOutput, generatedBy: `claude-code:${run.model ?? "cli-default"}` };
+}
+
+/** Error for when Claude failed and the OpenRouter fallback can't run because
+ *  OPENROUTER_API_KEY isn't set. Returns null when the key is present. */
+export function missingFallbackKeyError(claudeError: string, env: EnvLike = process.env): string | null {
+  if (env.OPENROUTER_API_KEY) return null;
+  return `Claude CLI failed (${claudeError}) and the Nemotron fallback could not run because OPENROUTER_API_KEY is not set. Add OPENROUTER_API_KEY to web/.env.local, or fix the Claude CLI error and retry.`;
+}
+
 
 /**
  * The free Nemotron endpoint fails transiently a few percent of the time

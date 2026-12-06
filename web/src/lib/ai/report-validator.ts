@@ -100,7 +100,10 @@ export function validateReportIntegrity(
     });
   }
 
-  if (ctx.type !== "stock") return violations; // remaining rules are equity-specific; commodity numbers are code-stamped
+  if (ctx.type !== "stock") {
+    violations.push(...validateCommoditySpot(content, ctx.price ?? null));
+    return violations; // remaining rules are equity-specific; commodity numbers are code-stamped
+  }
 
   // ── §12: no invented EPS-vs-consensus tables ─────────────────────────────
   const earnings = section(content, 12);
@@ -224,6 +227,72 @@ export function validateReportIntegrity(
   }
 
   return violations;
+}
+
+/** Max relative gap between a report's stated spot and the injected live spot.
+ *  The prompt hands the model the exact figure, so anything beyond rounding or
+ *  a stale intraday tick (a few %) means the model invented or recalled it. */
+export const SPOT_TOLERANCE = 0.05;
+
+/** Frontmatter keys that carry the AUD spot for a commodity report. Brent/WTI
+ *  keys are deliberately excluded: OIL's live feed is WTI, so a correct Brent
+ *  figure would legitimately differ by more than the tolerance. */
+const SPOT_KEYS = ["spotPrice", "spotPriceAUD"] as const;
+
+/**
+ * Commodity spot anchor: the live spot (AUD per unit) is fetched and injected
+ * into the prompt, so a stated spot that deviates materially from it is a
+ * fabrication. Checks the frontmatter spot fields and an explicit spot
+ * statement in the VERDICT block (before the first "## " heading).
+ */
+function validateCommoditySpot(content: string, liveSpot: number | null): IntegrityViolation[] {
+  if (liveSpot == null || !(liveSpot > 0)) return [];
+  const out: IntegrityViolation[] = [];
+  const deviates = (v: number) => Math.abs(v - liveSpot) / liveSpot > SPOT_TOLERANCE;
+  const pct = (v: number) => `${(((v - liveSpot) / liveSpot) * 100).toFixed(1)}%`;
+
+  let data: Record<string, unknown> = {};
+  try {
+    data = matter(content).data;
+  } catch {
+    // Unparseable frontmatter is already reported above.
+  }
+
+  const stated = SPOT_KEYS.filter((k) => data[k] != null);
+  for (const key of stated) {
+    const v = Number(data[key]);
+    if (!Number.isFinite(v) || deviates(v)) {
+      out.push({
+        severity: "error",
+        rule: "spot-anchor-mismatch",
+        detail: `Frontmatter ${key} is ${String(data[key])} but the live spot injected into the prompt is ${liveSpot.toFixed(4)} AUD per unit${Number.isFinite(v) ? ` (${pct(v)} off)` : ""}. Use the supplied live spot exactly.`,
+      });
+    }
+  }
+
+  const body = content.replace(/^---\n[\s\S]*?\n---\n/, "");
+  const verdictEnd = body.search(/^##\s/m);
+  const verdict = verdictEnd === -1 ? body : body.slice(0, verdictEnd);
+  const m = verdict.match(/\bspot(?:\s+price)?\s*(?:of|at|is|:|=)?\s*(?:\*\*)?\s*(?:AUD|A\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+  if (m) {
+    const cited = Number(m[1].replace(/,/g, ""));
+    if (Number.isFinite(cited) && deviates(cited)) {
+      out.push({
+        severity: "error",
+        rule: "spot-anchor-mismatch",
+        detail: `VERDICT cites spot A$${m[1]} but the live spot injected into the prompt is A$${liveSpot.toFixed(4)} (${pct(cited)} off).`,
+      });
+    }
+  }
+
+  if (stated.length === 0 && !m) {
+    out.push({
+      severity: "warning",
+      rule: "missing-spot",
+      detail: "A live spot was supplied but the report states no spotPrice in its frontmatter.",
+    });
+  }
+  return out;
 }
 
 /** Feedback block appended to the prompt for the single regeneration retry. */

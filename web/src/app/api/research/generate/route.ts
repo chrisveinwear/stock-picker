@@ -41,6 +41,7 @@ import {
   generateWithClaudeCli,
   generateWithOpenRouter,
   inlineReferenceDoc,
+  missingFallbackKeyError,
   OPENROUTER_MODEL,
   type GenerationResult,
   type ReportProvider,
@@ -63,13 +64,25 @@ function today(): string {
  * Live spot price for a physical commodity, as a prompt instruction. Without
  * this the model anchors on the previous report's stale spot. Returns "" when
  * the commodity has no Yahoo symbol (the model then falls back to news context).
+ * `spotAud` is the same figure as a number, so the validator and MOS can use
+ * the fetched spot rather than whatever the model wrote back.
  */
-async function fetchCommoditySpot(ticker: string, fx: FxRate): Promise<string> {
+async function fetchCommoditySpot(
+  ticker: string,
+  fx: FxRate,
+): Promise<{ prompt: string; spotAud: number | null; spotDate: string | null }> {
   const history = await getCommodityPriceHistory(ticker, "1mo", "usd").catch(() => []);
   const spot = history.at(-1);
   const conversion = `FX source: ${FX_SOURCE}, 1 USD = ${fx.rate} AUD on ${fx.date}.`;
-  if (!spot) return `\n\n${conversion} Current spot unavailable. Omit the current spot field.`;
-  return `\n\n${conversion} Latest market price on ${spot.date}: A$${(spot.close * fx.rate).toFixed(4)} per unit (US$${spot.close}). Use the AUD value for spotPrice, spotPriceAUD and narrative comparisons.`;
+  if (!spot || !(spot.close > 0)) {
+    return { prompt: `\n\n${conversion} Current spot unavailable. Omit the current spot field.`, spotAud: null, spotDate: null };
+  }
+  const spotAud = Number((spot.close * fx.rate).toFixed(4));
+  return {
+    prompt: `\n\n${conversion} Latest market price on ${spot.date}: A$${spotAud.toFixed(4)} per unit (US$${spot.close}). Use the AUD value for spotPrice, spotPriceAUD and narrative comparisons.`,
+    spotAud,
+    spotDate: String(spot.date),
+  };
 }
 function formatCommodityValuationForPrompt(v: CommodityValuationResult): string {
   const u = v.currency; // unit, e.g. USD/oz
@@ -177,6 +190,9 @@ function saveReportToDB(
   generatedBy: string,
   history: ReportSnapshot[],
   rateToAud: number,
+  /** Live spot fetched by the route (AUD per unit). MOS is measured against
+   *  this, never against the spot the model wrote into the frontmatter. */
+  liveSpot: number | null,
 ) {
   const { data } = matter(content);
 
@@ -235,10 +251,10 @@ function saveReportToDB(
 
 
   const central = codeThresholds?.fairValue ?? midpointIv(ivLow,ivHigh);
-  const price = data.spotPrice ?? data.spotPriceBrent ?? data.spotPriceWTI ?? null;
-  const mosLive = marginOfSafetyPct(central,price);
-  const marginOfSafety =
-    mosLive != null ? Number(mosLive.toFixed(1)) : data.marginOfSafety ?? null;
+  // No live spot → no MOS. Falling back to the model's spotPrice or its own
+  // marginOfSafety would publish an unverified number as if it were measured.
+  const mosLive = marginOfSafetyPct(central, liveSpot);
+  const marginOfSafety = mosLive != null ? Number(mosLive.toFixed(1)) : null;
 
   db.insert(researchReports)
     .values({
@@ -426,7 +442,8 @@ export async function POST(req: NextRequest) {
     console.error("[valuation] engine failed:", error);
   }
   const codeThresholds = deriveCodeThresholds(valuation);
-  const marketContext = (await fetchCommoditySpot(asxTicker, commodityFx)) + valuationContext;
+  const liveSpot = await fetchCommoditySpot(asxTicker, commodityFx);
+  const marketContext = liveSpot.prompt + valuationContext;
   const prompt = buildPrompt(asxTicker, type, name?.trim(), newsContext, historyContext, marketContext);
   const encoder = new TextEncoder();
 
@@ -478,6 +495,17 @@ export async function POST(req: NextRequest) {
             if (result.ok) return result;
 
             const hasNext = i < providerChain.length - 1;
+            // Say plainly when the fallback can't run, instead of announcing
+            // a fallback that then fails on the missing key.
+            const keyError =
+              p === "claude" && hasNext && providerChain[i + 1] === "nemotron"
+                ? missingFallbackKeyError(result.error)
+                : null;
+            if (keyError) {
+              console.error(`[generate] ${keyError}`);
+              emit(`\n\n__ERROR__:${keyError}`);
+              return null;
+            }
             if (result.unavailable && hasNext) {
               console.error(`[generate] ${p} unavailable — falling back:`, result.error);
               emit(`\n\n⚠ ${result.error}\n→ Falling back to ${OPENROUTER_MODEL} via OpenRouter…\n\n`);
@@ -507,7 +535,7 @@ export async function POST(req: NextRequest) {
           violations = validateReportIntegrity(extractReport(result.output), {
             type,
             technicals: null,
-            price: null,
+            price: liveSpot.spotAud,
           });
           const errors = violations.filter((v) => v.severity === "error");
           if (errors.length === 0) break;
@@ -580,6 +608,14 @@ export async function POST(req: NextRequest) {
             parsed.data.fxDate = commodityFx.date;
             parsed.data.fxSource = FX_SOURCE;
           }
+          // Stamp the fetched spot over whatever the model wrote, so the page
+          // and the DB MOS agree. A deviating model figure is already recorded
+          // in integrityFlags by the validator.
+          if (liveSpot.spotAud != null) {
+            parsed.data.spotPrice = liveSpot.spotAud;
+            parsed.data.spotPriceAUD = liveSpot.spotAud;
+            parsed.data.spotDate = liveSpot.spotDate;
+          }
           reportContent = matter.stringify(parsed.content, parsed.data);
           // Stamp code-authoritative valuation fields into the frontmatter so the
           // model IV, version and divergence are recorded by the system (not left
@@ -638,7 +674,7 @@ export async function POST(req: NextRequest) {
             { path: filePath, content: reportContent.trim() },
             { path: filePath.replace(/\.md$/, ".valuation.json"), content: sidecar && JSON.stringify(sidecar, null, 2) },
           ], publish => getDb().transaction(() => {
-            saveReportToDB(asxTicker, filePath, reportContent, codeThresholds, generatedBy, history, 1);
+            saveReportToDB(asxTicker, filePath, reportContent, codeThresholds, generatedBy, history, 1, liveSpot.spotAud);
             publish();
           }, { behavior: "immediate" }));
 
