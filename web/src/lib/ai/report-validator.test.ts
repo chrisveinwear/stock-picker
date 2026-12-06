@@ -48,7 +48,7 @@ describe("validateReportIntegrity — price-anchor-mismatch false positives", ()
     expect(violations.map((v) => v.rule)).not.toContain("price-anchor-mismatch");
   });
 
-  it("still flags a genuine price mismatch", () => {
+  it("still flags a genuine price mismatch (stock)", () => {
     const content = `**VERDICT — WATCH.** Current price AUD 10.00 sits against fair value.\n\n## PART A`;
     const violations = validateReportIntegrity(content, { type: "stock", price: 15.0 });
     expect(violations.map((v) => v.rule)).toContain("price-anchor-mismatch");

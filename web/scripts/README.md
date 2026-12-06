@@ -24,9 +24,13 @@ and unresolved errors. Logs are in `web/scripts/refresh-due.log`,
 
 From `web/`, preview the research queue with
 `node --import tsx scripts/refresh-due.ts --weekly --dry-run`.
-On another Mac, update the plist paths to its checkout and Node binary before
-installing them under `~/Library/LaunchAgents` and loading them with
-`launchctl bootstrap gui/$(id -u) <plist>`.
+The plists in `scripts/` are templates: launchd needs absolute paths, so they
+hold `__WEB_DIR__`, `__NODE_BIN__` and `__NODE_DIR__` placeholders instead of a
+particular user's checkout. Install them with `scripts/install-launchd.sh`. It
+fills in this checkout's `web/` directory and the `node` on your PATH (override
+with `NODE_BIN=/path/to/node`), writes the results to `~/Library/LaunchAgents`
+and loads them with `launchctl bootstrap`. Re-run it after moving the checkout.
+Add `--dry-run` to print the rendered plists without installing anything.
 
 ## Manual research refresh
 

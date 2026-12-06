@@ -6,7 +6,7 @@
 # upgrade that re-enables it, or a corrupted .next/cache).
 set -euo pipefail
 
-WEB_DIR="/Users/christophermccallum/Personal-Vibe-Coding/Github/stock-picker/web"
+WEB_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DEV_CACHE="$WEB_DIR/.next/dev"
 THRESHOLD_KB=$((400 * 1024)) # 400MB
 AGENT_LABEL="com.stockpicker.webdev"

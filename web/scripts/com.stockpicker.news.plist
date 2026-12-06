@@ -6,17 +6,17 @@
 	<string>com.stockpicker.news</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/opt/homebrew/bin/node</string>
+		<string>__NODE_BIN__</string>
 		<string>--import</string>
 		<string>tsx</string>
 		<string>scripts/refresh-news.ts</string>
 	</array>
 	<key>WorkingDirectory</key>
-	<string>/Users/christophermccallum/Personal-Vibe-Coding/Github/stock-picker/web</string>
+	<string>__WEB_DIR__</string>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
-		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<string>__NODE_DIR__:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
 	</dict>
 	<key>StartCalendarInterval</key>
 	<array>
@@ -30,8 +30,8 @@
 	<key>RunAtLoad</key>
 	<false/>
 	<key>StandardOutPath</key>
-	<string>/Users/christophermccallum/Personal-Vibe-Coding/Github/stock-picker/web/scripts/refresh-news.log</string>
+	<string>__WEB_DIR__/scripts/refresh-news.log</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/christophermccallum/Personal-Vibe-Coding/Github/stock-picker/web/scripts/refresh-news.log</string>
+	<string>__WEB_DIR__/scripts/refresh-news.log</string>
 </dict>
 </plist>
