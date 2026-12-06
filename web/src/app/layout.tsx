@@ -16,9 +16,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="dark">
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased bg-zinc-950 text-zinc-100 min-h-screen`}>
-        <div className="flex min-h-screen">
+        <div className="flex min-h-screen flex-col md:flex-row">
           <Nav />
-          <main className="flex-1 p-6 overflow-auto">
+          <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6">
             {children}
           </main>
         </div>

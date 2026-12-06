@@ -82,6 +82,7 @@ export default function PortfolioPage() {
   const [form, setForm] = useState({ ticker: "", companyName: "", sector: "", shares: "", avgCost: "", manualPrice: "", account: "personal" });
   const [addError, setAddError] = useState<string | null>(null);
   const [editingPrice, setEditingPrice] = useState<{ id: number; value: string } | null>(null);
+  const [addMode, setAddMode] = useState<"add" | "replace" | null>(null);
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [metals, setMetals] = useState<MetalHolding[]>([]);
@@ -143,6 +144,13 @@ export default function PortfolioPage() {
   async function handleAdd(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setAddError(null);
+    const typed = form.ticker.trim().toUpperCase();
+    const existing = holdings.find((h) => !h.hasLedger && (h.account ?? "personal") === form.account &&
+      (h.ticker === typed || h.ticker === `${typed}.AX`));
+    if (existing && !addMode) {
+      setAddError(`${existing.ticker} is already in this portfolio — choose "Add to position" or "Replace position" below.`);
+      return;
+    }
     const res = await fetch("/api/portfolio", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -151,6 +159,7 @@ export default function PortfolioPage() {
         shares: parseFloat(form.shares),
         avgCost: parseFloat(form.avgCost) || 0,
         manualPrice: form.manualPrice ? parseFloat(form.manualPrice) : null,
+        mode: existing ? addMode : undefined,
       }),
     });
     if (!res.ok) {
@@ -158,6 +167,7 @@ export default function PortfolioPage() {
       setAddError(data.error ?? "Failed to save holding.");
       return;
     }
+    setAddMode(null);
     setForm({ ticker: "", companyName: "", sector: "", shares: "", avgCost: "", manualPrice: "", account: "personal" });
     setShowAdd(false);
     load();
@@ -213,17 +223,20 @@ export default function PortfolioPage() {
     return accountTotals(byAccount[acct] ?? []).value + accountMetalsValue(acct);
   }
 
+  const unpriced = holdings.filter((h) => getPrice(h) == null);
+  const unpricedCost = unpriced.reduce((s, h) => s + (h.avgCost > 0 ? h.avgCost * h.shares : 0), 0);
+
   const accountsToShow = ACCOUNT_ORDER.filter((a) => byAccount[a]?.length || metals.some(m => (m.account ?? "personal") === a));
 
   return (
     <div className="space-y-8 max-w-5xl">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Portfolio</h1>
           <p className="text-zinc-400 text-sm mt-1">All accounts · AUD{!loading && ` · ${grand.priced} of ${grand.count} positions priced`}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={() => handleSync("515525", "personal", "My Portfolio + Super")}
             disabled={syncing !== null}
@@ -256,8 +269,17 @@ export default function PortfolioPage() {
       )}
 
       {/* Grand total summary */}
+      {!loading && unpriced.length > 0 && (
+        <p className="text-xs text-amber-400 bg-amber-950/40 border border-amber-900 rounded px-3 py-2">
+          {unpriced.length} holding{unpriced.length === 1 ? " has" : "s have"} no current price and {unpriced.length === 1 ? "is" : "are"} excluded from value and P&amp;L:{" "}
+          {unpriced.map((h) => h.ticker).join(", ")}
+          {unpricedCost > 0 && ` (cost base $${unpricedCost.toLocaleString("en-AU", { maximumFractionDigits: 0 })})`}.
+          {" "}They may be delisted, suspended or renamed — check the ticker or remove the holding.
+        </p>
+      )}
+
       {grandCost > 0 && (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {[
             { label: "Total Cost Base", value: `$${grandCost.toLocaleString("en-AU", { maximumFractionDigits: 0 })}` },
             { label: "Current Value", value: grand.priced > 0 ? `$${grandValue.toLocaleString("en-AU", { maximumFractionDigits: 0 })}` : loading ? "Loading…" : "Unavailable" },
@@ -279,6 +301,8 @@ export default function PortfolioPage() {
       {showAdd && (() => {
         const typedTicker = form.ticker.trim().toUpperCase();
         const ledgerMatch = holdings.find((h) => h.hasLedger && h.ticker === typedTicker && h.account === form.account);
+        const existingMatch = typedTicker ? holdings.find((h) => !h.hasLedger && (h.account ?? "personal") === form.account &&
+          (h.ticker === typedTicker || h.ticker === `${typedTicker}.AX`)) : undefined;
         const LOCKED_FIELDS = new Set(["shares", "avgCost"]);
         return (
         <Card className="bg-zinc-900 border-zinc-800">
@@ -316,6 +340,30 @@ export default function PortfolioPage() {
                 </p>
               )}
 
+              {existingMatch && (
+                <div className="text-xs text-amber-300 bg-amber-950/40 border border-amber-900 rounded px-3 py-2 space-y-2">
+                  <p>
+                    Already held: {existingMatch.ticker} · {existingMatch.shares.toLocaleString("en-AU", { maximumFractionDigits: 4 })} units
+                    {existingMatch.avgCost > 0 ? ` @ $${existingMatch.avgCost.toFixed(4)} avg` : ""}. What should this entry do?
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {([
+                      { value: "add", label: "Add to position (new purchase)" },
+                      { value: "replace", label: "Replace position" },
+                    ] as const).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => { setAddMode(opt.value); setAddError(null); }}
+                        className={`px-3 py-1 rounded-md border transition-colors ${addMode === opt.value ? "bg-amber-800/60 border-amber-500 text-amber-50" : "border-amber-800 text-amber-300 hover:border-amber-600"}`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Rest of the fields */}
               <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                 {[
@@ -338,6 +386,7 @@ export default function PortfolioPage() {
                         <Input
                           type={f.type ?? "text"}
                           step="0.0001"
+                          min={f.type === "number" ? (f.key === "avgCost" ? 0 : 0.0001) : undefined}
                           value={(form as Record<string, string>)[f.key]}
                           onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
                           required={f.required}
@@ -349,8 +398,8 @@ export default function PortfolioPage() {
                 })}
                 <div className="col-span-full space-y-2">
                   {addError && <p className="text-xs text-red-400">{addError}</p>}
-                  <Button type="submit" disabled={!!ledgerMatch} className="bg-zinc-700 hover:bg-zinc-600 text-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed">
-                    {ledgerMatch ? "Locked — ledger-derived" : `Add to ${form.account === "personal" ? "My Portfolio" : form.account === "super" ? "Superannuation" : "Maxwell"}`}
+                  <Button type="submit" disabled={!!ledgerMatch || (!!existingMatch && !addMode)}className="bg-zinc-700 hover:bg-zinc-600 text-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed">
+                    {ledgerMatch ? "Locked — ledger-derived" : existingMatch ? (addMode === "replace" ? "Replace position" : addMode === "add" ? "Add to position" : "Choose add or replace") : `Add to ${form.account === "personal" ? "My Portfolio" : form.account === "super" ? "Superannuation" : "Maxwell"}`}
                   </Button>
                 </div>
               </div>
@@ -403,14 +452,15 @@ export default function PortfolioPage() {
                 const con = consensus[h.ticker];
                 return (
                   <div key={h.id} className="p-4 rounded-lg border border-zinc-800 bg-zinc-900">
-                    <div className="flex items-start justify-between">
-                    <div>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold">{h.ticker}</span>
                         {h.companyName && <span className="text-zinc-400 text-sm">{h.companyName}</span>}
                         {h.sector && <span className="text-zinc-500 text-xs">{h.sector}</span>}
                         {isManual && <span className="text-xs text-amber-500 bg-amber-950 px-1.5 py-0.5 rounded">manual price</span>}
                         {h.hasLedger && <span className="text-xs text-blue-400 bg-blue-950 px-1.5 py-0.5 rounded">🔒 ledger-derived</span>}
+                        {price == null && !loading && <span className="text-xs text-amber-400 bg-amber-950 px-1.5 py-0.5 rounded">no price</span>}
                       </div>
                       <p className="text-zinc-500 text-xs mt-0.5">
                         {h.shares.toLocaleString("en-AU", { maximumFractionDigits: 4 })} units
@@ -449,7 +499,7 @@ export default function PortfolioPage() {
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-5 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
                       {price != null && <div className="text-right"><p className="text-xs text-zinc-400">Price</p><p className="font-medium">${price.toFixed(isManual ? 4 : 2)}</p></div>}
                       {cost != null && <div className="text-right"><p className="text-xs text-zinc-400">Cost</p><p className="font-medium">${cost.toLocaleString("en-AU", { maximumFractionDigits: 0 })}</p></div>}
                       {value != null && <div className="text-right"><p className="text-xs text-zinc-400">Value</p><p className="font-medium">${value.toLocaleString("en-AU", { maximumFractionDigits: 0 })}</p></div>}
@@ -552,7 +602,7 @@ export default function PortfolioPage() {
                         {acctMetals.reduce((s, m) => s + m.ounces, 0).toFixed(4)} oz · {acctMetals.length} holding{acctMetals.length !== 1 ? "s" : ""} · View details →
                       </p>
                     </div>
-                    <div className="flex items-center gap-5 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
                       {mc > 0 && <div className="text-right"><p className="text-xs text-zinc-400">Cost</p><p className="font-medium">${mc.toLocaleString("en-AU", { maximumFractionDigits: 0 })}</p></div>}
                       {mv > 0 && <div className="text-right"><p className="text-xs text-zinc-400">Value</p><p className="font-medium">${mv.toLocaleString("en-AU", { maximumFractionDigits: 0 })}</p></div>}
                       {mPnlPct != null && <div className="text-right"><p className="text-xs text-zinc-400">P&L</p><p className={`font-medium ${mPnlPct >= 0 ? "text-emerald-400" : "text-red-400"}`}>{mPnlPct >= 0 ? "+" : ""}{mPnlPct.toFixed(1)}%</p></div>}

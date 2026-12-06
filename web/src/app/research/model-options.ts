@@ -5,13 +5,13 @@ export type ReportProvider = "auto" | "claude" | "nemotron";
 
 export const MODEL_OPTIONS: { value: ReportProvider; label: string; detail: string }[] = [
   { value: "auto", label: "Auto", detail: "Claude, falls back to Nemotron if unavailable" },
-  { value: "claude", label: "Claude Opus", detail: "claude-opus-4-8 via Claude Code CLI" },
+  { value: "claude", label: "Claude", detail: "Claude Code CLI (uses your CLI's default model)" },
   { value: "nemotron", label: "Nemotron (free)", detail: "Nemotron 3 Ultra via OpenRouter" },
 ];
 
 export function providerRunningLabel(provider: ReportProvider): string {
   return provider === "claude"
-    ? "claude-opus-4-8"
+    ? "Claude Code CLI"
     : provider === "nemotron"
     ? "nemotron-3-ultra (free)"
     : "auto (claude → nemotron)";

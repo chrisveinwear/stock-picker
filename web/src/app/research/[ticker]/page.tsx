@@ -71,7 +71,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
 
   return (
     <div className="max-w-3xl space-y-6">
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold">{fm.ticker ?? decodedTicker}</h1>
@@ -86,7 +86,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
           <p className="text-zinc-500 text-sm mt-0.5">Report date: {fm.reportDate ?? fm.date}</p>
         </div>
         {displayPrice && (
-          <div className="text-right">
+          <div className="sm:text-right">
             <p className="text-2xl font-bold">${displayPrice.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{priceUnit ? ` ${priceUnit}` : ""}</p>
             {!isCommodity && quote?.changePercent != null && (
               <p className={`text-sm ${quote.changePercent >= 0 ? "text-emerald-400" : "text-red-400"}`}>
@@ -106,7 +106,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
       </p>}
 
       {!mismatch && (ivLow != null || ivHigh != null || amounts.fairValue != null) && (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {ivLow != null && ivHigh != null && (
             <Card className="bg-zinc-900 border-zinc-800">
               <CardContent className="pt-4">
@@ -199,7 +199,12 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
       )}
 
       <article className="prose prose-invert prose-zinc max-w-none prose-headings:text-zinc-100 prose-p:text-zinc-300 prose-li:text-zinc-300 prose-strong:text-zinc-100 prose-code:text-zinc-200 prose-pre:bg-zinc-900 prose-hr:border-zinc-700 prose-table:w-full prose-thead:border-zinc-700 prose-tr:border-zinc-800 prose-th:text-zinc-300 prose-th:font-semibold prose-th:px-3 prose-th:py-2 prose-td:text-zinc-400 prose-td:px-3 prose-td:py-2">
-        <MDXRemote source={latest.content} options={{ mdxOptions: { format: "md", remarkPlugins: [remarkGfm] } }} />
+        <MDXRemote
+          source={latest.content}
+          options={{ mdxOptions: { format: "md", remarkPlugins: [remarkGfm] } }}
+          // Wide report tables scroll inside their own box instead of widening the page on phones.
+          components={{ table: (props) => <div className="overflow-x-auto"><table {...props} /></div> }}
+        />
       </article>
 
       <div className="pt-4 flex items-center justify-between">

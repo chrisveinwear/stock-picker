@@ -118,6 +118,7 @@ export default function SettingsPage() {
             <Input value={scope} onChange={e => setScope(e.target.value)} list="assumption-scopes" className="mt-1 w-60" />
             <datalist id="assumption-scopes">{[...new Set(["global",...data.overrides.map(o => o.scope)])].map(s => <option key={s} value={s}/>)}</datalist>
           </label>
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-zinc-500 border-b border-zinc-800">
@@ -132,6 +133,7 @@ export default function SettingsPage() {
               {Object.entries(data.defaults).map(([keyName,def]) => renderRow({scope,keyName,def}))}
             </tbody>
           </table>
+          </div>
         </CardContent>
       </Card>
 
@@ -150,6 +152,7 @@ export default function SettingsPage() {
           <p className="text-[11px] text-zinc-500 mb-3 font-mono">
             unit {String(cdef.unit ?? "?")} · thesis {String(cdef.thesis ?? "?")}
           </p>
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-zinc-500 border-b border-zinc-800">
@@ -164,6 +167,7 @@ export default function SettingsPage() {
               {COMMODITY_NUMERIC.filter(k => typeof cdef[k] === "number").map(keyName => renderRow({scope:commodity,keyName,def:cdef[keyName] as number}))}
             </tbody>
           </table>
+          </div>
         </CardContent>
       </Card>
     </div>

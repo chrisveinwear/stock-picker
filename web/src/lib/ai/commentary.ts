@@ -89,6 +89,19 @@ export async function modelCatalog(): Promise<ModelCatalog> {
   return { models, status };
 }
 
+// Optional `opencode run` flags differ between CLI builds: the bundled
+// ~/.opencode build accepts --standalone/--archived, while Homebrew 1.19.x
+// rejects them and every request fails. Probe the help text once and pass
+// only the flags this binary understands.
+let runFlagSupport: Promise<{ standalone: boolean; archived: boolean }> | null = null;
+function openCodeRunFlags() {
+  runFlagSupport ??= exec(cliPath(), ["run", "--help"], { timeout: 9000, cwd: tmpdir() })
+    .then(({ stdout, stderr }) => `${stdout}\n${stderr}`)
+    .catch((error: { stdout?: string; stderr?: string }) => `${error.stdout ?? ""}\n${error.stderr ?? ""}`)
+    .then(help => ({ standalone: /--standalone\b/.test(help), archived: /--archived\b/.test(help) }));
+  return runFlagSupport;
+}
+
 async function freeOpenCode(id: string, prompt: string) {
   const dir = await mkdtemp(join(tmpdir(), "research-commentary-"));
   try {
@@ -97,8 +110,9 @@ async function freeOpenCode(id: string, prompt: string) {
       permissions: [{ action: "*", resource: "*", effect: "deny" }],
       policies: [{ action: "tool.use", resource: "*", effect: "deny" }],
     }));
-    const args = ["run", "--standalone", "--model", id, "--format", "json",
-      "--title", "Research commentary", "--archived", prompt];
+    const flags = await openCodeRunFlags();
+    const args = ["run", ...(flags.standalone ? ["--standalone"] : []), "--model", id, "--format", "json",
+      "--title", "Research commentary", ...(flags.archived ? ["--archived"] : []), prompt];
     const { stdout, failed } = await exec(cliPath(), args, {
       cwd: dir, timeout, maxBuffer: 2_000_000, killSignal: "SIGKILL",
     }).then(({ stdout }) => ({ stdout, failed: false }))
@@ -110,7 +124,10 @@ async function freeOpenCode(id: string, prompt: string) {
       freeQuotaReset = Date.now() + delay;
       throw new FreeQuotaError("OpenCode free quota reached.");
     }
-    if (failed || failure) throw new Error("OpenCode request failed");
+    if (failed || failure) {
+      const detail = failure?.message ?? failure?.type ?? (stdout.trim() ? stdout.trim().slice(-160) : "no output");
+      throw new Error(`OpenCode request failed (${detail})`);
+    }
     return events.filter(e => e.type === "text").map(e => e.part?.text ?? e.text).join("\n");
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
@@ -182,13 +199,21 @@ export async function commentary(options: CommentaryOptions, source: string, kin
           continue;
         }
         if (paragraph && !paragraph.includes("<think>")) return { model: model.id, text: paragraph.slice(0, 5000) };
+        failures.push(`${model.label}: returned an empty or unfinished reply.`);
+      } else {
+        failures.push(`${model.label}: returned no text.`);
       }
     } catch (error) {
-      if (error instanceof LocalMemoryError) failures.push(`${model.label}: ${error.message}`);
       if (error instanceof FreeQuotaError) {
         failures.push(error.message);
         break;
       }
+      // Record every failure — previously only memory errors were kept, so a
+      // timeout or provider error left the report saying just "did not return
+      // a summary" with nothing in the logs to diagnose it.
+      const reason = error instanceof Error ? error.message : String(error);
+      failures.push(`${model.label}: ${reason.slice(0, 200)}`);
+      console.error(`[commentary] ${model.id} failed:`, reason);
     }
   }
   if (failures.length) return { status: failures.join(" · ") };

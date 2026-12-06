@@ -139,7 +139,7 @@ export default async function DashboardPage() {
       )}
 
       {/* ── Grand total ──────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card className="bg-zinc-900 border-zinc-800 col-span-1">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs text-zinc-400 font-medium uppercase tracking-wide">Total Value — All Portfolios</CardTitle>
@@ -331,10 +331,10 @@ export default async function DashboardPage() {
           <h2 className="font-semibold text-zinc-100">Investment Pipeline</h2>
           <span className="text-xs text-zinc-500">Watchlist → Buy Zone → Action Alerts</span>
         </div>
-        <div className="flex items-stretch gap-2">
+        <div className="flex flex-col items-stretch gap-2 sm:flex-row">
 
           {/* Stage 1 — Watchlist */}
-          <Link href="/watchlist" className="flex-1 block">
+          <Link href="/picks" className="flex-1 block">
             <div className="h-full rounded-lg bg-zinc-900 border border-zinc-700 p-4 hover:border-zinc-500 transition-colors">
               <p className="text-xs text-zinc-500 uppercase tracking-wide font-medium mb-2">👁 Watchlist</p>
               <p className="text-3xl font-bold">{allWatchItems.length}</p>
@@ -343,7 +343,7 @@ export default async function DashboardPage() {
           </Link>
 
           {/* Arrow */}
-          <div className="flex items-center text-zinc-600 text-xl px-1 shrink-0">→</div>
+          <div className="hidden items-center text-zinc-600 text-xl px-1 shrink-0 sm:flex">→</div>
 
           {/* Stage 2 — Buy Zone */}
           <Link href="/watchlist" className="flex-1 block">
@@ -357,7 +357,7 @@ export default async function DashboardPage() {
           </Link>
 
           {/* Arrow */}
-          <div className="flex items-center text-zinc-600 text-xl px-1 shrink-0">→</div>
+          <div className="hidden items-center text-zinc-600 text-xl px-1 shrink-0 sm:flex">→</div>
 
           {/* Stage 3 — Action Alerts: live in-zone count from the same source as
               the Action Alerts page (was the unrelated manual stock_picks count) */}
@@ -409,7 +409,7 @@ export default async function DashboardPage() {
         <Card className="bg-zinc-900 border-zinc-800">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-sm">Watchlist</CardTitle>
-            <Link href="/watchlist" className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">View all →</Link>
+            <Link href="/picks" className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">View all →</Link>
           </CardHeader>
           <CardContent>
             {allWatchItems.length === 0 ? (
@@ -417,7 +417,7 @@ export default async function DashboardPage() {
             ) : (
               <div className="space-y-1">
                 {allWatchItems.slice(0, 6).map((w) => (
-                  <Link key={w.id} href="/watchlist" className="flex items-center justify-between p-2 rounded hover:bg-zinc-800 transition-colors">
+                  <Link key={w.id} href="/picks"className="flex items-center justify-between p-2 rounded hover:bg-zinc-800 transition-colors">
                     <div>
                       <span className="font-medium text-sm">{w.ticker}</span>
                       {w.companyName && <span className="text-zinc-500 text-xs ml-2">{w.companyName}</span>}

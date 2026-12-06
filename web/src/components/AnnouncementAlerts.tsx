@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
+import { ThesisNote, thesisBadgeClass } from "@/components/thesis-note";
 
 type Announcement = {
   id: number;
@@ -61,8 +62,10 @@ export default function AnnouncementAlerts() {
   return (
     <section className="space-y-3">
       <div className="flex items-center gap-2">
-        <h2 className="font-semibold text-zinc-100">📰 Material Announcements</h2>
-        <span className="text-xs text-zinc-500">{items.length} price-sensitive item{items.length !== 1 ? "s" : ""}</span>
+        <h2 className="font-semibold text-zinc-100">📰 Material News</h2>
+        <span className="text-xs text-zinc-500" title="High-impact or thesis-relevant news, as classified by AI — not ASX price-sensitive announcements">
+          {items.length} high-impact or thesis-relevant item{items.length !== 1 ? "s" : ""}
+        </span>
       </div>
 
       <div className="space-y-2">
@@ -81,7 +84,7 @@ export default function AnnouncementAlerts() {
                       </span>
                     )}
                     {a.thesisFlag && (
-                      <span className="text-[10px] border border-red-500/40 text-red-300 bg-red-500/10 rounded px-1.5 py-0.5">
+                      <span className={`text-[10px] border rounded px-1.5 py-0.5 ${thesisBadgeClass(a.sentiment)}`}>
                         thesis
                       </span>
                     )}
@@ -97,7 +100,7 @@ export default function AnnouncementAlerts() {
                     )}
                   </p>
                   {a.aiSummary && <p className="text-xs text-zinc-500 mt-0.5">{a.aiSummary}</p>}
-                  {a.thesisFlag && a.thesisNote && <p className="text-xs text-red-300/80 mt-0.5">⚠ {a.thesisNote}</p>}
+                  {a.thesisFlag && a.thesisNote && <ThesisNote note={a.thesisNote} sentiment={a.sentiment} className="text-xs" />}
                 </div>
                 <button
                   onClick={() => dismiss(a.id)}

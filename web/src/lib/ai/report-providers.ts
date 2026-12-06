@@ -89,7 +89,10 @@ export function generateWithClaudeCli(
         // reference), but mutating tools are blocked — observed runs otherwise
         // wander off editing report files themselves (source of reportDate
         // drift and 20-minute generations).
-        "--disallowedTools", "Write,Edit,NotebookEdit,Bash",
+        // Network and sub-agent tools are blocked too: the prompt embeds fetched
+        // news text, so a tool-enabled run would let injected text in an
+        // article trigger fetches. Live context is supplied in the prompt.
+        "--disallowedTools", "Write,Edit,NotebookEdit,Bash,WebFetch,WebSearch,Task,Agent",
         "--print",
         prompt,
       ],
@@ -148,7 +151,9 @@ export function generateWithClaudeCli(
       }
 
       // Detect rate/session limit — otherwise the limit message gets saved as a "report"
-      if (/hit your (usage|session) limit|usage limit reached|rate limit/i.test(fullOutput)) {
+      // Only treat short outputs as a limit notice — a full commodity report can
+      // legitimately mention "rate limit" (e.g. policy-rate limits) in its body.
+      if (fullOutput.trim().length < 2000 && /hit your (usage|session) limit|usage limit reached|rate limit/i.test(fullOutput)) {
         const resetMatch = fullOutput.match(/resets?[^\n]*/i);
         const resetHint = resetMatch ? ` (${resetMatch[0].trim()})` : "";
         resolve({

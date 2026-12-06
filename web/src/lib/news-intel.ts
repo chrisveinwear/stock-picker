@@ -12,6 +12,7 @@ import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { newsItems, newsFetchState, portfolioHoldings, researchReports, stockPicks } from "@/db/schema";
 import { fetchRecentNews } from "@/lib/news-fetcher";
+import { reportCompanyNames } from "@/lib/display-name";
 import { classifyNews, classifierAvailable, type ClassifyInput, type NewsClassification } from "@/lib/ai/classifier";
 
 // First run / long absence: never look back further than this.
@@ -37,11 +38,12 @@ const IMPACT_RANK: Record<string, number> = { high: 3, medium: 2, low: 1 };
 export function heldEquityTickers(): { ticker: string; companyName: string | null }[] {
   const db = getDb();
   const holdings = db.select().from(portfolioHoldings).all();
+  const reportNames = reportCompanyNames(db);
   const seen = new Map<string, string | null>();
   for (const h of holdings) {
     if (!h.ticker.endsWith(".AX")) continue; // skip managed funds / super codes
     const ticker = trackedSymbol(h.ticker);
-    if (ticker && !seen.has(ticker)) seen.set(ticker, h.companyName);
+    if (ticker && !seen.has(ticker)) seen.set(ticker, reportNames.get(h.ticker) ?? h.companyName);
   }
   return [...seen.entries()].map(([ticker, companyName]) => ({ ticker, companyName }));
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
+import { ThesisNote } from "@/components/thesis-note";
 
 type DigestItem = {
   id: number;
@@ -150,7 +151,7 @@ export default function NewsDigestPanel() {
                           <span className="text-zinc-600"> · {fmtDate(it.publishedAt)}</span>
                           {it.aiSummary && <p className="text-zinc-500 mt-0.5">{it.aiSummary}</p>}
                           {it.thesisFlag && it.thesisNote && (
-                            <p className="text-red-300/80 mt-0.5">⚠ {it.thesisNote}</p>
+                            <ThesisNote note={it.thesisNote} sentiment={it.sentiment} />
                           )}
                         </div>
                       </div>

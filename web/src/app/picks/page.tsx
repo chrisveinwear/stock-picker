@@ -155,26 +155,31 @@ export default function ActionAlertsPage() {
               <Card key={a.ticker} className={`border transition-colors ${zoneStyles[a.zone]}`}>
                 <CardContent className="pt-4 pb-5">
                   {/* Header row */}
-                  <div className="flex items-start justify-between mb-4">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between mb-4">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <Link href={`/research/${encodeURIComponent(a.ticker)}`} className="font-semibold hover:text-zinc-300 transition-colors">
                           {a.ticker}
                         </Link>
                         {a.companyName && <span className="text-zinc-400 text-sm">{a.companyName}</span>}
-                        <Badge className={`text-xs ${zoneBadge[a.zone]}`}>
-                          {a.zone === "buy" ? "Buy Zone" : a.zone === "sell" ? "Sell Zone" : a.zone === "hold" ? "Hold" : "—"}
-                        </Badge>
+                        {/* Zone = where today's live price sits vs the thresholds;
+                            verdict = the report's call when it was written. They
+                            can legitimately differ, so label both explicitly. */}
+                        {(a.zone === "buy" || a.zone === "sell" || a.zone === "hold") && (
+                          <Badge className={`text-xs ${zoneBadge[a.zone]}`} title="Where today's price sits against the report's buy/sell thresholds">
+                            Price: {a.zone === "buy" ? "Buy zone" : a.zone === "sell" ? "Sell zone" : "Hold zone"}
+                          </Badge>
+                        )}
                         {a.verdict && (
-                          <Badge className={`text-xs capitalize ${verdictBadge[a.verdict] ?? "bg-zinc-700 text-zinc-300"}`}>
-                            {a.verdict}
+                          <Badge className={`text-xs ${verdictBadge[a.verdict] ?? "bg-zinc-700 text-zinc-300"}`} title={`The report's verdict as of ${a.reportDate ?? "its date"}`}>
+                            Report: {a.verdict.charAt(0).toUpperCase() + a.verdict.slice(1)}
                           </Badge>
                         )}
                       </div>
                       <p className="text-zinc-500 text-xs mt-0.5">{a.reportDate ? `Report: ${a.reportDate}` : "Manual target"}</p>
                     </div>
 
-                    <div className="text-right shrink-0 ml-4">
+                    <div className="shrink-0 sm:ml-4 sm:text-right">
                       {a.currentPrice != null ? (
                         <>
                           <p className="text-lg font-bold">{fmt(a.currentPrice, a.currency)}</p>

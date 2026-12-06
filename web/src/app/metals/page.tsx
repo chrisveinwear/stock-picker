@@ -351,7 +351,7 @@ export default function MetalsPage() {
                   const pnl    = value != null && cost != null ? value - cost : null;
                   const pnlPct = pnl != null && cost != null ? (pnl / cost) * 100 : null;
                   return (
-                    <div key={h.id} className="flex items-start justify-between p-4 rounded-lg border border-zinc-800 bg-zinc-900">
+                    <div key={h.id} className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between p-4 rounded-lg border border-zinc-800 bg-zinc-900">
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className={`font-semibold capitalize ${METAL_COLOURS[h.metal] ?? "text-zinc-100"}`}>
@@ -469,7 +469,7 @@ export default function MetalsPage() {
             <CardContent className="pt-4">
               <p className="text-xs text-zinc-400 uppercase tracking-wide">AUD/USD Sensitivity</p>
               <p className={`text-xl font-bold mt-1 ${audSensitivity != null && audSensitivity < 0 ? "text-red-400" : "text-emerald-400"}`}>
-                {audSensitivity != null ? `${audSensitivity >= 0 ? "+" : ""}$${fmt(audSensitivity, 0)}` : "—"}
+                {audSensitivity != null ? `${audSensitivity >= 0 ? "+" : "−"}$${fmt(Math.abs(audSensitivity), 0)}` : "—"}
               </p>
               <p className="text-xs text-zinc-500 mt-1">
                 If AUD rises 5% to {(prices.audUsd * 1.05).toFixed(4)}, gold value changes by this amount in AUD

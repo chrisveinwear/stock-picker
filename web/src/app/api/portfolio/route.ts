@@ -2,13 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq, and } from "drizzle-orm";
 import { getDb } from "@/db";
 import { portfolioHoldings, fundTransactions } from "@/db/schema";
+import { reportCompanyNames } from "@/lib/display-name";
 
 export async function GET() {
   const db = getDb();
   const items = db.select().from(portfolioHoldings).all();
   const ledgerRows = db.selectDistinct({ ticker: fundTransactions.ticker, account: fundTransactions.account }).from(fundTransactions).all();
   const ledgerKeys = new Set(ledgerRows.map((r) => `${r.ticker}|${r.account}`));
-  const withLedgerFlag = items.map((h) => ({ ...h, hasLedger: ledgerKeys.has(`${h.ticker}|${h.account}`) }));
+  const reportNames = reportCompanyNames(db);
+  const withLedgerFlag = items.map((h) => ({
+    ...h,
+    companyName: reportNames.get(h.ticker) ?? h.companyName,
+    hasLedger: ledgerKeys.has(`${h.ticker}|${h.account}`),
+  }));
   return NextResponse.json(withLedgerFlag);
 }
 
@@ -36,9 +42,63 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  db.insert(portfolioHoldings).values({ ...body, ticker: normTicker, priceType, account }).onConflictDoUpdate({
-    target: [portfolioHoldings.ticker, portfolioHoldings.account],
-    set: { shares: body.shares, avgCost: body.avgCost, manualPrice: body.manualPrice ?? null, priceType, account, updatedAt: new Date().toISOString() },
-  }).run();
-  return NextResponse.json({ ok: true });
+  const parsed = validateHoldingInput(body, account);
+  if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { shares, avgCost, manualPrice, companyName, sector, mode } = parsed;
+
+  const existing = db.select().from(portfolioHoldings)
+    .where(and(eq(portfolioHoldings.ticker, normTicker), eq(portfolioHoldings.account, account)))
+    .get();
+
+  // An existing position must be explicitly combined or replaced — silently
+  // overwriting units/avg cost on a second purchase destroys the cost base.
+  if (existing && mode == null) {
+    return NextResponse.json(
+      { error: `${normTicker} is already held in this account (${existing.shares} units @ $${existing.avgCost.toFixed(4)}). Choose whether to add to it or replace it.`, existing: { shares: existing.shares, avgCost: existing.avgCost } },
+      { status: 409 },
+    );
+  }
+
+  const updatedAt = new Date().toISOString();
+  if (existing && mode === "add") {
+    const totalShares = existing.shares + shares;
+    // Weighted average cost; an unknown (0) cost on either side keeps the known one.
+    const totalCost = existing.avgCost * existing.shares + avgCost * shares;
+    const knownShares = (existing.avgCost > 0 ? existing.shares : 0) + (avgCost > 0 ? shares : 0);
+    const mergedAvg = knownShares > 0 ? totalCost / knownShares : 0;
+    db.update(portfolioHoldings)
+      .set({ shares: totalShares, avgCost: mergedAvg, manualPrice: manualPrice ?? existing.manualPrice, updatedAt })
+      .where(eq(portfolioHoldings.id, existing.id)).run();
+    return NextResponse.json({ ok: true, mode: "add", shares: totalShares, avgCost: mergedAvg });
+  }
+  if (existing) {
+    db.update(portfolioHoldings)
+      .set({ shares, avgCost, manualPrice, priceType, companyName: companyName ?? existing.companyName, sector: sector ?? existing.sector, updatedAt })
+      .where(eq(portfolioHoldings.id, existing.id)).run();
+    return NextResponse.json({ ok: true, mode: "replace" });
+  }
+
+  db.insert(portfolioHoldings).values({ ticker: normTicker, companyName, sector, shares, avgCost, manualPrice, priceType, account }).run();
+  return NextResponse.json({ ok: true, mode: "new" });
+}
+
+const ACCOUNTS = new Set(["personal", "super", "maxwell"]);
+
+type HoldingInput = { shares: number; avgCost: number; manualPrice: number | null; companyName: string | null; sector: string | null; mode: "add" | "replace" | null };
+
+/** Whitelists and validates the fields a client may set on a holding. */
+function validateHoldingInput(body: Record<string, unknown>, account: string): HoldingInput | { error: string } {
+  if (!ACCOUNTS.has(account)) return { error: `Unknown account "${account}".` };
+  const shares = Number(body.shares);
+  if (!Number.isFinite(shares) || shares <= 0) return { error: "Units must be a number greater than 0." };
+  const avgCost = body.avgCost == null || body.avgCost === "" ? 0 : Number(body.avgCost);
+  if (!Number.isFinite(avgCost) || avgCost < 0) return { error: "Average cost must be 0 or more." };
+  let manualPrice: number | null = null;
+  if (body.manualPrice != null && body.manualPrice !== "") {
+    manualPrice = Number(body.manualPrice);
+    if (!Number.isFinite(manualPrice) || manualPrice <= 0) return { error: "Unit price must be greater than 0." };
+  }
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null);
+  const mode = body.mode === "add" || body.mode === "replace" ? body.mode : null;
+  return { shares, avgCost, manualPrice, companyName: str(body.companyName), sector: str(body.sector), mode };
 }

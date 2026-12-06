@@ -99,12 +99,12 @@ export default async function ResearchPage() {
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Research Reports</h1>
           <p className="text-zinc-400 text-sm mt-1">Buffett-style analysis on ASX stocks, metals & commodities</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Badge className="bg-zinc-800 text-zinc-300">{reportsByTicker.length} reports</Badge>
           <a
             href="/api/morningstar/template"

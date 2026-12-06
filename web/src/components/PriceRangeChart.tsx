@@ -233,15 +233,21 @@ export default function PriceRangeChart({
 
           {/* X-axis */}
           <div className="h-5 relative">
-            {axisPoints.map((v, i) => (
+            {axisPoints.map((v, i) => {
+              // Centre interior ticks; pin the edge ticks inside the chart so
+              // their labels don't overflow (and get clipped) at 0% / 100%.
+              const p = pct(v);
+              const shift = p <= 5 ? "0%" : p >= 95 ? "-100%" : "-50%";
+              return (
               <span
                 key={i}
-                className="absolute text-zinc-600 text-[10px]"
-                style={{ left: `${pct(v)}%`, transform: "translateX(-50%)" }}
+                className="absolute whitespace-nowrap text-zinc-600 text-[10px]"
+                style={{ left: `${p}%`, transform: `translateX(${shift})` }}
               >
                 {fmt(v)}
               </span>
-            ))}
+              );
+            })}
           </div>
 
           {/* ── Vertical lines — span from top of first bar to bottom of consensus bar ── */}
