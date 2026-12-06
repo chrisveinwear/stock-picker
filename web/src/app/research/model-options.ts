@@ -18,8 +18,15 @@ export function providerRunningLabel(provider: ReportProvider): string {
 }
 
 export type CommentaryOptions = { model: string; allowPaid: boolean; capUsd: number };
-export type CommentaryModel = { id: string; label: string; input: number; output: number };
+/** `thinking` marks Ollama models that report the "thinking" capability. */
+export type CommentaryModel = { id: string; label: string; input: number; output: number; thinking?: boolean };
 export type ModelCatalog = { models: CommentaryModel[]; status: string[] };
+/** Commentary outcome stored in report frontmatter. `hint` is one actionable
+ *  instruction (e.g. a command to run) derived from the failures. */
+export type CommentaryResult = { model: string; text: string } | { status: string; hint?: string };
+/** One model's result from the "Test model" check in the settings panel. */
+export type ModelTestAttempt = { model: string; label: string; ok: boolean; ms: number; text?: string; error?: string; hint?: string; raw?: string };
+export type ModelTestResult = { ok: boolean; attempts: ModelTestAttempt[]; status?: string; hint?: string };
 
 export const defaults: CommentaryOptions = { model: "auto", allowPaid: false, capUsd: 0 };
 export const preferenceKey = "research-commentary-v1";

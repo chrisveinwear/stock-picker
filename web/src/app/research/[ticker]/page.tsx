@@ -37,7 +37,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
   const fm = latest.frontmatter;
   const mismatch = typeof fm.archiveIdentityWarning === "string" ? fm.archiveIdentityWarning : null;
   const commentary = fm.commentary && typeof fm.commentary === "object"
-    ? fm.commentary as { model?: unknown; text?: unknown; status?: unknown } : null;
+    ? fm.commentary as { model?: unknown; text?: unknown; status?: unknown; hint?: unknown } : null;
 
   // Code valuation sidecar (audit/transparency), keyed by the report's file date.
   const reportDateStr = latest.filePath.match(/(\d{4}-\d{2}-\d{2})\.md$/)?.[1] ?? null;
@@ -185,7 +185,11 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
         <h2 className="font-semibold">Research commentary</h2>
         {typeof commentary.model === "string" && <p className="text-xs text-zinc-400">{commentary.model}</p>}
         {typeof commentary.text === "string" && <p className="whitespace-pre-line text-sm">{commentary.text}</p>}
-        {typeof commentary.status === "string" && <p className="text-sm text-zinc-400">{commentary.status}</p>}
+        {typeof commentary.hint === "string" && <p className="text-sm font-medium text-amber-300">{commentary.hint}</p>}
+        {typeof commentary.status === "string" && <p className="text-sm text-zinc-400">
+          {typeof commentary.hint === "string" ? commentary.status.replace(`Commentary failed. ${commentary.hint} `, "") : commentary.status}
+        </p>}
+        {typeof commentary.status === "string" && <p className="text-xs text-zinc-500">Use “Test model” in the research commentary settings to see the raw error.</p>}
       </section>}
 
       {reports.length > 1 && (
