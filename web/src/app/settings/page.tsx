@@ -4,6 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import AiUsagePanel from "@/components/AiUsagePanel";
 
 type Override = { id: number; scope: string; key: string; value: number; note: string | null; updatedAt: string };
 type CommodityDef = Record<string, number | string>;
@@ -170,6 +171,8 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <AiUsagePanel />
     </div>
   );
 }
