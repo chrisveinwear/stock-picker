@@ -3,6 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {
+  claudeArgs,
   classifyClaudeRun,
   modelFromStreamEvent,
   resolveClaudeBinary,
@@ -97,6 +98,16 @@ describe("classifyClaudeRun", () => {
   it("does not mistake a long report that mentions rate limits for a limit notice", () => {
     const report = "The RBA policy rate limit discussion…\n" + "x".repeat(3000);
     expect(classifyClaudeRun({ ...base, output: report }, 1000).text).toBe(report);
+  });
+});
+
+describe("claudeArgs", () => {
+  it("runs with no tools, MCP servers, personal settings or skills, prompt last", () => {
+    const args = claudeArgs("haiku", "Do X");
+    expect(args).toEqual(expect.arrayContaining(["--tools", "", "--strict-mcp-config", "--setting-sources", "--disable-slash-commands"]));
+    expect(args.slice(-3)).toEqual(["--model", "haiku", "Do X"]);
+    expect(args).not.toContain("--dangerously-skip-permissions");
+    expect(claudeArgs(null, "p")).not.toContain("--model");
   });
 });
 

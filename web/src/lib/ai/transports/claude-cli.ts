@@ -155,6 +155,23 @@ export function classifyClaudeRun(run: CliRunResult, timeoutMs: number, minChars
   return { text: run.output, model: run.model };
 }
 
+/**
+ * A bare text completion: no built-in tools, no MCP servers, no user/project
+ * settings (so no personal hooks or plugins), no skills. Sign-in still comes
+ * from the user's Claude Code login. (`--bare` is not used: it ignores OAuth.)
+ */
+export function claudeArgs(model: string | null, prompt: string): string[] {
+  return [
+    "--print", "--output-format", "stream-json", "--verbose",
+    "--tools", "",
+    "--strict-mcp-config",
+    "--setting-sources", "",
+    "--disable-slash-commands",
+    ...(model ? ["--model", model] : []),
+    prompt,
+  ];
+}
+
 export const claudeCli: TransportFn = async (profile, request) => {
   if (!claudeAvailable()) {
     throw new AiError("unavailable", `Claude CLI not found at ${CLAUDE_BINARY}`, "Install Claude Code or set CLAUDE_BINARY in web/.env.local.");
@@ -162,12 +179,7 @@ export const claudeCli: TransportFn = async (profile, request) => {
   const timeoutMs = request.timeoutMs ?? CLAUDE_TIMEOUT_MS;
   const dir = await mkdtemp(path.join(os.tmpdir(), "stock-picker-claude-"));
   try {
-    const run = await runCliStream(CLAUDE_BINARY, [
-      "--print", "--output-format", "stream-json", "--verbose",
-      "--tools", "",
-      ...(profile.model ? ["--model", profile.model] : []),
-      request.prompt,
-    ], {
+    const run = await runCliStream(CLAUDE_BINARY, claudeArgs(profile.model, request.prompt), {
       emit: request.emit ?? (() => {}),
       timeoutMs,
       cwd: dir,
