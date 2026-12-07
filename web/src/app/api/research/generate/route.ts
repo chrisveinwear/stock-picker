@@ -1,9 +1,8 @@
 /**
- * Commodity research generation. Providers (see lib/ai/report-providers):
- *  - "claude" (default within "auto"): the Claude Code CLI subprocess. Requires
- *    the one-time login: `"$CLAUDE_BINARY" login`
+ * Commodity research generation through the AI gateway (lib/ai/report-writer):
+ *  - "claude": the Claude Code CLI (one-time `claude login`)
  *  - "nemotron": OpenRouter free Nemotron endpoint (OPENROUTER_API_KEY)
- *  - "auto": Claude first, Nemotron when Claude is unavailable/out of credits
+ *  - "auto": the reportWriter ladder in lib/ai/models (Claude, then Nemotron)
  */
 import { hasListingReport, listingReport } from "@/lib/listing-report";
 import { isSupportedIndexFund, indexFundReport } from "@/lib/index-fund-report";
@@ -36,20 +35,12 @@ import {
   type ReportSnapshot,
   detectMaterialChange,
 } from "@/lib/report-history";
-import {
-  claudeAvailable,
-  generateWithClaudeCli,
-  generateWithOpenRouter,
-  inlineReferenceDoc,
-  missingFallbackKeyError,
-  OPENROUTER_MODEL,
-  type GenerationResult,
-  type ReportProvider,
-} from "@/lib/ai/report-providers";
+import { providerUnavailable, writeReport, type WriteResult } from "@/lib/ai/report-writer";
+import type { ReportProvider } from "@/app/research/model-options";
 
 // Generous ceiling for the slow free Nemotron endpoint (only enforced on
-// serverless platforms; harmless self-hosted). The OpenRouter client aborts
-// itself at 14 min / 3 min of stall — see lib/ai/report-providers.
+// serverless platforms; harmless self-hosted). The OpenRouter transport aborts
+// itself at 14 min / 3 min of stall — see lib/ai/transports/openrouter.
 export const maxDuration = 900;
 
 /** Local-timezone calendar date. toISOString() is UTC, which stamps reports
@@ -119,13 +110,10 @@ function buildPrompt(
   ticker: string,
   type: "metal" | "commodity",
   name?: string,
-  newsContext?: string,
-  historyContext = "",
   marketContext = "",
 ): string {
   const date = today();
   const label = name ? `${ticker} (${name})` : ticker;
-  const historySection = historyContext;
   const marketSection = marketContext;
   const commodityLensesInstruction = `
 The frontmatter MUST include a priceLenses YAML array summarising the buy/hold/sell price targets from each applicable analysis lens, adapted to the commodity context (e.g. Wood Mackenzie cost curve, Goldman supply/demand, etc.), followed by consensus values. Every number must be a bare numeric value with no currency symbol or units. Use AUD per physical unit throughout the report and its frontmatter, including spotPrice, all valuations, and lens targets. Set unit to AUD/oz, AUD/bbl, AUD/lb or the appropriate AUD unit.
@@ -154,18 +142,16 @@ priceLenses:
 consensusBuyBelow: <number — weighted consensus buy price>
 consensusSellAbove: <number — weighted consensus sell price>`;
 
-  const commodityNewsSection = newsContext ? `\n\n## Live Market Context\n\nThe following recent news and price commentary were fetched immediately before generating this report. Use them to inform current supply/demand dynamics, macro sentiment, and price catalyst sections:\n\n${newsContext}` : "";
-
   return `Analyse ${label} as a physical ${type} investment.
 
-Generate a comprehensive research report using the commodity analysis framework from COMMODITIES.md. Adapt all 17 sections to the commodity context — replace equity-focused sections with their commodity equivalents (supply/demand, cost curve, incentive price, etc.). Start the output with the YAML frontmatter block (between --- markers) — set intrinsicValueLow/High to the incentive price range.
+Generate a comprehensive research report using the commodity analysis framework from COMMODITIES.md (reproduced at the end of these instructions). Adapt all 17 sections to the commodity context — replace equity-focused sections with their commodity equivalents (supply/demand, cost curve, incentive price, etc.). Start the output with the YAML frontmatter block (between --- markers) — set intrinsicValueLow/High to the incentive price range.
 
 The frontmatter \`verdict\` MUST be exactly one of these four values (lowercase): buy | watch | hold | avoid. Do NOT invent other labels (no "reduce", "sell", "trim", "accumulate"). Map your conclusion as follows: spot well below the incentive price and attractive to add now → "buy"; below incentive price but not yet compelling, worth monitoring for an entry → "watch"; fairly priced, keep existing exposure but don't add → "hold"; trading at a rich premium to the incentive price / 90th-percentile cost where new capital should stay away and holders may trim → "avoid". Use the same canonical wording in the VERDICT line of the report body.
 
 Today's date: ${date}
 ${marketSection}
-${commodityNewsSection}
-${historySection}
+
+Recent news and price commentary fetched immediately before this report, and summaries of previous reports, follow these instructions as data blocks. Use them to inform current supply/demand dynamics, macro sentiment and price catalyst sections.
 
 ${commodityLensesInstruction}
 
@@ -405,22 +391,8 @@ export async function POST(req: NextRequest) {
 
   if (tickerUpper === "GOLD") return publishGoldReport(requestedCommentary);
 
-  // Providers to try, in order. "auto" = Claude with Nemotron as the fallback.
-  const providerChain: Exclude<ReportProvider, "auto">[] =
-    provider === "auto" ? ["claude", "nemotron"] : [provider];
-
-  if (provider === "claude" && !claudeAvailable()) {
-    return new Response(
-      JSON.stringify({ error: "Claude CLI not found — install/login the Claude Code CLI or pick another model" }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
-    );
-  }
-  if (provider === "nemotron" && !process.env.OPENROUTER_API_KEY) {
-    return new Response(
-      JSON.stringify({ error: "OPENROUTER_API_KEY is not set in web/.env.local — add it to use the Nemotron model" }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
-    );
-  }
+  const unavailable = providerUnavailable(provider);
+  if (unavailable) return Response.json({ error: unavailable }, { status: 500 });
   const type = requestedType === "stock" ? "metal" : requestedType;
   const asxTicker = tickerUpper;
   const newsResult = await fetchRecentNews(asxTicker, name?.trim());
@@ -444,7 +416,7 @@ export async function POST(req: NextRequest) {
   const codeThresholds = deriveCodeThresholds(valuation);
   const liveSpot = await fetchCommoditySpot(asxTicker, commodityFx);
   const marketContext = liveSpot.prompt + valuationContext;
-  const prompt = buildPrompt(asxTicker, type, name?.trim(), newsContext, historyContext, marketContext);
+  const prompt = buildPrompt(asxTicker, type, name?.trim(), marketContext);
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -478,44 +450,15 @@ export async function POST(req: NextRequest) {
       }, 15_000);
 
       (async () => {
-        // Run the provider chain once for a given prompt; returns a successful
+        // Run the model ladder once for a given instruction; returns a successful
         // result, or null after emitting the terminal error itself.
-        type SuccessResult = Extract<GenerationResult, { ok: true }>;
-        const runChain = async (basePrompt: string): Promise<SuccessResult | null> => {
-          let result: GenerationResult | null = null;
-          for (let i = 0; i < providerChain.length; i++) {
-            const p = providerChain[i];
-            // API models can't read CLAUDE.md/COMMODITIES.md from disk — inline it.
-            const providerPrompt = p === "nemotron" ? inlineReferenceDoc(basePrompt, type) : basePrompt;
-            result =
-              p === "claude"
-                ? await generateWithClaudeCli(providerPrompt, trackedEmit)
-                : await generateWithOpenRouter(providerPrompt, trackedEmit);
-
-            if (result.ok) return result;
-
-            const hasNext = i < providerChain.length - 1;
-            // Say plainly when the fallback can't run, instead of announcing
-            // a fallback that then fails on the missing key.
-            const keyError =
-              p === "claude" && hasNext && providerChain[i + 1] === "nemotron"
-                ? missingFallbackKeyError(result.error)
-                : null;
-            if (keyError) {
-              console.error(`[generate] ${keyError}`);
-              emit(`\n\n__ERROR__:${keyError}`);
-              return null;
-            }
-            if (result.unavailable && hasNext) {
-              console.error(`[generate] ${p} unavailable — falling back:`, result.error);
-              emit(`\n\n⚠ ${result.error}\n→ Falling back to ${OPENROUTER_MODEL} via OpenRouter…\n\n`);
-              continue;
-            }
-
-            emit(`\n\n__ERROR__:${result.error}`);
-            return null;
-          }
-          emit(`\n\n__ERROR__:No provider produced a report`);
+        type SuccessResult = Extract<WriteResult, { ok: true }>;
+        const runChain = async (instruction: string): Promise<SuccessResult | null> => {
+          const result = await writeReport({
+            instruction, news: newsContext, history: historyContext, provider, ticker: asxTicker, emit: trackedEmit,
+          });
+          if (result.ok) return result;
+          emit(`\n\n__ERROR__:${result.error}`);
           return null;
         };
 
@@ -603,6 +546,9 @@ export async function POST(req: NextRequest) {
           const parsed = matter(reportContent);
           parsed.data.reportDate = date;
           parsed.data.currency = "AUD";
+          // Links the report to its row in ai_calls (model, tokens, cost).
+          if (result.aiCallId != null) parsed.data.aiCallId = result.aiCallId;
+          else delete parsed.data.aiCallId;
           if (commodityFx) {
             parsed.data.fxUsdToAud = commodityFx.rate;
             parsed.data.fxDate = commodityFx.date;

@@ -1,20 +1,24 @@
-/** Model/provider choices shared by the report-generation UI. Mirrors
- *  ReportProvider in lib/ai/report-providers (kept apart — this is imported by
- *  client components, that module pulls in node builtins). */
+/** Model/provider choices shared by the report-generation UI. Labels come from
+ *  the model list in lib/ai/models (safe for client components). */
+import { PROFILES } from "@/lib/ai/models";
+
 export type ReportProvider = "auto" | "claude" | "nemotron";
 
+const claude = PROFILES["claude-cli-default"];
+const nemotron = PROFILES["nemotron-ultra-free"];
+
 export const MODEL_OPTIONS: { value: ReportProvider; label: string; detail: string }[] = [
-  { value: "auto", label: "Auto", detail: "Claude, falls back to Nemotron if unavailable" },
-  { value: "claude", label: "Claude", detail: "Claude Code CLI (uses your CLI's default model)" },
-  { value: "nemotron", label: "Nemotron (free)", detail: "Nemotron 3 Ultra via OpenRouter" },
+  { value: "auto", label: "Auto", detail: `${claude.label}, then ${nemotron.label} if it fails` },
+  { value: "claude", label: "Claude", detail: claude.label },
+  { value: "nemotron", label: "Nemotron (free)", detail: nemotron.label },
 ];
 
 export function providerRunningLabel(provider: ReportProvider): string {
   return provider === "claude"
-    ? "Claude Code CLI"
+    ? claude.label
     : provider === "nemotron"
-    ? "nemotron-3-ultra (free)"
-    : "auto (claude → nemotron)";
+    ? nemotron.label
+    : "auto (model ladder)";
 }
 
 export type CommentaryOptions = { model: string; allowPaid: boolean; capUsd: number };

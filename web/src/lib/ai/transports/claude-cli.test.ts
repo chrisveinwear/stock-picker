@@ -3,13 +3,15 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {
-  interpretClaudeRun,
-  missingFallbackKeyError,
+  classifyClaudeRun,
   modelFromStreamEvent,
   resolveClaudeBinary,
   runCliStream,
   type CliRunResult,
-} from "./report-providers";
+} from "./claude-cli";
+import { AiError } from "../errors";
+import { generatedByLabel, referenceDoc, reportProfiles } from "../report-writer";
+import { PROFILES } from "../models";
 
 const node = process.execPath;
 const alive = (pid: number) => {
@@ -66,29 +68,57 @@ describe("runCliStream — timeout", () => {
   });
 });
 
-describe("interpretClaudeRun", () => {
+describe("classifyClaudeRun", () => {
   const base: CliRunResult = { output: "x".repeat(600), model: null, code: 0, timedOut: false };
+  const failureOf = (run: CliRunResult, minChars = 1) => {
+    try { classifyClaudeRun(run, 600_000, minChars); } catch (e) { return e as AiError; }
+    throw new Error("expected a failure");
+  };
 
-  it("returns a clear, fall-through-able error on timeout and discards partial output", () => {
-    const r = interpretClaudeRun({ ...base, timedOut: true, code: null }, 600_000);
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.unavailable).toBe(true);
-    expect(r.error).toMatch(/timed out after 10 minutes and was killed/);
-    expect(r.error).toMatch(/600 chars of partial output discarded/);
+  it("classifies a timeout and discards partial output", () => {
+    const e = failureOf({ ...base, timedOut: true, code: null });
+    expect(e.failureClass).toBe("timeout");
+    expect(e.message).toMatch(/timed out after 10 minutes and was killed/);
+    expect(e.message).toMatch(/600 chars of partial output discarded/);
   });
 
-  it("records the model the CLI reported", () => {
-    const r = interpretClaudeRun({ ...base, model: "claude-opus-5-5" }, 1000);
-    expect(r).toMatchObject({ ok: true, generatedBy: "claude-code:claude-opus-5-5" });
+  it("returns text and the model the CLI reported", () => {
+    expect(classifyClaudeRun({ ...base, model: "claude-opus-5-5" }, 1000)).toMatchObject({ model: "claude-opus-5-5" });
   });
 
-  it("records the CLI default when no model was reported", () => {
-    expect(interpretClaudeRun(base, 1000)).toMatchObject({ ok: true, generatedBy: "claude-code:cli-default" });
+  it("classifies sign-in, usage limits and short output", () => {
+    expect(failureOf({ ...base, output: "Not logged in · Please run /login" }).failureClass).toBe("unavailable");
+    expect(failureOf({ ...base, output: "You've hit your usage limit · resets 3pm" })).toMatchObject({ failureClass: "quota" });
+    expect(failureOf({ ...base, output: "short" }, 500).failureClass).toBe("bad_output");
+    expect(failureOf({ ...base, output: "", code: 1 }).failureClass).toBe("server_error");
+    expect(failureOf({ ...base, spawnError: "ENOENT" }).failureClass).toBe("unavailable");
   });
 
-  it("still rejects near-empty output", () => {
-    expect(interpretClaudeRun({ ...base, output: "short" }, 1000)).toMatchObject({ ok: false, unavailable: true });
+  it("does not mistake a long report that mentions rate limits for a limit notice", () => {
+    const report = "The RBA policy rate limit discussion…\n" + "x".repeat(3000);
+    expect(classifyClaudeRun({ ...base, output: report }, 1000).text).toBe(report);
+  });
+});
+
+describe("report writer", () => {
+  it("labels reports by the model that wrote them", () => {
+    expect(generatedByLabel(PROFILES["claude-cli-default"], "claude-opus-5-5")).toBe("claude-code:claude-opus-5-5");
+    expect(generatedByLabel(PROFILES["claude-cli-default"], null)).toBe("claude-code:cli-default");
+    expect(generatedByLabel(PROFILES["nemotron-ultra-free"], "nvidia/x:free")).toBe("openrouter:nvidia/x:free");
+  });
+
+  it("maps the UI provider choice to model profiles", () => {
+    expect(reportProfiles("claude").map(p => p.id)).toEqual(["claude-cli-default"]);
+    expect(reportProfiles("nemotron").map(p => p.id)).toEqual(["nemotron-ultra-free"]);
+    expect(reportProfiles("auto").map(p => p.id)).toEqual(["claude-cli-default", "nemotron-ultra-free"]);
+  });
+
+  it("inlines the reference document, and returns nothing when it is missing", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ref-doc-"));
+    fs.writeFileSync(path.join(root, "COMMODITIES.md"), "# Playbook");
+    expect(referenceDoc("COMMODITIES.md", root)).toContain("# Playbook");
+    expect(referenceDoc("MISSING.md", root)).toBe("");
+    fs.rmSync(root, { recursive: true, force: true });
   });
 });
 
@@ -98,18 +128,6 @@ describe("modelFromStreamEvent", () => {
     expect(modelFromStreamEvent({ type: "assistant", message: { model: "m2" } })).toBe("m2");
     expect(modelFromStreamEvent({ type: "result", model: "m3" })).toBeNull();
     expect(modelFromStreamEvent(null)).toBeNull();
-  });
-});
-
-describe("missingFallbackKeyError", () => {
-  it("names the missing key and keeps the Claude error", () => {
-    const msg = missingFallbackKeyError("Claude CLI usage limit reached.", {});
-    expect(msg).toContain("OPENROUTER_API_KEY is not set");
-    expect(msg).toContain("Claude CLI usage limit reached.");
-  });
-
-  it("returns null when the key is present", () => {
-    expect(missingFallbackKeyError("x", { OPENROUTER_API_KEY: "k" })).toBeNull();
   });
 });
 
