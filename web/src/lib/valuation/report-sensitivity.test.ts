@@ -6,7 +6,7 @@ it("rounds converted DCF values and percentages for display, including trailing 
   const section = equitySensitivityText({ modelVersion: "dcf-v2", ok: true, sensitivity }, 1.25);
   expect(section).toContain("A$10.00 per share");
   expect(section).toContain("A$8.75 to A$12.76 per share");
-  expect(section).toContain("**40.12%**");
-  expect(section).toContain("**15.00%**");
+  expect(section).toContain("**40.1%**");
+  expect(section).toContain("**15.0%**");
   expect(sensitivity.ivHigh).toBe(10.2096);
 });

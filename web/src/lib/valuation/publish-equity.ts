@@ -13,6 +13,7 @@ import { fetchRecentNews, formatNewsForPrompt } from "../news-fetcher";
 import { detectMaterialChange } from "../report-history";
 import { filesForTicker, getReportPath } from "../report-store";
 import { computeTechnicals } from "../technicals";
+import { renderEquityResearch } from "../equity-research";
 import { trackedSymbol } from "../tracked-symbol";
 import { renderVerifiedReport, validReportModel, VERIFIED_REPORT_SOURCE } from "../verified-report";
 import { addReportToWatchlist } from "../watchlist";
@@ -123,20 +124,28 @@ export async function publishEquityReport(symbol: string, requestedCommentary?: 
 
     const run = await captureEquityRun(ticker, undefined, fundamentals);
     const {model} = run;
-    if (!validReportModel(model)) {
-      return await publishReport(equityAbstention(model,date,market,fx,companyName),companyName,requestedCommentary,run);
-    }
     const technicals = await getPriceHistory(ticker, "2y", "1d", false, market.currency)
       .then(history => {
         const reading = computeTechnicals(history);
         return reading && isRecentMarketPrice(reading.close, reading.asOf) ? reading : null;
       }).catch(() => null);
+    if (!validReportModel(model)) {
+      const research = renderEquityResearch({
+        ticker, companyName, verdict: "watch", withheldReason: null, priceAUD: market.price * fx.rate,
+        fairAUD: null, lowAUD: null, highAUD: null, mosPct: null, model, fxRate: fx.rate, listingCurrency: market.currency,
+        // The Morningstar import is optional context; an abstention must still publish without it.
+        fundamentals: run.snapshot.fundamentals, technicals, morningstar: (() => { try { return getMorningstar(ticker); } catch { return null; } })(),
+        reportDate: date,
+      });
+      const report = equityAbstention(model,date,market,fx,companyName,[research.verdict,research.partA,research.partB]);
+      return await publishReport(report,companyName,requestedCommentary,run);
+    }
     const statementRates = financialCurrency === "AUD" ? undefined : Object.fromEntries(
       await Promise.all(model.history.map(async y => [y.date, await getReferenceRate(financialCurrency,"AUD",y.date)] as const)),
     );
     const report = renderVerifiedReport({
       ticker,date,model,market,fx,technicals,companyName,financialCurrency,statementRates,
-      filings:run.snapshot.filings,morningstar:getMorningstar(ticker),
+      filings:run.snapshot.filings,morningstar:getMorningstar(ticker),fundamentals:run.snapshot.fundamentals,
     });
     return await publishReport(report,companyName,requestedCommentary,run);
   } catch (error) {

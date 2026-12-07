@@ -27,10 +27,13 @@ export type TechnicalReading = {
   macd: MacdReading | null;
   high52w: number;
   low52w: number;
-  support3m: number;  // 3-month closing low
-  resistance3m: number; // 3-month closing high
-  support6m: number;
-  resistance6m: number;
+  /** Lowest/highest PRIOR close in the window (the latest close is excluded so a
+   *  level is never just "today"). Null when the latest close is at or beyond the
+   *  prior window extreme: there is no level below (support) or above (resistance). */
+  support3m: number | null;
+  resistance3m: number | null;
+  support6m: number | null;
+  resistance6m: number | null;
   /** Avg daily volume last ~1 month vs the prior ~3 months, as a ratio. */
   volumeRatio1mVs3m: number | null;
   return3mPct: number | null;
@@ -118,6 +121,13 @@ export function computeTechnicals(daily: PriceHistory[]): TechnicalReading | nul
     volumeRatio = p > 0 ? avg(last21) / p : null;
   }
 
+  const level = (window: PriceHistory[], kind: "support" | "resistance") => {
+    const prior = window.slice(0, -1).map((p) => p.close);
+    if (!prior.length) return null;
+    const value = kind === "support" ? Math.min(...prior) : Math.max(...prior);
+    return kind === "support" ? (value < last.close ? value : null) : (value > last.close ? value : null);
+  };
+
   const ret = (from: PriceHistory[] | undefined) => {
     const first = from?.[0];
     return first && first.close > 0 ? ((last.close - first.close) / first.close) * 100 : null;
@@ -137,14 +147,20 @@ export function computeTechnicals(daily: PriceHistory[]): TechnicalReading | nul
     macd: macd(closes),
     high52w: Math.max(...year.map((p) => p.close)),
     low52w: Math.min(...year.map((p) => p.close)),
-    support3m: Math.min(...threeMo.map((p) => p.close)),
-    resistance3m: Math.max(...threeMo.map((p) => p.close)),
-    support6m: Math.min(...sixMo.map((p) => p.close)),
-    resistance6m: Math.max(...sixMo.map((p) => p.close)),
+    support3m: level(threeMo, "support"),
+    resistance3m: level(threeMo, "resistance"),
+    support6m: level(sixMo, "support"),
+    resistance6m: level(sixMo, "resistance"),
     volumeRatio1mVs3m: volumeRatio,
     return3mPct: ret(threeMo),
     return1yPct: ret(year),
   };
+}
+
+/** A null level means the latest close is the window extreme, so there is no level on that side. */
+export function levelText(v: number | null, currency: string, kind: "support" | "resistance") {
+  if (v != null) return `${currency} ${v.toFixed(2)}`;
+  return kind === "resistance" ? "none (price at window closing high)" : "none (price at window closing low)";
 }
 
 /** Render the reading as an authoritative prompt block for the Citadel lens. */
@@ -168,7 +184,7 @@ ${maLine("200-day SMA", t.sma200, t.pctVsSma200)}
 - RSI(14): ${n(t.rsi14, 1)}
 - MACD(12,26,9): line ${n(t.macd?.macd ?? null, 3)} vs signal ${n(t.macd?.signal ?? null, 3)} → ${t.macd?.state ?? "n/a"} (histogram ${n(t.macd?.histogram ?? null, 3)})
 - 52-week range: ${currency} ${n(t.low52w)} – ${n(t.high52w)}
-- Support (3m/6m closing lows): ${currency} ${n(t.support3m)} / ${n(t.support6m)} · Resistance (3m/6m closing highs): ${currency} ${n(t.resistance3m)} / ${n(t.resistance6m)}
+- Support (3m/6m prior closing lows): ${levelText(t.support3m, currency, "support")} / ${levelText(t.support6m, currency, "support")} · Resistance (3m/6m prior closing highs): ${levelText(t.resistance3m, currency, "resistance")} / ${levelText(t.resistance6m, currency, "resistance")}
 - Volume: last-month avg daily volume is ${t.volumeRatio1mVs3m == null ? "n/a" : `${n(t.volumeRatio1mVs3m, 2)}x`} the prior-3-month average`;
 }
 
@@ -186,8 +202,8 @@ export function formatTechnicalsTableMarkdown(t: TechnicalReading, currency: str
     ["RSI(14)", n(t.rsi14, 1)],
     ["MACD(12,26,9)", t.macd ? `line ${n(t.macd.macd, 3)} / signal ${n(t.macd.signal, 3)} / histogram ${n(t.macd.histogram, 3)} → ${t.macd.state}` : "n/a"],
     ["52-week range", `${currency} ${n(t.low52w)} – ${n(t.high52w)}`],
-    ["Support (3m / 6m)", `${currency} ${n(t.support3m)} / ${n(t.support6m)}`],
-    ["Resistance (3m / 6m)", `${currency} ${n(t.resistance3m)} / ${n(t.resistance6m)}`],
+    ["Support (3m / 6m)", `${levelText(t.support3m, currency, "support")} / ${levelText(t.support6m, currency, "support")}`],
+    ["Resistance (3m / 6m)", `${levelText(t.resistance3m, currency, "resistance")} / ${levelText(t.resistance6m, currency, "resistance")}`],
     ["Returns (3m / 1y)", `${pct(t.return3mPct)} / ${pct(t.return1yPct)}`],
     ["Volume (1m vs 3m avg)", t.volumeRatio1mVs3m == null ? "n/a" : `${n(t.volumeRatio1mVs3m, 2)}×`],
   ];

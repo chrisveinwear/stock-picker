@@ -58,4 +58,9 @@ it("records an abstention when an equity has no recent financial statements", as
   expect(JSON.parse(revision.replay!).snapshot.ticker).toBe("CBA.AX");
   expect(revision.markdown).toContain("A supported base DCF and stressed range are unavailable.");
   expect(revision.markdown).not.toContain("The full high-to-low range is");
+  // Abstentions still carry the CLAUDE.md structure, with placeholders where data is missing.
+  for (const heading of ["## VERDICT", "## Valuation withheld", "### 1. Circle of competence", "### 17. McKinsey macro context (Australia)", "## Model workings"]) {
+    expect(revision.markdown).toContain(heading);
+  }
+  expect(matter(revision.markdown).data.observedPriceAUD).toBe(100);
 });
