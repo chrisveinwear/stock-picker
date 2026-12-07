@@ -151,7 +151,7 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
     summary: item.summary ?? undefined,
     publishedAt: item.publishedAt ?? undefined,
   }))];
-  let classifications: NewsClassification[] = [];
+  let classifications: (NewsClassification | null)[] = [];
   let classified = false;
   let classifyError: string | null = null;
   if (batch.length && classifierAvailable()) {
