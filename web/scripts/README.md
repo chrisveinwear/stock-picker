@@ -32,6 +32,25 @@ with `NODE_BIN=/path/to/node`), writes the results to `~/Library/LaunchAgents`
 and loads them with `launchctl bootstrap`. Re-run it after moving the checkout.
 Add `--dry-run` to print the rendered plists without installing anything.
 
+## AI models
+
+Every model call goes through `src/lib/ai/gateway.ts`. Model ids and each job's
+order of models live in `src/lib/ai/models.ts`. Every attempt is logged to the
+`ai_calls` table; open **Settings → AI models and usage** to see spend, setup
+and recent calls. Settings in `web/.env.local`:
+
+| Variable | Purpose |
+| --- | --- |
+| `AI_LADDER_REPORTWRITER`, `AI_LADDER_NEWSCLASSIFIER` | Comma-separated models to try for that job, e.g. `claude-cli:sonnet,openrouter:vendor/model:free` |
+| `AI_DAILY_CAP_USD` | Daily limit on paid model spend (default 1) |
+| `OPENROUTER_API_KEY` | OpenRouter models (the Nemotron report fallback) |
+| `OPENCODE_API_KEY` | Paid OpenCode models for commentary |
+| `CLAUDE_BINARY`, `OPENCODE_BIN`, `OLLAMA_URL` | Where to find the Claude CLI, OpenCode CLI and Ollama |
+| `CLAUDE_REPORT_TIMEOUT_MS` | Limit on one Claude CLI run (default 10 minutes) |
+
+`REPORT_FALLBACK_MODEL` and `NEWS_CLASSIFIER_MODEL` are no longer read; use the
+ladder variables instead.
+
 ## Manual research refresh
 
 The manual rotation and individual-ticker commands are also available.

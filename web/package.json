@@ -15,7 +15,6 @@
     "valuation:validate-forecasts": "node --import tsx scripts/validate-forecasts.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.100.1",
     "@base-ui/react": "^1.4.1",
     "@mendable/firecrawl-js": "^4.28.3",
     "@tailwindcss/typography": "^0.5.19",
