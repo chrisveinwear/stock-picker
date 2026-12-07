@@ -91,6 +91,8 @@ let defaultLog: CallLog | null = null;
 /** The app database's call log, opened on first use. Never throws: logging must not break a call. */
 export async function appCallLog(): Promise<CallLog | null> {
   if (defaultLog) return defaultLog;
+  // Unit tests must never write to the real database.
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) return null;
   try {
     const { getDb } = await import("@/db");
     defaultLog = sqliteCallLog(getDb().$client);

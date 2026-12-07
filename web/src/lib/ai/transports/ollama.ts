@@ -15,7 +15,8 @@ export const ollama: TransportFn = async (profile, request) => {
   const name = profile.model!;
   const thinking = profile.thinking === true || /^qwen3/i.test(name);
   const structured = Boolean(request.jsonSchema);
-  const budget = structured ? STRUCTURED_OUTPUT : request.maxOutputTokens ?? (thinking ? THINKING_OUTPUT : DEFAULT_OUTPUT);
+  const asked = request.maxOutputTokens ?? DEFAULT_OUTPUT;
+  const budget = structured ? Math.max(STRUCTURED_OUTPUT, asked) : thinking ? Math.max(THINKING_OUTPUT, asked) : asked;
   const timeoutMs = request.timeoutMs ?? OLLAMA_TIMEOUT;
   let reply: { message?: { content?: string; thinking?: string }; prompt_eval_count?: number; eval_count?: number };
   try {
