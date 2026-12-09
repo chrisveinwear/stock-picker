@@ -31,7 +31,8 @@ function diagnostics(data: EquityObservations, rawGrowth: number | null, rows: A
 describe("economic driver diagnostics", () => {
   it("separates observed, beta-adjusted and constrained CAPM and the revenue and EPS growth bases", () => {
     const d = diagnostics(snapshot, 0.18);
-    expect(d.beta).toMatchObject({ raw:-0.1, beforeBounds:-0.1, applied:0.6, clamped:true, isFallback:false });
+    // No regression evidence: the provider beta is Blume-adjusted (2/3 x -0.1 + 1/3) before the policy floor.
+    expect(d.beta).toMatchObject({ raw:-0.1, beforeBounds:expect.closeTo(0.2667,4), applied:0.6, clamped:true, isFallback:false, basis:"provider" });
     expect(d.discountRate.rawCapm).toBeCloseTo(0.0375);
     expect(d.discountRate.capmAfterBetaPolicy).toBeCloseTo(0.076);
     expect(d.discountRate.applied).toBe(0.08);

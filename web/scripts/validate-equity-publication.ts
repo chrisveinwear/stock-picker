@@ -113,9 +113,11 @@ async function validate() {
         const last = schedule.at(-1)!;
         const growth = fresh.assumptions.terminalGrowth.value;
         const terminalCash = last.netIncome*(1+growth)*(1-Math.max(0,growth)/fresh.assumptions.terminalRoe.value);
-        const terminal = terminalCash/(fresh.discountRate-growth)*last.discountFactor;
+        // dcf-v6: each year's factor is mid-period, so the terminal value at the horizon is half a year further out.
+        const terminal = terminalCash/(fresh.discountRate-growth)*last.discountFactor/Math.sqrt(1+fresh.discountRate);
         const shares = Number(fresh.inputsProvenance.sharesOutstanding.value);
-        const independent = Math.max(0,(explicit+terminal)/shares)*side.fx.rate;
+        // Cash earned since the balance date (pvStub) and net cash are added at face value.
+        const independent = Math.max(0,(explicit+terminal+fresh.forecast!.pvStub+fresh.forecast!.excessCash)/shares)*side.fx.rate;
         assert.ok(Math.abs(independent/(side.model.codeFairValue*side.fx.rate)-1)<1e-10,"Independent schedule PV differs from the sidecar fair value");
         assert.equal(roundPrice(independent),r.fair_value,"Independent schedule PV differs from published fair value");
       } else {

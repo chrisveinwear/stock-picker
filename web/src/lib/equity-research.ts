@@ -272,8 +272,8 @@ export function renderEquityResearch(input: EquityResearchInput) {
     const sched = model.forecast?.schedule ?? [];
     assumptions.push(
       `Revenue grows ${fmtRate(model.stage1Growth)} in the first forecast year and fades to ${fmtRate(g)} terminal growth over ${sched.length || "the"} years. ${esc(model.assumptions.stage1Growth?.note ?? "")}`,
-      `Net margin moves from the latest ${fmtRate(latest?.netMargin)} towards the ${fmtRate(model.assumptions.targetNetMargin?.value)} target. ${esc(model.assumptions.targetNetMargin?.note ?? "")}`,
-      `Equity cash flows are discounted at ${fmtRate(model.discountRate)}, the CAPM cost of equity within policy bounds. The ${fmtRate(model.assumptions.requiredReturn?.value)} return hurdle sets the entry price, not the fair value.`,
+      `Net margin starts at ${fmtRate(model.startingNetMargin ?? latest?.netMargin)} (latest statutory year ${fmtRate(latest?.netMargin)}) and reaches the ${fmtRate(model.assumptions.targetNetMargin?.value)} target within three years. ${esc(model.assumptions.targetNetMargin?.note ?? "")}`,
+      `Equity cash flows are discounted from the middle of each year at ${fmtRate(model.discountRate)}, the CAPM cost of equity within policy bounds, using a beta shrunk toward 1. The ${fmtRate(model.assumptions.requiredReturn?.value)} return hurdle can lower the entry price but never raises it above fair value. Franking credits are not valued.`,
       `Long-run return on equity reverts to ${fmtRate(model.assumptions.terminalRoe?.value)}, which sets terminal reinvestment.`,
       `The starting cash flow is ${fmtMillions(model.baseOwnerEarnings * fxRate)}m AUD: ${esc(model.baseBasis)}.`,
     );
@@ -333,7 +333,7 @@ export function renderEquityResearch(input: EquityResearchInput) {
 
   const valuationRows = [
     ["DCF of equity cash flows (base)", ok ? aud(fairAUD) : "Withheld", "Primary method"],
-    ["DCF stressed range", ok ? `${aud(input.lowAUD)} – ${aud(input.highAUD)}` : "Withheld", "Scenarios plus discount-rate and terminal-growth grid"],
+    ["DCF stressed range", ok ? `${aud(input.lowAUD)} – ${aud(input.highAUD)}` : "Withheld", "Discount-rate and terminal-growth grid. Operating bear and bull scenarios are reported separately"],
     ["Graham number", aud(finite(model.methods.graham) ? model.methods.graham * fxRate : null), "√(22.5 × EPS × book value per share). Cross-check only"],
     ["Owner-earnings multiple", aud(positive(model.methods.ownerEarningsMultiple) ? model.methods.ownerEarningsMultiple * fxRate : null), `Cash base per share × ${fmtRatio(model.ownerEarningsMultiple)} (${esc(model.qualityTier)} quality tier). Diagnostic`],
     ["Earnings yield vs 10-year bond", earningsYield != null ? `${fmtRate(earningsYield)} vs ${fmtRate(rf?.value)}` : "Data unavailable",
