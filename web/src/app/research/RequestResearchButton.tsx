@@ -188,7 +188,9 @@ export default function RequestResearchButton() {
         <div>
           <h2 className="text-lg font-semibold">Generate Research Report</h2>
           <p className="text-zinc-400 text-sm mt-1">
-            Claude will research and write a full 17-section analysis using the Buffett framework.
+            {type === "stock"
+              ? "Company reports are calculated by the valuation model from market data and filings, with optional AI commentary added."
+              : "Metal and commodity reports are written by an AI model around the cost-curve valuation."}
           </p>
         </div>
 
@@ -218,8 +220,8 @@ export default function RequestResearchButton() {
             {type === "stock"
               ? "ASX ticker (e.g. CBA, WOW, CSL)"
               : type === "metal"
-              ? "Metal (e.g. GOLD, SILVER)"
-              : "Commodity (e.g. IRON ORE, LITHIUM)"}
+              ? "Metal (GOLD, SILVER, PLATINUM or PALLADIUM)"
+              : "Commodity (COPPER, OIL or BRENT)"}
           </Label>
           <Input
             autoFocus
@@ -227,7 +229,7 @@ export default function RequestResearchButton() {
             onChange={(e) => setTicker(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleGenerate()}
             placeholder={
-              type === "stock" ? "CBA" : type === "metal" ? "GOLD" : "IRON ORE"
+              type === "stock" ? "CBA" : type === "metal" ? "GOLD" : "COPPER"
             }
             className="bg-zinc-800 border-zinc-700 text-zinc-100 uppercase"
           />
@@ -248,7 +250,7 @@ export default function RequestResearchButton() {
                 ? "Commonwealth Bank of Australia"
                 : type === "metal"
                 ? "Gold (Physical)"
-                : "Iron Ore (62% Fe fines)"
+                : "Copper (COMEX)"
             }
             className="bg-zinc-800 border-zinc-700 text-zinc-100"
           />
@@ -280,7 +282,9 @@ export default function RequestResearchButton() {
 
         {/* Info note */}
         <p className="text-xs text-zinc-600 bg-zinc-800/60 rounded-lg p-3">
-          ⏱ Generation takes 1–3 minutes. The report streams live so you can watch it being written, then saves automatically.
+          {type === "stock"
+            ? "⏱ Takes about 10–20 seconds, then saves automatically. The AI model below is not used for company reports."
+            : "⏱ Takes about 2 minutes. The report streams live as it is written, then saves automatically. Other commodities (iron ore, lithium, uranium) have no price feed yet and cannot be generated."}
         </p>
 
         <div className="flex justify-between items-center pt-1">

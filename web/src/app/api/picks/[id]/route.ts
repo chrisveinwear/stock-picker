@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { stockPicks } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { parsePickUpdate, readJson } from "@/lib/list-input";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const pickId = Number(id);
+  if (!Number.isSafeInteger(pickId)) return NextResponse.json({ error: "Invalid pick id" }, { status: 400 });
+  const parsed = parsePickUpdate(await readJson(req));
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const db = getDb();
-  const body = await req.json();
-  db.update(stockPicks).set({ ...body, updatedAt: new Date().toISOString() }).where(eq(stockPicks.id, parseInt(id))).run();
+  db.update(stockPicks).set({ ...parsed.values, updatedAt: new Date().toISOString() }).where(eq(stockPicks.id, pickId)).run();
   return NextResponse.json({ ok: true });
 }
 

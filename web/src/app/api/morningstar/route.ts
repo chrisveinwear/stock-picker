@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
-import {
-  parseMorningstarCsv,
-  saveMorningstarRows,
-  getAllLatestMorningstar,
-} from "@/lib/morningstar";
+import { parseMorningstarCsv, saveMorningstarRows } from "@/lib/morningstar";
 import { getQuotes } from "@/lib/yahoo-finance";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -30,15 +26,6 @@ async function xlsxToCsv(buffer: ArrayBuffer): Promise<string> {
 }
 
 export const dynamic = "force-dynamic";
-
-/** GET — latest Morningstar snapshot per ticker (sorted cheapest by P/FV). */
-export async function GET() {
-  try {
-    return NextResponse.json({ rows: getAllLatestMorningstar() });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
 
 /**
  * POST — import a Morningstar portfolio export.
