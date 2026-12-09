@@ -1,12 +1,12 @@
 import { getReferenceRate, FX_SOURCE, type FxRate } from "../fx";
-import type { BetaEvidence } from "./beta-check";
+import { adjustedBeta, checkBeta, type BetaEvidence } from "./beta-check";
 import { businessProfileAsOf, type BusinessProfile } from "./business-profile";
 import {
   captureAsxBetaEvidence, emptyFinancialYear, getEquityFundamentals, getFinancialTimeSeries, isRecentMarketPrice, statementMetrics,
-  type EquityFundamentals, type FinancialYear,
+  type EquityFundamentals, type FinancialYear, type StatementMetric,
 } from "../yahoo-finance";
 import { resolveAssumptions, type AssumptionKey, type Tagged } from "./assumptions";
-import { fillClosedYears, savedStatementHistories } from "./statement-fallback";
+import { fillClosedYears, savedStatementHistories, type FilledYear } from "./statement-fallback";
 import { availableFiling, isAnnualPeriod, filedConsolidatedCashFlow, filedEquityCashFlow, filingsAsOf, validateFilings, type IssuerFiling, type FilingPeriod } from "./filings";
 
 export type EquityObservations = {
@@ -28,6 +28,8 @@ export type CashFlowYear = {
   financingAdjustments: number | null; netBusinessInvestment: number | null; assetDisposalProceeds: number | null;
   cashFlow: number | null; basis: "filed equity cash flow" | "filed consolidated cash flow" | "operating cash less capex" | "earnings proxy" | "unavailable";
   sourceUrl?: string; nonCommonEquityAdjustment?: number | null;
+  /** How lease payments were removed: all eight filed fields, a filed lease line, or a share of revenue. */
+  leaseAdjustment?: "filed bridge" | "filed" | "estimated";
 };
 export type Provenanced = { value: number | string | null; source: string; asOf?: string };
 export type ValuationInputs = {
@@ -39,6 +41,11 @@ export type ValuationInputs = {
   revenueTTM: number | null; bookValuePerShare: number | null; epsTrailing: number | null; epsForward: number | null;
   analystTargetMean: number | null; returnOnEquityPct: number | null; profitMarginsPct: number | null; marketCap: number | null;
   history: FinancialYear[]; cashFlowBridge: CashFlowYear[]; eligibilityReasons: string[];
+  /** Confidence notes that do not withhold a result. */
+  advisoryNotes: string[];
+  /** True when the cash base is net of lease payments, so cash above earnings may be credited. */
+  cashLeaseAdjusted: boolean;
+  betaBasis: { raw: number | null; adjusted: number | null; weight: number | null; basis: "regression" | "provider" | "fallback" };
   provenance: Record<string, Provenanced>; warnings: string[]; ok: boolean;
 };
 
@@ -147,6 +154,11 @@ function resolveHistory(s: EquityObservations, currency: string, warnings: strin
       row.capitalExpenditure = null;
     }
     reconcileProviderOperatingCash(reported,row,currency,warnings);
+    // Keep the origin of refilled fields so a saved snapshot never passes them off as fresh provider data.
+    const origins = Object.entries((reported as FilledYear).filledFrom ?? {}).filter(([key]) => row[key as StatementMetric] != null);
+    if (origins.length) (row as FilledYear).filledFrom = Object.fromEntries(origins);
+    const cashOrigin = (row as FilledYear).filledFrom?.operatingCashFlow;
+    if (cashOrigin && row.operatingCashFlow != null) row.operatingCashFlowSource = `Saved ${cashOrigin} valuation snapshot (the provider omitted the field on this run)`;
     if (statementMetrics.some(k => row[k] != null)) raw.set(row.date, row);
   }
 
@@ -195,6 +207,7 @@ function resolveHistory(s: EquityObservations, currency: string, warnings: strin
       if (finite(filed)) {
         row[key] = filed * filing.scale;
         (row.fieldCurrencies ??= {})[key] = filing.currency;
+        delete (row as FilledYear).filledFrom?.[key];
       }
     }
     if (finite(period.facts.operatingCashFlow)) row.operatingCashFlowSource = filing.issuer + " filed operating cash flow";
@@ -205,7 +218,15 @@ function resolveHistory(s: EquityObservations, currency: string, warnings: strin
   return { history: [...raw.values()].sort((a,b) => a.date.localeCompare(b.date)), periods, materialUpdates };
 }
 
-function reconcileCash(row: FinancialYear, filingPeriod: ResolvedPeriod | undefined, currency: string, warnings: string[]): CashFlowYear {
+/** Lease principal plus financing-classified interest as filed, in statement currency (negative). */
+function filedLeaseOutflow(filingPeriod: ResolvedPeriod | undefined): number | null {
+  const facts = filingPeriod?.period.facts;
+  if (!facts || !finite(facts.leasePrincipal)) return null;
+  return (facts.leasePrincipal + (finite(facts.financingInterest) ? facts.financingInterest : 0)) * filingPeriod!.filing.scale;
+}
+
+function reconcileCash(row: FinancialYear, filingPeriod: ResolvedPeriod | undefined, currency: string, warnings: string[],
+  leaseShare: number | null = null): CashFlowYear {
   const cfo = row.operatingCashFlow;
   const capex = row.capitalExpenditure;
   const bridge: CashFlowYear = { date: row.date, currency, operatingCashFlow: cfo, capitalExpenditure: capex,
@@ -234,6 +255,18 @@ function reconcileCash(row: FinancialYear, filingPeriod: ResolvedPeriod | undefi
         bridge.nonCommonEquityAdjustment = equityFlow != null ? equityFlow - groupFlow : null;
         bridge.cashFlow = (equityFlow ?? groupFlow) - netBorrowing;
         bridge.basis = equityFlow != null ? "filed equity cash flow" : "filed consolidated cash flow";
+        bridge.leaseAdjustment = "filed bridge";
+      }
+    }
+    if (!bridge.leaseAdjustment) {
+      // Operating cash under AASB 16 excludes lease principal, so it is deducted whenever one
+      // filed year gives it. Years without the line carry the same share of revenue.
+      const filed = filedLeaseOutflow(filingPeriod);
+      const lease = filed ?? (leaseShare != null && row.totalRevenue != null && row.totalRevenue > 0 ? -leaseShare * row.totalRevenue : null);
+      if (lease != null) {
+        bridge.financingAdjustments = lease;
+        bridge.cashFlow = free + lease;
+        bridge.leaseAdjustment = filed != null ? "filed" : "estimated";
       }
     }
   } else {
@@ -266,7 +299,12 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
   if (f?.ticker && f.ticker !== s.ticker) throw new Error("Valuation snapshot contains a different instrument");
   if (s.source === "legacy-sidecar") reasons.add("Archived snapshot lacks original quote and filing observation vintages.");
   const {history,periods,materialUpdates} = resolveHistory(s, financialCurrency, warnings, reasons);
-  const cashFlowBridge = history.map(y => reconcileCash(y, periods.get(y.date), financialCurrency, warnings));
+  const leaseShares = history.flatMap(y => {
+    const lease = filedLeaseOutflow(periods.get(y.date));
+    return lease != null && y.totalRevenue != null && y.totalRevenue > 0 ? [-lease / y.totalRevenue] : [];
+  });
+  const leaseShare = median(leaseShares);
+  const cashFlowBridge = history.map(y => reconcileCash(y, periods.get(y.date), financialCurrency, warnings, leaseShare));
   const latest = history.at(-1);
   const recent = latest != null && Date.parse(s.asOf) - Date.parse(latest.date) <= 550*DAY;
   const quoteDay = (f?.priceAsOf ?? s.asOf).slice(0,10);
@@ -292,10 +330,15 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
   record("fxFinToPrice",fxFinToPrice,financialCurrency === priceCurrency ? "Same reporting and listing currency" : FX_SOURCE,fx?.date);
 
   const rawBeta = num(f?.beta);
-  const beta = clamp(rawBeta ?? 1,assumptions.betaFloor.value,assumptions.betaCap.value);
-  if (rawBeta == null) reasons.add("Beta is missing and uses an assumed value of 1.");
-  if (rawBeta != null && beta !== rawBeta) warnings.push(`Beta ${rawBeta} clamped to ${beta} by resolved policy.`);
-  record("beta",beta,rawBeta == null ? "Fallback" : `Yahoo Finance raw beta ${rawBeta}`,s.asOf);
+  const shrunk = adjustedBeta(checkBeta(s.betaEvidence,s.asOf),rawBeta);
+  const beta = clamp(shrunk?.value ?? 1,assumptions.betaFloor.value,assumptions.betaCap.value);
+  if (!shrunk) reasons.add("Beta is missing and uses an assumed value of 1.");
+  if (shrunk && beta !== shrunk.value) warnings.push(`Adjusted beta ${shrunk.value.toFixed(3)} clamped to ${beta} by resolved policy.`);
+  const betaSource = !shrunk ? "Fallback" : shrunk.basis === "regression"
+    ? `60-month regression beta ${shrunk.raw.toFixed(3)} against ${s.betaEvidence?.benchmark ?? "the market"}, weighted ${(shrunk.weight*100).toFixed(0)}% by its precision and the rest toward 1`
+    : `Yahoo Finance raw beta ${shrunk.raw}, Blume-adjusted two thirds toward itself and one third toward 1`;
+  record("beta",beta,betaSource + (rawBeta != null && shrunk?.basis === "regression" ? ` (Yahoo Finance raw beta ${rawBeta})` : ""),s.asOf);
+  const betaBasis = {raw:shrunk?.raw ?? null,adjusted:shrunk?.value ?? null,weight:shrunk?.weight ?? null,basis:shrunk?.basis ?? "fallback" as const};
   const taxes = history.flatMap(y => y.pretaxIncome && y.taxProvision != null ? [y.taxProvision/y.pretaxIncome] : []);
   const debts = history.flatMap(y => y.totalDebt && y.totalDebt>0 && y.interestExpense!=null ? [y.interestExpense/y.totalDebt] : []);
   const taxRate = taxes.length ? clamp(median(taxes)!,0.10,0.32) : assumptions.taxRate.value;
@@ -321,15 +364,26 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
   // cross-checks, never a substitute for cash available to shareholders.
   const latestBridge = cashFlowBridge.at(-1);
   const basis = latestBridge?.cashFlow == null ? undefined : latestBridge.basis;
-  const chosen = cashFlowBridge.filter(y => y.basis === basis && y.cashFlow != null).slice(-5);
+  const leaseBasis = latestBridge?.leaseAdjustment;
+  // Lease-adjusted and unadjusted years are different measures and never share a median.
+  const chosen = cashFlowBridge.filter(y => y.basis === basis && y.cashFlow != null && !y.leaseAdjustment === !leaseBasis).slice(-5);
   const basePeriod = chosen.at(-1)?.date ?? null;
   const cashBaseDates = chosen.map(y => y.date);
   const baseOwnerEarnings = toPrice(median(chosen.map(y => y.cashFlow!))) ?? 0;
   const chosenDates = new Set(chosen.map(y => y.date));
   const baseNetIncome = toPrice(median(history.flatMap(y => chosenDates.has(y.date) && finite(y.netIncome) ? [y.netIncome] : [])));
-  const baseBasis = `Median signed ${basis ?? "unavailable cash flow"} across ${cashBaseDates.join(", ") || "no usable years"}`;
+  const estimatedYears = chosen.filter(y => y.leaseAdjustment === "estimated").length;
+  const leaseText = basis !== "operating cash less capex" || !leaseBasis ? "" : estimatedYears
+    ? ` and lease payments (filed where available, ${estimatedYears} earlier year${estimatedYears === 1 ? "" : "s"} estimated at ${((leaseShare ?? 0)*100).toFixed(1)}% of revenue)`
+    : " and filed lease payments";
+  const baseBasis = `Median signed ${basis ?? "unavailable cash flow"}${leaseText} across ${cashBaseDates.join(", ") || "no usable years"}`;
+  const advisory = new Set<string>();
+  const cashLeaseAdjusted = !!leaseBasis;
   if (basis === "filed consolidated cash flow") reasons.add("Consolidated cash flow includes other owners. Common-holder cash attribution requires reconciliation.");
-  if (basis !== "filed equity cash flow") reasons.add("A filing-backed equity cash-flow bridge is unavailable for the latest annual period.");
+  // Advisory: only issuers with a hand-entered eight-field bridge have one, so it cannot be a gate.
+  if (basis != null && basis !== "filed equity cash flow" && basis !== "filed consolidated cash flow") advisory.add(cashLeaseAdjusted
+    ? "No full filed equity cash-flow bridge for the latest annual period. The cash base is operating cash less capex and lease payments; acquisitions, disposals and financing-classified interest are not reconciled."
+    : "No filed lease or equity cash-flow bridge for the latest annual period. Operating cash less capex excludes lease principal, so cash above reported earnings is not credited.");
   if (chosen.length < 2) reasons.add("Fewer than two comparable annual cash-flow observations.");
   for (let i=1; i<chosen.length; i++) {
     const interval = (Date.parse(chosen[i].date)-Date.parse(chosen[i-1].date))/DAY;
@@ -363,7 +417,8 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
     baseOwnerEarnings,baseNetIncome,baseBasis,basePeriod,cashBaseDates,revenueTTM,bookValuePerShare:equity != null && shares && shares>0 ? equity/shares : null,
     epsTrailing:trailing.value,epsForward:forward.value,analystTargetMean:num(f?.targetMeanPrice),
     returnOnEquityPct:num(f?.returnOnEquityPct),profitMarginsPct:num(f?.profitMarginsPct),marketCap:num(f?.marketCap),
-    history,cashFlowBridge,provenance,warnings:[...new Set([...warnings,...reasons])], eligibilityReasons:[...reasons],
+    history,cashFlowBridge,provenance,warnings:[...new Set([...warnings,...reasons,...advisory])], eligibilityReasons:[...reasons],
+    advisoryNotes:[...advisory],cashLeaseAdjusted,betaBasis,
     ok: !!(freshPrice && recent && shares && shares>0 && !conflictingShares && baseOwnerEarnings>0),
   };
 }

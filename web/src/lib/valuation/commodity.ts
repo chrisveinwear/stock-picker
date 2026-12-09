@@ -20,7 +20,13 @@ import { getDb } from "@/db";
 import { valuationAssumptions } from "@/db/schema";
 import type { Tagged } from "./assumptions";
 
-export const COMMODITY_MODEL_VERSION = "incentive-v2";
+// incentive-v3 (2026-12-09 review):
+//  - One buy rule. v2 published buyBelow at incentive x (1 - max(mos, 30%)) but called the zone
+//    "buy" at the per-commodity mos (15–25%), so a report could say buy above its own buy price.
+//    Both now use the 90th-percentile AISC, the buy zone in COMMODITIES.md.
+//  - Monetary metals (gold, silver) no longer get a cost-curve "avoid". No real-yield anchor is
+//    implemented: the post-2022 break between real yields and gold leaves nothing sound to calibrate.
+export const COMMODITY_MODEL_VERSION = "incentive-v3";
 /** CLAUDE.md standing margin of safety; per-commodity `mos` can only raise it. */
 export const COMMODITY_MIN_MOS = 0.30;
 
@@ -128,14 +134,61 @@ export type CommodityValuationResult = {
   codeFairValue: number;   // incentive price
   codeIvLow: number;       // aisc50 (deep-value / mean-reversion floor)
   codeIvHigh: number;      // incentive price (top of the value zone)
-  buyBelow: number;        // incentive price (buy at/below long-run fair value)
-  sellAbove: number;       // incentive x (1 + overvaluedBand) — oversupply risk
+  buyBelow: number;        // the one buy rule: at or below this the zone is "buy" (see commodityZones)
+  sellAbove: number;       // incentive x (1 + overvaluedBand) — oversupply risk; a reference level only for monetary metals
   verdictZone: CommodityVerdictZone;
+  /** Incentive price less the house margin of safety: the stricter level, shown beside buyBelow. */
+  houseMosPrice: number;
+  /** True for monetary metals: the cost curve gives no sell verdict, so "avoid" is never issued. */
+  sellSignalWithheld: boolean;
   spotVsIncentivePct: number | null;
   costCurve: { aisc50: number; aisc90: number; incentivePrice: number; thesis: string; asOf: string; source: string };
   assumptions: Record<string, Tagged>;
   warnings: string[];
 };
+
+/**
+ * Owner switch. COMMODITIES.md puts the buy zone below the 90th-percentile AISC (the
+ * curtailment floor); CLAUDE.md asks for a 30% margin of safety. The playbook rule is the
+ * default. Set true to require both, i.e. the lower of the two prices.
+ */
+export const COMMODITY_REQUIRE_HOUSE_MOS = false;
+
+export const MONETARY_SELL_NOTE = "Gold and silver are monetary metals: real yields, central-bank buying and the US dollar set the price, " +
+  "and most silver is a by-product, so the mining cost curve gives a floor but not a ceiling. This model has no calibrated " +
+  "real-yield anchor, so it issues no sell verdict on a monetary metal. Above the incentive price the zone is hold, and the " +
+  "sell level is a cost-curve reference only. Judge the holding on the monetary thesis (real yields, the US dollar, official demand).";
+
+/**
+ * One rule sets both the published buy price and the "buy" zone (incentive-v3).
+ *  - buy: spot at or below the 90th-percentile AISC, where high-cost supply is curtailed
+ *    (COMMODITIES.md: "Spot < 90th pct — near floor, buy zone").
+ *  - watch: below the incentive price ("undervalued") but above the buy price.
+ *  - hold: from the incentive price up to incentive x (1 + overvaluedBand).
+ *  - avoid: at or above that level ("spot >> incentive price — oversupply risk").
+ * Monetary metals never reach "avoid": see MONETARY_SELL_NOTE.
+ */
+export function commodityZones(d: Pick<CommodityDefaults, "aisc90" | "incentivePrice" | "overvaluedBand" | "mos" | "thesis">, spot: number) {
+  const notes: string[] = [];
+  const houseMosPrice = d.incentivePrice * (1 - Math.max(d.mos, COMMODITY_MIN_MOS));
+  const floor = Math.min(d.aisc90, d.incentivePrice);
+  const buyBelow = COMMODITY_REQUIRE_HOUSE_MOS ? Math.min(floor, houseMosPrice) : floor;
+  const sellAbove = d.incentivePrice * (1 + d.overvaluedBand);
+  const sellSignalWithheld = d.thesis === "monetary";
+  let verdictZone: CommodityVerdictZone = "hold";
+  if (spot > 0) {
+    if (spot <= buyBelow) verdictZone = "buy";
+    else if (spot < d.incentivePrice) verdictZone = "watch";
+    else if (spot < sellAbove || sellSignalWithheld) verdictZone = "hold";
+    else verdictZone = "avoid";
+  }
+  if (buyBelow > houseMosPrice) {
+    const discount = 100 * (1 - buyBelow / d.incentivePrice);
+    notes.push(`The buy price is the 90th-percentile cost, a ${discount.toFixed(0)}% discount to the incentive price. The ${(Math.max(d.mos, COMMODITY_MIN_MOS) * 100).toFixed(0)}% house margin of safety would require ${houseMosPrice.toFixed(2)}.`);
+  }
+  if (sellSignalWithheld && spot >= d.incentivePrice) notes.push(MONETARY_SELL_NOTE);
+  return { buyBelow, sellAbove, houseMosPrice, verdictZone, sellSignalWithheld, notes };
+}
 
 /** Resolve maintained commodity assumptions + DB overrides (scope = commodity). */
 function resolveCommodityAssumptions(key: string): { d: CommodityDefaults; tagged: Record<string, Tagged> } {
@@ -170,7 +223,7 @@ export async function runCommodityValuation(ticker: string, quote?: { price: num
     return {
       kind: "commodity", modelVersion: COMMODITY_MODEL_VERSION, ticker, runAt: new Date().toISOString(),
       ok: false, currency: "USD", price: 0, codeFairValue: 0, codeIvLow: 0, codeIvHigh: 0,
-      buyBelow: 0, sellAbove: 0, verdictZone: "hold", spotVsIncentivePct: null,
+      buyBelow: 0, sellAbove: 0, verdictZone: "hold", houseMosPrice: 0, sellSignalWithheld: false, spotVsIncentivePct: null,
       costCurve: { aisc50: 0, aisc90: 0, incentivePrice: 0, thesis: "unknown", asOf: "", source: "" },
       assumptions: {}, warnings: [`No maintained cost-curve assumptions for "${ticker}" — add them to COMMODITY_DEFAULTS or the valuation_assumptions table.`],
     };
@@ -198,21 +251,10 @@ export async function runCommodityValuation(ticker: string, quote?: { price: num
   if (!spot) warnings.push("Could not fetch live spot price; valuation context only.");
 
   const fairValue = d.incentivePrice;
-  // The house 30% margin of safety applies to every commodity, not only gold.
-  const buyBelow = fairValue * (1 - Math.max(d.mos, COMMODITY_MIN_MOS));
-  const sellAbove = d.incentivePrice * (1 + d.overvaluedBand);
+  const zones = commodityZones(d, spot);
+  const { buyBelow, sellAbove, verdictZone } = zones;
   const spotVsIncentivePct = spot && fairValue ? ((spot - fairValue) / fairValue) * 100 : null;
-
-  let verdictZone: CommodityVerdictZone = "hold";
-  if (spot) {
-    if (spot < fairValue * (1 - d.mos) || (key === "GOLD" && spot === buyBelow)) verdictZone = "buy";
-    else if (spot < fairValue) verdictZone = "watch";
-    else if (spot < sellAbove || (key !== "GOLD" && spot === sellAbove)) verdictZone = "hold";
-    else verdictZone = "avoid";
-  }
-  if (d.thesis === "monetary" && spot > sellAbove) {
-    warnings.push("Monetary metal trading well above its cost-curve incentive price — the cost model understates value when monetary/safe-haven demand dominates; reconcile against that thesis.");
-  }
+  warnings.push(...zones.notes);
 
   return {
     kind: "commodity",
@@ -228,6 +270,8 @@ export async function runCommodityValuation(ticker: string, quote?: { price: num
     buyBelow,
     sellAbove,
     verdictZone,
+    houseMosPrice: zones.houseMosPrice,
+    sellSignalWithheld: zones.sellSignalWithheld,
     spotVsIncentivePct,
     costCurve: { aisc50: d.aisc50, aisc90: d.aisc90, incentivePrice: d.incentivePrice, thesis: d.thesis, asOf: d.asOf, source: d.source },
     assumptions: tagged,

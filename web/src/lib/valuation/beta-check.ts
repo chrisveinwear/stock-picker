@@ -1,5 +1,27 @@
-/** Diagnostic market regression. The discount policy still uses the reported beta. */
+/** 60-month market regression. Since dcf-v6 its shrunk estimate sets the discount-rate beta. */
+import { MODEL_TEMPLATE } from "./model-template";
 export const ASX_BENCHMARK = "STW.AX";
+
+export type AdjustedBeta = { value: number; raw: number; weight: number; basis: "regression" | "provider" };
+/**
+ * A single-stock beta is a noisy estimate, so it is pulled toward the market mean of 1.
+ * The regression is weighted by its own precision against the cross-sectional prior
+ * (Vasicek). Without a usable regression, the provider beta takes the Blume weights.
+ */
+export function adjustedBeta(check: { beta: number | null; standardError: number | null } | null | undefined,
+  providerBeta: number | null): AdjustedBeta | null {
+  const { mean, standardDeviation } = MODEL_TEMPLATE.betaPrior;
+  const prior = standardDeviation ** 2;
+  if (check?.beta != null && Number.isFinite(check.beta) && check.standardError != null && Number.isFinite(check.standardError)) {
+    const weight = prior / (prior + check.standardError ** 2);
+    return { value: weight * check.beta + (1 - weight) * mean, raw: check.beta, weight, basis: "regression" };
+  }
+  if (providerBeta != null && Number.isFinite(providerBeta)) {
+    const weight = 2 / 3;
+    return { value: weight * providerBeta + (1 - weight) * mean, raw: providerBeta, weight, basis: "provider" };
+  }
+  return null;
+}
 export type MonthlyPrice = {month:string; adjusted:number};
 export type BetaEvidence = {benchmark:string; currency:string; stock:MonthlyPrice[]; market:MonthlyPrice[]};
 function ordinal(month:string) {

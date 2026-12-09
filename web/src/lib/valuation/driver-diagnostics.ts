@@ -9,6 +9,8 @@ type DriverInputs = {
   policy: ResolvedAssumptions;
   applied: ResolvedAssumptions;
   historicalGrowth: number | null;
+  /** Number of annual revenue growth observations behind historicalGrowth. */
+  growthObservations?: number;
   capm: number;
   discountRate: number;
 };
@@ -77,10 +79,15 @@ function cashPeriods(snapshot: EquityObservations, inputs: ValuationInputs) {
 /** Explanations use the exact values passed to the model, including the stage at
  * which a clamp or fallback was applied. The analytical EPS cross-check never
  * participates in the revenue forecast. All rate values are decimal fractions. */
-export function equityDriverDiagnostics({ snapshot, inputs, policy, applied, historicalGrowth, capm, discountRate }: DriverInputs) {
+export function equityDriverDiagnostics({ snapshot, inputs, policy, applied, historicalGrowth, growthObservations, capm, discountRate }: DriverInputs) {
   const rawBeta = observed(snapshot.fundamentals?.beta);
-  const preClampBeta = rawBeta ?? 1;
+  const basis = inputs.betaBasis;
+  const preClampBeta = basis.adjusted ?? 1;
   const betaWasClamped = preClampBeta !== inputs.beta;
+  const betaReason = basis.basis === "regression"
+    ? `Uses the 60-month regression beta of ${basis.raw!.toFixed(2)}, weighted ${Math.round(basis.weight!*100)}% by its precision and the rest toward 1.`
+    : basis.basis === "provider" ? "The market regression is unavailable. Uses the provider’s beta, Blume-adjusted toward 1."
+    : "No beta is available. The model assumes 1.";
   const riskFreeRate = policy.riskFreeRate.value;
   const equityRiskPremium = policy.equityRiskPremium.value;
   const [trailing, forward] = [observed(inputs.epsTrailing), observed(inputs.epsForward)];
@@ -91,15 +98,16 @@ export function equityDriverDiagnostics({ snapshot, inputs, policy, applied, his
   let growthReason: string;
   if (isExplicit(stage)) growthReason = `Uses the explicit ${stage.source} growth assumption.`;
   else if (fallback) growthReason = "Comparable annual revenue growth is unavailable. The model uses its growth assumption.";
+  else if (stage.note?.includes("weighted")) growthReason = `Only ${growthObservations ?? "a few"} annual growth observation(s) exist, so the median is averaged with the configured rate.`;
   else if (stage.value !== historicalGrowth) growthReason = "Median annual revenue growth was constrained to the policy bounds.";
   else growthReason = "Uses the median observed growth between comparable consecutive annual revenue periods.";
   const periods = cashPeriods(snapshot, inputs);
   const selected = periods.filter(y => y.selected);
   return {
     beta: { raw: rawBeta, beforeBounds: preClampBeta, lower: policy.betaFloor.value, upper: policy.betaCap.value,
-      applied: inputs.beta, isFallback: rawBeta == null, clamped: betaWasClamped,
-      reason: [rawBeta == null ? "Provider beta unavailable. The model assumes 1." : "Uses the provider’s observed beta.",
-        betaWasClamped ? "The resolved beta bounds constrain the applied value." : ""].filter(Boolean).join(" ") },
+      applied: inputs.beta, isFallback: basis.basis === "fallback", clamped: betaWasClamped,
+      regression: basis.basis === "regression" ? basis.raw : null, basis: basis.basis,
+      reason: [betaReason, betaWasClamped ? "The resolved beta bounds constrain the applied value." : ""].filter(Boolean).join(" ") },
     discountRate: { riskFreeRate, equityRiskPremium, riskFreeSource: policy.riskFreeRate.note ?? policy.riskFreeRate.source,
       premiumSource: policy.equityRiskPremium.note ?? policy.equityRiskPremium.source,
       rawCapm: rawBeta == null ? null : costOfEquity({ beta: rawBeta, riskFreeRate, equityRiskPremium }),

@@ -33,7 +33,7 @@ export const DEFAULTS = {
   stage1GrowthMin: -0.05,     // derived analyst growth is clamped into this band
   stage1GrowthMax: 0.12,
   exitMultipleMin: 7,         // tier-derived terminal multiple clamp
-  exitMultipleMax: 15,
+  exitMultipleMax: 22,        // at 15 the "wide" (22x) and "solid" (17x) tiers both clamped to the same multiple
 } as const;
 
 export type AssumptionKey = keyof typeof DEFAULTS;
