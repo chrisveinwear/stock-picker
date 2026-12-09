@@ -235,3 +235,67 @@ export const newsFetchState = sqliteTable("news_fetch_state", {
   lastError: text("last_error"),
   updatedAt: text("updated_at").default(sql`(datetime('now'))`),
 });
+
+// ── Portfolio accuracy (appended) ──────────────────────────────────────────
+// These tables are created on demand by lib/portfolio-schema.ts
+// (ensurePortfolioSchema), so existing databases need no manual migration.
+
+// Per-holding facts captured at sync time. Kept beside portfolio_holdings so
+// existing readers of that table are unaffected.
+export const holdingFacts = sqliteTable("holding_facts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ticker: text("ticker").notNull(),
+  account: text("account").notNull(),
+  sharesightHoldingId: integer("sharesight_holding_id"),
+  costMethod: text("cost_method"),               // "dollar_fields" | "percent_fallback"
+  costBaseAud: real("cost_base_aud"),            // total cost base used for avg cost
+  percentCostBaseAud: real("percent_cost_base_aud"), // old percentage-derived figure, for comparison only
+  valueAud: real("value_aud"),                   // Sharesight market value at sync
+  unitPriceAud: real("unit_price_aud"),          // value / quantity at sync
+  capitalGainAud: real("capital_gain_aud"),
+  payoutGainAud: real("payout_gain_aud"),        // dividends and distributions received
+  currencyGainAud: real("currency_gain_aud"),
+  priceDate: text("price_date"),                 // ISO date the unit or manual price was observed
+  priceSource: text("price_source"),             // "sharesight" | "manual"
+  syncedAt: text("synced_at"),
+}, (t) => [uniqueIndex("holding_facts_ticker_account").on(t.ticker, t.account)]);
+
+// A position removed by a sync is recorded here so realised results survive.
+export const closedPositions = sqliteTable("closed_positions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ticker: text("ticker").notNull(),
+  account: text("account").notNull(),
+  companyName: text("company_name"),
+  sector: text("sector"),
+  shares: real("shares"),                        // units held at the last sync before closing
+  avgCost: real("avg_cost"),
+  costBaseAud: real("cost_base_aud"),
+  lastValueAud: real("last_value_aud"),          // market value at the last sync before closing
+  capitalGainAud: real("capital_gain_aud"),      // as at the last sync before closing
+  payoutGainAud: real("payout_gain_aud"),
+  currencyGainAud: real("currency_gain_aud"),
+  firstBoughtDate: text("first_bought_date"),
+  closedAt: text("closed_at").notNull(),         // date of the sync that found it gone
+  source: text("source"),
+});
+
+// Dated cash flows from Sharesight trades and payouts. amountAud is signed from
+// the investor's side: negative = money invested, positive = money received.
+export const portfolioCashFlows = sqliteTable("portfolio_cash_flows", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  externalId: text("external_id").notNull().unique(), // "trade:123" | "payout:456"
+  account: text("account").notNull(),
+  ticker: text("ticker").notNull(),
+  date: text("date").notNull(),
+  kind: text("kind").notNull(),                  // "buy" | "sell" | "payout"
+  amountAud: real("amount_aud").notNull(),
+  frankingCreditAud: real("franking_credit_aud"),
+  quantity: real("quantity"),
+});
+
+// Exchange trade time of each cached quote, so a halted or delisted stock's
+// last trade is not presented as a current price.
+export const priceMarketTimes = sqliteTable("price_market_times", {
+  ticker: text("ticker").primaryKey(),
+  marketTime: text("market_time"),               // ISO time of the last trade the price came from
+});

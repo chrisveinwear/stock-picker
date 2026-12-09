@@ -203,7 +203,11 @@ const holding: SharesightHolding = { id: 1, symbol: "ABC", market: "ASX", name: 
 describe("Sharesight reconciliation", () => {
   it("rejects a partial snapshot before pruning holdings", () => {
     expect(() => validateSnapshot("1", { portfolio_id: 1, holdings: [] }, { portfolio_id: 1, holdings: [holding] })).toThrow();
+    // An empty snapshot is internally consistent, so it validates; the wipe is refused at reconciliation.
     expect(() => validateSnapshot("1", { portfolio_id: 1, holdings: [] }, { portfolio_id: 1, holdings: [] })).not.toThrow();
+    db.insert(schema.portfolioHoldings).values({ ticker: "KEEP.AX", account: "personal", source: "sharesight", shares: 1, avgCost: 10 }).run();
+    expect(() => reconcileHoldings(db, "personal", [])).toThrow(/no open holdings/);
+    expect(db.select().from(schema.portfolioHoldings).all()).toHaveLength(1);
   });
   it("closes only synced positions owned by this account and is safe to retry", () => {
     for (const [ticker, account, source] of [["SOLD.AX","personal","sharesight"],["SOLD.AX","maxwell","sharesight"],
