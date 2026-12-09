@@ -19,6 +19,8 @@ export type EquityResearchInput = {
   verdict: string;
   /** Why alert thresholds were withheld, if they were. */
   withheldReason: string | null;
+  /** Thresholds were issued, but the model failed an eligibility check. The reason is in withheldReason. */
+  provisional?: boolean;
   priceAUD: number;
   fairAUD: number | null;
   lowAUD: number | null;
@@ -244,7 +246,7 @@ export function renderEquityResearch(input: EquityResearchInput) {
         : "The price is above what the cash flows support today, and overpaying turns a decent business into a poor investment.";
   const verdict = [
     "## VERDICT",
-    `**${capitalise(input.verdict)}** — ${buffett}`,
+    `**${capitalise(input.verdict)}${input.provisional ? " (provisional)" : ""}** — ${buffett}`,
     table(["Measure", "Value"], [
       ["Current price", aud(priceAUD)],
       ["Model fair value", ok ? aud(fairAUD) : "Withheld"],
@@ -253,7 +255,9 @@ export function renderEquityResearch(input: EquityResearchInput) {
       [`Entry price at the ${fmtRate(mos)} house margin of safety`, ok ? aud(entryAUD) : "Withheld"],
     ], ["---", "---:"]),
     input.withheldReason ? (ok
-      ? "Alert thresholds are withheld, so this verdict is provisional and cannot become buy until these clear:\n\n"
+      ? (input.provisional
+        ? "The alert thresholds and this verdict are provisional until these model checks clear:\n\n"
+        : "Alert thresholds are withheld, so this verdict is provisional and cannot become buy until these clear:\n\n")
       : "The valuation is withheld, so the verdict stays at watch:\n\n") +
       (blockers.length ? blockers.map(r => `- ${esc(r)}`).join("\n") : `- ${esc(input.withheldReason)}`) : "",
   ];

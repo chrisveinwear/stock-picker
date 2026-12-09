@@ -133,7 +133,7 @@ export default function ActionAlertsPage() {
       <section className="space-y-3">
         <div className="flex items-center justify-end">
           <span className="text-xs text-zinc-500">
-            {alertsLoading ? "Loading…" : `${alerts.length} report${alerts.length !== 1 ? "s" : ""} in the watch list`}
+            {alertsLoading ? "Loading…" : `${alerts.length} tracked name${alerts.length !== 1 ? "s" : ""} (watch list and holdings)`}
           </span>
         </div>
 
@@ -170,6 +170,13 @@ export default function ActionAlertsPage() {
                             Price: {a.zone === "buy" ? "Buy zone" : a.zone === "sell" ? "Sell zone" : "Hold zone"}
                           </Badge>
                         )}
+                        {a.thresholdConfidence === "provisional" && (
+                          <Badge className="text-xs border border-dashed border-amber-600 bg-transparent text-amber-300"
+                            title="Thresholds exist, but the model run failed an eligibility check">
+                            Provisional
+                          </Badge>
+                        )}
+                        {a.held && <Badge className="text-xs bg-zinc-800 text-zinc-300">Held</Badge>}
                         {a.verdict && (
                           <Badge className={`text-xs ${verdictBadge[a.verdict] ?? "bg-zinc-700 text-zinc-300"}`} title={`The report's verdict as of ${a.reportDate ?? "its date"}`}>
                             Report: {a.verdict.charAt(0).toUpperCase() + a.verdict.slice(1)}
@@ -200,7 +207,20 @@ export default function ActionAlertsPage() {
                     </div>
                   </div>
 
-                  {a.thresholdWithheldReason && <p className="text-xs text-zinc-400">{a.thresholdWithheldReason}</p>}
+                  {a.thresholdConfidence === "provisional" && (
+                    <div className="mb-3 rounded-md border border-dashed border-amber-700/70 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+                      <p className="font-medium">Provisional zones</p>
+                      <p className="mt-0.5 text-amber-200/80">
+                        {a.thresholdNote ?? "The model run failed an eligibility check."} Review the report before acting on these levels.
+                      </p>
+                    </div>
+                  )}
+                  {a.thresholdWithheldReason && (
+                    <div className="mb-3 rounded-md border border-zinc-700 bg-zinc-950/40 px-3 py-2 text-xs text-zinc-300">
+                      <p className="font-medium">No price zones</p>
+                      <p className="mt-0.5 text-zinc-400">{a.thresholdWithheldReason}</p>
+                    </div>
+                  )}
                   {/* Price range chart */}
                   {a.consensusBuyBelow != null && a.consensusSellAbove != null && (a.priceLenses && a.priceLenses.length > 0 ? (
                     <PriceRangeChart
@@ -234,15 +254,15 @@ export default function ActionAlertsPage() {
                     >
                       Open Report
                     </Link>
-                    <Button
+                    {a.watchlistId != null && <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => handleRemoveFromWatchList(a.watchlistId)}
+                      onClick={() => handleRemoveFromWatchList(a.watchlistId!)}
                       title="Remove from watch list and clear its alerts (keeps the research report)"
                       className="text-zinc-500 hover:text-red-400 h-8 text-xs"
                     >
                       Remove
-                    </Button>
+                    </Button>}
                   </div>
                 </CardContent>
               </Card>

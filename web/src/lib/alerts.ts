@@ -1,8 +1,20 @@
 import { getDb } from "@/db";
 import { alertLog } from "@/db/schema";
-import { eq, and, gte, desc } from "drizzle-orm";
+import { eq, and, gte, desc, inArray, or, isNull, sql } from "drizzle-orm";
 import { getResearchAlerts, type ResearchAlert } from "./research-alerts";
 import { marginOfSafetyPct } from "./mos";
+import type { MaterialChange } from "./report-history";
+
+/**
+ * In-app alert inbox. Entries are written when something changes, not while it stays true:
+ *  - buy_zone / sell_zone: the price entered the zone
+ *  - zone_exit: the price left the zone it was in (detail holds "buy" or "sell")
+ *  - fv_change / verdict_change: a new report moved the fair value or the verdict
+ * Nothing here leaves the app.
+ */
+export type ZoneAlertType = "buy_zone" | "sell_zone" | "zone_exit";
+export type AlertType = ZoneAlertType | MaterialChange["kind"];
+const ZONE_TYPES: ZoneAlertType[] = ["buy_zone", "sell_zone", "zone_exit"];
 
 export type Alert = {
   ticker: string;
@@ -13,6 +25,9 @@ export type Alert = {
   /** Percent discount to the fair value used by the model or the manual entry. */
   marginOfSafety: number | null;
   source: "manual" | "research";
+  confidence: ResearchAlert["thresholdConfidence"];
+  /** True when this check recorded the entry; false while the name stays in the zone. */
+  isNew: boolean;
 };
 
 export type AlertLogEntry = {
@@ -24,31 +39,62 @@ export type AlertLogEntry = {
   marginOfSafety: number | null;
   triggeredAt: string | null;
   dismissed: boolean;
+  read: boolean;
+  confidence: string | null;
+  detail: string | null;
 };
 
-function alreadyLoggedRecently(db: ReturnType<typeof getDb>, ticker: string, alertType: string): boolean {
-  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
-  const existing = db
-    .select({ id: alertLog.id })
-    .from(alertLog)
-    .where(
-      and(
-        eq(alertLog.ticker, ticker),
-        eq(alertLog.alertType, alertType),
-        gte(alertLog.triggeredAt, cutoff)
-      )
-    )
-    .get();
-  return !!existing;
+type Db = ReturnType<typeof getDb>;
+type Writer = Pick<Db, "insert" | "select">;
+
+/** A database created before the inbox lacks its columns. Add them once per connection. */
+const prepared = new WeakSet<object>();
+export function ensureAlertColumns(db: Db) {
+  const client = db.$client;
+  if (prepared.has(client)) return;
+  const names = new Set((client.prepare("PRAGMA table_info(alert_log)").all() as { name: string }[]).map(c => c.name));
+  if (names.size) {
+    if (!names.has("read")) client.exec("ALTER TABLE alert_log ADD COLUMN read INTEGER DEFAULT 0");
+    if (!names.has("confidence")) client.exec("ALTER TABLE alert_log ADD COLUMN confidence TEXT");
+    if (!names.has("detail")) client.exec("ALTER TABLE alert_log ADD COLUMN detail TEXT");
+  }
+  prepared.add(client);
 }
 
+/** SQLite `datetime('now')` format: UTC with a space, so stored and compared values sort together. */
+export function sqliteTimestamp(date = new Date()): string {
+  return date.toISOString().slice(0, 19).replace("T", " ");
+}
+
+function lastZoneEvent(db: Writer, ticker: string): ZoneAlertType | null {
+  const row = db.select({ alertType: alertLog.alertType }).from(alertLog)
+    .where(and(eq(alertLog.ticker, ticker), inArray(alertLog.alertType, ZONE_TYPES)))
+    .orderBy(desc(alertLog.id)).limit(1).get();
+  return (row?.alertType as ZoneAlertType | undefined) ?? null;
+}
+
+/**
+ * Compare each instrument's zone with the last zone event in the log and record only the
+ * transitions. A name that sits in a zone produces one entry, not one a day. An unknown
+ * zone (no price or no thresholds) records nothing, so a data outage is not read as an exit.
+ * Returns every instrument currently in a buy or sell zone.
+ */
 export async function checkAlerts(snapshot?: ResearchAlert[]): Promise<Alert[]> {
   const rows = snapshot ?? await getResearchAlerts();
   const db = getDb();
+  ensureAlertColumns(db);
   const triggered: Alert[] = [];
   db.transaction(tx => {
     for (const r of rows) {
-      if (!r.alertEnabled || r.currentPrice == null || (r.zone !== "buy" && r.zone !== "sell")) continue;
+      if (!r.alertEnabled || r.currentPrice == null || r.zone === "unknown") continue;
+      const last = lastZoneEvent(tx, r.ticker);
+      const state = last === "buy_zone" ? "buy" : last === "sell_zone" ? "sell" : "hold";
+      const base = { ticker: r.ticker, triggerPrice: r.currentPrice, confidence: r.thresholdConfidence, triggeredAt: sqliteTimestamp() };
+      if (r.zone === "hold") {
+        if (state !== "hold") tx.insert(alertLog).values({ ...base, alertType: "zone_exit", detail: state,
+          targetPrice: state === "buy" ? r.buyBelow : r.sellAbove }).run();
+        continue;
+      }
       const targetPrice = r.zone === "buy" ? r.buyBelow : r.sellAbove;
       if (targetPrice == null) continue;
       const alert: Alert = {
@@ -56,27 +102,62 @@ export async function checkAlerts(snapshot?: ResearchAlert[]): Promise<Alert[]> 
         alertType: r.zone === "buy" ? "buy_zone" : "sell_zone",
         source: r.zone === "sell" ? "research" : r.source,
         marginOfSafety: r.zone === "buy" ? marginOfSafetyPct(r.fairValue, r.currentPrice) : null,
+        confidence: r.thresholdConfidence, isNew: state !== r.zone,
       };
       triggered.push(alert);
-      if (!alreadyLoggedRecently(db, r.ticker, alert.alertType)) {
-        tx.insert(alertLog).values({ ticker: r.ticker, alertType: alert.alertType, triggerPrice: r.currentPrice,
-          targetPrice, marginOfSafety: alert.marginOfSafety }).run();
-      }
+      if (alert.isNew) tx.insert(alertLog).values({ ...base, alertType: alert.alertType, targetPrice,
+        marginOfSafety: alert.marginOfSafety }).run();
     }
   }, { behavior: "immediate" });
   return triggered;
 }
 
-export function getAlertLog(): AlertLogEntry[] {
-  const db = getDb();
-  return db
-    .select()
-    .from(alertLog)
-    .orderBy(desc(alertLog.triggeredAt))
-    .all() as AlertLogEntry[];
+/** Record fair-value and verdict changes from a new report, once per ticker and type per day. */
+export function recordMaterialChanges(db: Db, ticker: string, changes: MaterialChange[]): MaterialChange[] {
+  ensureAlertColumns(db);
+  const cutoff = sqliteTimestamp(new Date(Date.now() - 24 * 60 * 60 * 1000));
+  const recorded: MaterialChange[] = [];
+  for (const change of changes) {
+    const duplicate = db.select({ id: alertLog.id }).from(alertLog).where(and(
+      eq(alertLog.ticker, ticker), eq(alertLog.alertType, change.kind), gte(alertLog.triggeredAt, cutoff),
+    )).get();
+    if (duplicate) continue;
+    db.insert(alertLog).values({
+      ticker, alertType: change.kind, triggerPrice: change.newFairValue, targetPrice: change.previousFairValue,
+      marginOfSafety: change.changePct, detail: change.detail, triggeredAt: sqliteTimestamp(),
+    }).run();
+    recorded.push(change);
+  }
+  return recorded;
 }
 
-export function dismissAlert(id: number): void {
+const notDismissed = or(eq(alertLog.dismissed, false), isNull(alertLog.dismissed));
+const unreadOnly = and(notDismissed, or(eq(alertLog.read, false), isNull(alertLog.read)));
+
+/** Inbox entries, newest first. Dismissed entries are left out unless asked for. */
+export function getAlertLog(opts?: { includeDismissed?: boolean }): AlertLogEntry[] {
   const db = getDb();
-  db.update(alertLog).set({ dismissed: true }).where(eq(alertLog.id, id)).run();
+  ensureAlertColumns(db);
+  const rows = db.select().from(alertLog).where(opts?.includeDismissed ? undefined : notDismissed)
+    .orderBy(desc(alertLog.triggeredAt), desc(alertLog.id)).all();
+  return rows.map(r => ({ ...r, dismissed: !!r.dismissed, read: !!r.read }));
+}
+
+export function unreadAlertCount(): number {
+  const db = getDb();
+  ensureAlertColumns(db);
+  return db.select({ n: sql<number>`count(*)` }).from(alertLog).where(unreadOnly).get()?.n ?? 0;
+}
+
+/** Mark one entry, or every entry when no id is given. */
+export function markAlertRead(id?: number): void {
+  const db = getDb();
+  ensureAlertColumns(db);
+  db.update(alertLog).set({ read: true }).where(id == null ? unreadOnly : eq(alertLog.id, id)).run();
+}
+
+export function dismissAlert(id?: number): void {
+  const db = getDb();
+  ensureAlertColumns(db);
+  db.update(alertLog).set({ dismissed: true, read: true }).where(id == null ? notDismissed : eq(alertLog.id, id)).run();
 }

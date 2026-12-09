@@ -180,6 +180,27 @@ describe("renderVerifiedReport (equity)", () => {
   });
   const fm = matter(report.content).data;
 
+  it("publishes thresholds whenever a fair value exists and labels an ineligible run provisional", () => {
+    const eligible = model.eligibility.eligible;
+    expect(fm.modelBuyBelow).toBe(roundPrice(model.codeFairValue * 0.7));
+    expect(fm.modelSellAbove).toBe(roundPrice(model.codeFairValue * 1.3));
+    expect(fm.thresholdWithheldReason).toBeNull();
+    expect(fm.thresholdConfidence).toBe(eligible ? "verified" : "provisional");
+    expect(fm.thresholdProvisionalReason).toBe(eligible ? null : model.eligibility.reasons.join(" "));
+    expect(report.sidecar?.dbThresholds).toMatchObject({ source: model.modelVersion });
+    // Price 9.45 is above the sell threshold, so the verdict is avoid in either case.
+    expect(fm.verdict).toBe("avoid");
+    expect(report.content).toContain(eligible ? "**Avoid** —" : "**Avoid (provisional)** —");
+    if (!eligible) expect(report.content).toContain("The alert thresholds and this verdict are provisional until these model checks clear:");
+
+    const cheap = renderVerifiedReport({
+      ticker: "CKF.AX", date: "2026-12-05", model: { ...model, price: 2 }, market: { ...sidecar.market, price: 2 }, fx: sidecar.fx,
+      financialCurrency: "AUD", technicals: null, morningstar: null, fundamentals,
+    });
+    expect(cheap.meta.verdict).toBe("buy");
+    expect(cheap.content).toContain(eligible ? "**Buy** —" : "**Buy (provisional)** —");
+  });
+
   it("rounds frontmatter: prices 2dp, MOS 1dp from the published figures", () => {
     expect(fm.modelFairValue).toBe(3.85);
     expect(fm.intrinsicValueLow).toBe(1.04);

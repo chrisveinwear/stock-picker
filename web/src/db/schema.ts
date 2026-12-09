@@ -181,12 +181,16 @@ export const valuationAssumptions = sqliteTable("valuation_assumptions", {
 export const alertLog = sqliteTable("alert_log", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ticker: text("ticker").notNull(),
-  alertType: text("alert_type"),               // "buy_zone" | "sell_zone" | "announcement"
+  alertType: text("alert_type"),               // "buy_zone" | "sell_zone" | "zone_exit" | "fv_change" | "verdict_change"
   triggerPrice: real("trigger_price"),
   targetPrice: real("target_price"),
   marginOfSafety: real("margin_of_safety"),
   triggeredAt: text("triggered_at").default(sql`(datetime('now'))`),
   dismissed: integer("dismissed", { mode: "boolean" }).default(false),
+  // Inbox columns. lib/alerts.ts adds them to an existing database on first use.
+  read: integer("read", { mode: "boolean" }).default(false),
+  confidence: text("confidence"),              // "verified" | "provisional" | "manual"
+  detail: text("detail"),                      // zone left, or the change in words
 });
 
 // News items — deduped per-holding news store powering the dashboard "what moved

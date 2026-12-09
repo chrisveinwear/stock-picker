@@ -1,10 +1,12 @@
 "use client";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const links = [
   { href: "/", label: "Dashboard", icon: "⬛" },
+  { href: "/inbox", label: "Inbox", icon: "📥" },
   { href: "/research", label: "Research", icon: "📋" },
   { href: "/news", label: "News", icon: "📰" },
   { href: "/picks", label: "Watch List", icon: "👁" },
@@ -15,10 +17,28 @@ const links = [
   { href: "/refresh-status", label: "Refresh Status", icon: "↻" },
 ];
 
+/** Unread inbox entries. Refreshed on navigation, every minute, and when the inbox page changes something. */
+function useUnreadAlerts(pathname: string) {
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => fetch("/api/alerts/log?count=1", { cache: "no-store" })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (!cancelled && typeof data?.unread === "number") setUnread(data.unread); })
+      .catch(() => {});
+    void load();
+    const timer = setInterval(load, 60_000);
+    window.addEventListener("alert-inbox-changed", load);
+    return () => { cancelled = true; clearInterval(timer); window.removeEventListener("alert-inbox-changed", load); };
+  }, [pathname]);
+  return unread;
+}
+
 // Desktop: fixed-width left sidebar. Mobile (<md): a horizontally scrolling
 // top bar so page content gets the full viewport width.
 export default function Nav() {
   const pathname = usePathname();
+  const unread = useUnreadAlerts(pathname);
   return (
     <nav className="sticky top-0 z-30 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-800 bg-zinc-900 px-3 py-2 md:static md:w-52 md:flex-col md:items-stretch md:overflow-visible md:border-b-0 md:border-r md:p-4">
       <div className="mr-2 shrink-0 px-1 md:mb-6 md:mr-0 md:px-2">
@@ -38,6 +58,12 @@ export default function Nav() {
         >
           <span className="text-base">{l.icon}</span>
           {l.label}
+          {l.href === "/inbox" && unread > 0 && (
+            <span className="ml-auto rounded-full bg-sky-500 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-zinc-950"
+              aria-label={`${unread} unread`}>
+              {unread > 99 ? "99+" : unread}
+            </span>
+          )}
         </Link>
       ))}
     </nav>
