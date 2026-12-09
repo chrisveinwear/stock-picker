@@ -4,7 +4,8 @@ import { watchlist, portfolioHoldings, stockPicks, researchReports } from "@/db/
 import { desc } from "drizzle-orm";
 import { getQuotes, getMetalPrices } from "@/lib/yahoo-finance";
 import { getMetalPositions } from "@/lib/metals";
-import { getResearchAlerts } from "@/lib/research-alerts";
+import { alertCoverage, getResearchAlerts } from "@/lib/research-alerts";
+import { checkAlerts } from "@/lib/alerts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import NewsDigestPanel from "@/components/NewsDigestPanel";
@@ -108,8 +109,15 @@ export default async function DashboardPage() {
   const watchValues = new Map<string, string>();
   let buyZoneItems: string[] = [];
   let sellZoneItems: string[] = [];
+  let coverage: ReturnType<typeof alertCoverage> | null = null;
+  const provisional = new Set<string>();
   try {
     const zones = await getResearchAlerts();
+    coverage = alertCoverage(zones);
+    for (const zone of zones) if (zone.thresholdConfidence === "provisional") provisional.add(zone.ticker);
+    // Opening the dashboard records any zone change in the inbox. Only transitions are
+    // written, so repeated visits add nothing while a name stays where it is.
+    try { await checkAlerts(zones); } catch (error) { console.error("[alerts] could not record zone changes:", error); }
     for (const zone of zones) {
       if (zone.fairValue == null) continue;
       const label = zone.fairValueBasis === "legacy range" ? "Legacy reference" : zone.fairValueBasis === "manual" ? "Manual value" : "Fair value";
@@ -120,6 +128,7 @@ export default async function DashboardPage() {
   } catch {}
   const buyZoneCount = buyZoneItems.length;
   const alertCount = buyZoneItems.length + sellZoneItems.length;
+  const zoneNames = (tickers: string[]) => tickers.map(t => provisional.has(t) ? `${t} (provisional)` : t).join(", ");
 
   return (
     <div className="space-y-8 max-w-5xl">
@@ -132,10 +141,30 @@ export default async function DashboardPage() {
         <Link href="/watchlist">
           <div className="rounded-lg border border-emerald-700 bg-emerald-950/40 p-4 hover:bg-emerald-950/60 transition-colors">
             <p className="text-emerald-400 font-semibold text-sm">
-              🟢 {buyZoneCount} in buy zone ({buyZoneItems.join(", ")}) — check Action Alerts
+              🟢 {buyZoneCount} in buy zone ({zoneNames(buyZoneItems)}) — check Action Alerts
             </p>
           </div>
         </Link>
+      )}
+
+      {sellZoneItems.length > 0 && (
+        <Link href="/watchlist">
+          <div className="rounded-lg border border-red-800 bg-red-950/30 p-4 hover:bg-red-950/50 transition-colors">
+            <p className="text-red-400 font-semibold text-sm">
+              🔴 {sellZoneItems.length} in sell zone ({zoneNames(sellZoneItems)}) — check Action Alerts
+            </p>
+          </div>
+        </Link>
+      )}
+
+      {coverage && (
+        <p className="text-xs text-zinc-400">
+          {coverage.live} of {coverage.total} tracked {coverage.total === 1 ? "name has" : "names have"} live thresholds
+          {coverage.provisional > 0 && ` (${coverage.provisional} provisional)`}.
+          {coverage.live < coverage.total && (
+            <> <Link href="/watchlist" className="underline hover:text-zinc-200">See which are missing</Link>.</>
+          )}
+        </p>
       )}
 
       {/* ── Grand total ──────────────────────────────────────────────────── */}

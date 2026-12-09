@@ -4,7 +4,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { marginOfSafetyPct } from "@/lib/mos";
 
+import Link from "next/link";
 import type { ResearchAlert } from "@/lib/research-alerts";
+import { alertCoverage } from "@/lib/alert-coverage";
 
 const LAST_CHECK_KEY = "alertLastCheckedAt";
 
@@ -57,6 +59,8 @@ export default function ActionAlertsPage() {
 
   // Only watch list items whose live price is currently in the buy or sell zone.
   const alerts = all.filter((a) => a.alertEnabled && (a.zone === "buy" || a.zone === "sell"));
+  const unknown = all.filter((a) => a.alertEnabled && a.zone === "unknown");
+  const coverage = alertCoverage(all);
 
   return (
     <div className="space-y-8 max-w-5xl">
@@ -84,8 +88,14 @@ export default function ActionAlertsPage() {
       </div>
 
       {/* Alerts — live, in-zone only */}
-      {all.some(a => a.alertEnabled && a.zone === "unknown") && <p>{all.filter(a => a.alertEnabled && a.zone === "unknown").map(a => <span key={a.ticker} className="block">{a.ticker} · {a.thresholdWithheldReason ?? (a.currentPrice == null ? "Price unavailable." : "No alert threshold set.")}</span>)}</p>}
-      {error ? <p role="alert">{error}</p> : loading ? (
+      {!loading && !error && (
+        <p className="text-xs text-zinc-400">
+          {coverage.live} of {coverage.total} tracked {coverage.total === 1 ? "name has" : "names have"} live thresholds
+          {coverage.provisional > 0 && ` (${coverage.provisional} provisional)`}.
+          {coverage.provisional > 0 && " Provisional thresholds come from a model run that failed an eligibility check. Treat them as a prompt to review, not a signal to trade."}
+        </p>
+      )}
+      {error ? <p role="alert" className="text-sm text-red-400">{error}</p> : loading ? (
         <p className="text-zinc-500 text-sm">Loading…</p>
       ) : alerts.length === 0 ? (
         <p className="text-zinc-500 text-sm">
@@ -112,9 +122,20 @@ export default function ActionAlertsPage() {
                   <Badge className={isBuy ? "bg-emerald-900 text-emerald-300" : "bg-red-900 text-red-300"}>
                     {isBuy ? "Buy Zone" : "Sell Zone"}
                   </Badge>
+                  {a.thresholdConfidence === "provisional" && (
+                    <Badge className="border border-dashed border-amber-600 bg-transparent text-amber-300" title={a.thresholdNote ?? undefined}>
+                      Provisional
+                    </Badge>
+                  )}
                   <div>
-                    <p className="font-semibold">{a.ticker}</p>
+                    <p className="font-semibold">
+                      <Link href={`/research/${encodeURIComponent(a.ticker)}`} className="hover:underline">{a.ticker}</Link>
+                      {a.held && <span className="ml-2 text-xs font-normal text-zinc-400">Held</span>}
+                    </p>
                     {a.companyName && <p className="text-xs text-zinc-400">{a.companyName}</p>}
+                    {a.thresholdConfidence === "provisional" && a.thresholdNote && (
+                      <p className="mt-1 max-w-md text-xs text-amber-200/80">{a.thresholdNote}</p>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-6 text-sm">
@@ -145,6 +166,23 @@ export default function ActionAlertsPage() {
             );
           })}
         </div>
+      )}
+
+      {/* Tracked names that cannot alert, and why */}
+      {!loading && !error && unknown.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">Not alerting ({unknown.length})</h2>
+          <ul className="divide-y divide-zinc-800 rounded-lg border border-zinc-800 bg-zinc-900">
+            {unknown.map(a => (
+              <li key={a.ticker} className="flex flex-col gap-1 px-4 py-3 text-sm sm:flex-row sm:items-baseline sm:gap-4">
+                <Link href={`/research/${encodeURIComponent(a.ticker)}`} className="w-28 shrink-0 font-medium hover:underline">{a.ticker}</Link>
+                <span className="text-zinc-400">
+                  {a.thresholdWithheldReason ?? (a.currentPrice == null ? "Price unavailable." : "No alert threshold set.")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import matter from "gray-matter";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { valuationBuild } from "../../../valuation-build";
 import { commitRevision, recoverReportExports } from "@/db/report-archive";
 import { getDb } from "@/db";
-import { alertLog, researchReports } from "@/db/schema";
+import { researchReports } from "@/db/schema";
+import { recordMaterialChanges } from "../alerts";
 import { commentary } from "../ai/commentary";
 import { getReferenceRate } from "../fx";
 import { getMorningstar } from "../morningstar";
@@ -43,19 +44,11 @@ function saveReport(report: EquityReport, filePath: string, companyName: string 
     buyBelow: meta.modelBuyBelow, sellAbove: meta.modelSellAbove, marginOfSafety: meta.marginOfSafety,
   }).run();
 
-  if (meta.ticker !== "GOLD") addReportToWatchlist({ ticker: meta.ticker, companyName, fairValue });
+  // GOLD is tracked like every other valued instrument, so its zones reach the alerts.
+  addReportToWatchlist({ ticker: meta.ticker, companyName, fairValue });
 
   if (previous?.generatedBy !== VERIFIED_REPORT_SOURCE || previous.fairValue == null || fairValue == null) return;
-  for (const change of detectMaterialChange(previous, meta)) {
-    const cutoff = new Date(Date.now() - 86400000).toISOString().slice(0, 19).replace("T", " ");
-    const duplicate = db.select({ id: alertLog.id }).from(alertLog).where(and(
-      eq(alertLog.ticker, meta.ticker), eq(alertLog.alertType, change.kind), gte(alertLog.triggeredAt, cutoff),
-    )).get();
-    if (!duplicate) db.insert(alertLog).values({
-      ticker: meta.ticker, alertType: change.kind, triggerPrice: change.newFairValue,
-      targetPrice: change.previousFairValue, marginOfSafety: change.changePct,
-    }).run();
-  }
+  recordMaterialChanges(db, meta.ticker, detectMaterialChange(previous, meta));
 }
 
 async function publishReport(report: EquityReport, companyName: string | null,

@@ -12,9 +12,10 @@ import { converted, FX_SOURCE, getReferenceRate, type FxRate } from "@/lib/fx";
 import { commodityModelInAud } from "@/lib/report-currency";
 import matter from "gray-matter";
 import { commentary } from "@/lib/ai/commentary";
-import { and, eq, gte } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { researchReports, alertLog } from "@/db/schema";
+import { researchReports } from "@/db/schema";
+import { recordMaterialChanges } from "@/lib/alerts";
 import { fetchRecentNews, formatNewsForPrompt } from "@/lib/news-fetcher";
 import { getCommodityPriceHistory } from "@/lib/yahoo-finance";
 import { fred } from "@/lib/gold-evidence";
@@ -298,29 +299,9 @@ function saveReportToDB(
     verdict: data.verdict ?? null,
     modelFairValue: converted(central,rateToAud),
   });
-  for (const change of changes) {
-    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const dupe = db
-      .select({ id: alertLog.id })
-      .from(alertLog)
-      .where(
-        and(
-          eq(alertLog.ticker, finalTicker),
-          eq(alertLog.alertType, change.kind),
-          gte(alertLog.triggeredAt, cutoff)
-        )
-      )
-      .get();
-    if (dupe) continue;
-    db.insert(alertLog)
-      .values({
-        ticker: finalTicker,
-        alertType: change.kind,
-        triggerPrice: change.newFairValue,
-        targetPrice: change.previousFairValue,
-        marginOfSafety: change.changePct,
-      })
-      .run();
+  // The de-dupe cutoff is formatted like SQLite's datetime('now') inside recordMaterialChanges.
+  // An ISO string with "T" sorts after every stored value for the same day, which let duplicates through.
+  for (const change of recordMaterialChanges(db, finalTicker, changes)) {
     console.log(`[material-change] ${finalTicker}: ${change.detail}`);
   }
 }
@@ -600,6 +581,10 @@ export async function POST(req: NextRequest) {
           // Stamp code-authoritative valuation fields into the frontmatter so the
           // model IV, version and divergence are recorded by the system (not left
           // to the LLM to copy). Compute divergence vs the LLM's reconciled IV.
+          // Alerts trust the model* fields as code output (lib/verified-report), so drop any the
+          // LLM wrote, whether or not the code model ran. Only the stamp below may set them.
+          const MODEL_FIELDS = /^(modelVersion|modelCurrency|modelIntrinsicValueLow|modelIntrinsicValueHigh|modelFairValue|modelBuyBelow|modelSellAbove|costCurveAsOf|valuationDivergencePct):.*\n?/gm;
+          reportContent = reportContent.replace(/^---\n[\s\S]*?\n---/, front => front.replace(MODEL_FIELDS, ""));
           if (valuation) {
             const { data: fm } = matter(reportContent);
             const llmLow = typeof fm.intrinsicValueLow === "number" ? fm.intrinsicValueLow : null;
@@ -618,13 +603,11 @@ export async function POST(req: NextRequest) {
               `modelFairValue: ${valuation.codeFairValue.toFixed(2)}`,
               codeThresholds ? `modelBuyBelow: ${codeThresholds.buyBelow.toFixed(2)}` : null,
               codeThresholds ? `modelSellAbove: ${codeThresholds.sellAbove.toFixed(2)}` : null,
+              // Quoted so YAML keeps "2026-06" as text. The alert check expires thresholds on a stale curve.
+              valuation.costCurve.asOf ? `costCurveAsOf: ${JSON.stringify(valuation.costCurve.asOf)}` : null,
               divergencePct != null ? `valuationDivergencePct: ${divergencePct.toFixed(1)}` : null,
             ].filter(Boolean).join("\n");
-            // Replace any model* lines the LLM may have emitted, then insert ours.
-            reportContent = reportContent
-              .replace(/^(modelVersion|modelCurrency|modelIntrinsicValueLow|modelIntrinsicValueHigh|modelFairValue|modelBuyBelow|modelSellAbove|valuationDivergencePct):.*$/gm, "")
-              .replace(/\n{3,}/g, "\n\n")
-              .replace(/^ticker: .*$/m, (m) => `${m}\n${stamp}`);
+            reportContent = reportContent.replace(/^ticker: .*$/m, (m) => `${m}\n${stamp}`);
 
             sidecar = {
               model: valuation,

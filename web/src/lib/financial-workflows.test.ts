@@ -46,6 +46,7 @@ beforeEach(() => {
   createTable(schema.watchlist, "ticker");
   createTable(schema.researchReports);
   createTable(schema.alertLog);
+  createTable(schema.metalTransactions);
   createTable(schema.valuationAssumptions, "scope,key");
 });
 afterEach(() => {
@@ -115,10 +116,11 @@ describe("AUD reporting", () => {
     expect(reportThresholdDecision(row, fm, "2025-11-29").thresholds).toBeNull();
     expect(reportThresholdDecision({ ...row, valuationRunId: "revised" }, fm, row.reportDate).thresholds).toBeNull();
     expect(reportThresholdDecision({ ...row, fairValue: 999 }, fm, row.reportDate).thresholds).toBeNull();
-    expect(reportThresholdDecision(row, fm, "2026-02-28").thresholds).toEqual({ buyBelow: 1.4, sellAbove: 2.6 });
+    expect(reportThresholdDecision(row, fm, "2026-02-28")).toEqual({ thresholds: { buyBelow: 1.4, sellAbove: 2.6 }, confidence: "verified", reason: null });
     expect(reportThresholdDecision(row, fm, "2026-03-01").reason).toContain("validity");
+    // A failed model check no longer withholds thresholds. It marks them provisional.
     expect(reportThresholdDecision(row, { ...fm, thresholdWithheldReason: "Unresolved filing." }, row.reportDate))
-      .toEqual({ thresholds: null, reason: "Unresolved filing." });
+      .toEqual({ thresholds: { buyBelow: 1.4, sellAbove: 2.6 }, confidence: "provisional", reason: "Unresolved filing." });
   });
 
   it("expires the same prior signal in the watchlist, portfolio and alert log", async () => {
