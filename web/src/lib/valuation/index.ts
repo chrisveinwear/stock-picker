@@ -27,6 +27,7 @@ const range = (xs: number[]) => {
   const sorted = [...xs].sort((a,b) => a-b);
   return {low:quantile(sorted,0.25), high:quantile(sorted,0.75)};
 };
+const TERMINAL_ROE_MIN = 0.08, TERMINAL_ROE_MAX = 0.20;
 const derived = (value: number, note: string): Tagged => ({value, source:"derived", note});
 
 function sectorExclusion(sector: string | null, industry: string | null, quoteType: string | null) {
@@ -70,28 +71,37 @@ export function valueEquitySnapshot(snapshot: EquityObservations, policy: Resolv
       roes.push(year.netIncome / ((prior.stockholdersEquity + year.stockholdersEquity)/2));
   }
   const annualRevenue = positive(latest?.totalRevenue) ? latest.totalRevenue * inputs.fxFinToPrice : 0;
-  const netMargin = positive(latest?.totalRevenue) && finite(latest.netIncome) ? latest.netIncome/latest.totalRevenue : 0;
+  const latestMargin = positive(latest?.totalRevenue) && finite(latest.netIncome) ? latest.netIncome/latest.totalRevenue : 0;
+  const medianMargin = median(profits);
+  // Normalised earnings: a one-off loss or impairment year must not set the starting margin.
+  // Below half the multi-year median, the projection starts from the median instead.
+  const normalise = medianMargin != null && medianMargin > 0 && profits.length >= 3 && latestMargin < medianMargin/2;
+  const netMargin = normalise ? medianMargin : latestMargin;
+  if (normalise) warnings.add(`Latest-year net margin ${(latestMargin*100).toFixed(1)}% is below half the ${profits.length}-year median of ${(medianMargin*100).toFixed(1)}%; the projection starts from the median (normalised earnings).`);
   if (!(netMargin>0 && netMargin<=1 && annualRevenue>0)) reasons.add("A positive, same-period annual operating revenue and profit margin are required.");
   const historicalGrowth = median(growths);
   if (!isExplicit(a.stage1Growth) && historicalGrowth != null) {
     a.stage1Growth = derived(clamp(historicalGrowth,a.stage1GrowthMin.value,a.stage1GrowthMax.value), "Median consecutive fiscal-year revenue growth, subject to growth policy bounds");
   }
-  const historicalMargin = median(profits);
-  if (!isExplicit(a.targetNetMargin) && historicalMargin != null)
-    a.targetNetMargin = derived(historicalMargin, "Median observed annual net profit margin");
+  if (!isExplicit(a.targetNetMargin) && medianMargin != null)
+    a.targetNetMargin = derived(medianMargin, "Median observed annual net profit margin");
   const historicalRoe = median(roes) ?? (positive(inputs.returnOnEquityPct) ? inputs.returnOnEquityPct/100 : null);
   const roe = historicalRoe ?? a.roeFallback.value;
   if (historicalRoe == null) reasons.add("Return on equity is unavailable and uses the configured fallback.");
   if (roe <= 0) reasons.add("The observed typical return on equity is nonpositive.");
+  // Terminal returns fade toward competitive levels but keep part of a durable advantage.
+  if (!isExplicit(a.terminalRoe) && historicalRoe != null && historicalRoe > 0)
+    a.terminalRoe = derived(clamp(historicalRoe,TERMINAL_ROE_MIN,TERMINAL_ROE_MAX),
+      `Median observed return on equity, bounded to ${TERMINAL_ROE_MIN*100}–${TERMINAL_ROE_MAX*100}% for the terminal period`);
   if (a.riskFreeRate.note?.includes("yield unavailable")) reasons.add(a.riskFreeRate.note);
   const currencyMatched = inputs.priceCurrency === "AUD" || isExplicit(a.riskFreeRate);
   if (!currencyMatched) reasons.add("A listing-currency discount-rate benchmark or explicit currency-specific override is required.");
   const capm = costOfEquity({beta:inputs.beta,riskFreeRate:a.riskFreeRate.value,equityRiskPremium:a.equityRiskPremium.value});
   const bounded = clamp(capm,a.discountRateFloor.value,a.discountRateCeiling.value);
   if (capm !== bounded) warnings.add("CAPM discount rate adjusted to the effective policy bounds.");
-  // The investor's hurdle floors the rate: never value a business above what the required return justifies.
-  const discountRate = Math.max(bounded,a.requiredReturn.value);
-  if (discountRate !== bounded) warnings.add(`Discount rate raised to the ${(a.requiredReturn.value*100).toFixed(1)}% required-return hurdle.`);
+  // Fair value uses the cost of equity. The investor's hurdle sets the entry price
+  // (requiredReturnCheck) and the margin of safety applies on top, so neither is double-counted.
+  const discountRate = bounded;
   const p: OperatingDcfParams = {
     revenue:annualRevenue, netMargin, terminalMargin:a.targetNetMargin.value, roe, terminalRoe:a.terminalRoe.value,
     growth:a.stage1Growth.value, terminalGrowth:a.terminalGrowth.value, discountRate, shares:inputs.sharesOutstanding,

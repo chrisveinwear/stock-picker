@@ -56,6 +56,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
   }
 
   const amounts = await reportAmounts(fm, reportDateStr ?? undefined);
+  const modelBacked = !sourced && amounts.fairValueBasis === "model";
   const { low: ivLow, high: ivHigh, unit: priceUnit, rate } = amounts;
   let fxNote = "";
   if (typeof fm.fxSource === "string" && typeof fm.fxDate === "string") {
@@ -94,16 +95,21 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
               </p>
             )}
             {(isCommodity || sourced) && <p className="text-xs text-zinc-500 mt-0.5">
-              {sourced ? `${fm.priceInstrument === "futures proxy" ? "Futures proxy" : "Market price"} · ${fm.priceAsOf}` : "Archived report price"}
+              {sourced ? `${fm.priceInstrument === "futures proxy" ? "Futures proxy" : "Market price"} · ${fm.priceAsOf}`
+                : modelBacked ? `Spot at generation${fm.spotDate ? ` · ${fm.spotDate}` : ""}` : "Archived report price"}
             </p>}
           </div>
         )}
       </div>
 
       {mismatch && <p className="rounded-md border border-red-800 p-3 text-sm text-red-300"><strong>Instrument mismatch.</strong> {mismatch}</p>}
-      {!sourced && !mismatch && <p className="rounded-md border border-amber-800 p-3 text-sm text-amber-300">
-        Archived report. Its facts, price labels, and thresholds predate source validation. Regenerate to refresh it from sourced inputs.
-      </p>}
+      {!sourced && !mismatch && (modelBacked
+        ? <p className="rounded-md border border-zinc-700 p-3 text-sm text-zinc-300">
+            AI-written report{fm.generatedBy ? ` (${String(fm.generatedBy)})` : ""}. The fair value and zones come from the code valuation model; narrative figures not in the supplied data are the writer&apos;s estimates.
+          </p>
+        : <p className="rounded-md border border-amber-800 p-3 text-sm text-amber-300">
+            Archived report. Its facts, price labels, and thresholds predate source validation. Regenerate to refresh it from sourced inputs.
+          </p>)}
 
       {!mismatch && (ivLow != null || ivHigh != null || amounts.fairValue != null) && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

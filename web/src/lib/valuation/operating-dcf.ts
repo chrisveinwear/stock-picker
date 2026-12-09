@@ -77,11 +77,15 @@ export function operatingDcf(p: OperatingDcfParams): OperatingForecast | null {
   return project(p, openingRetention(p));
 }
 
+/** Cash above earnings (e.g. depreciation ahead of capex) is credited up to this share of income. */
+export const MAX_CASH_RELEASE = 0.5;
+
 function openingRetention(p: OperatingDcfParams): number | null {
-  // A cash release above earnings can occur in a single year. Project no recurring release.
+  // The base is a multi-year median, so a structural cash surplus is credited, capped and
+  // faded to the terminal retention rate over the explicit horizon.
   if (p.baseCashFlow == null) return null;
   const income = p.baseNetIncome != null && p.baseNetIncome > 0 ? p.baseNetIncome : p.revenue * p.netMargin;
-  return Math.max(0, 1 - p.baseCashFlow / income);
+  return Math.max(-MAX_CASH_RELEASE, 1 - p.baseCashFlow / income);
 }
 
 function project(p: OperatingDcfParams, initialRetention: number | null): OperatingForecast | null {
@@ -118,10 +122,13 @@ function project(p: OperatingDcfParams, initialRetention: number | null): Operat
     const returnOnEquity = interpolate(roe, terminalRoe, progress);
     sales *= 1 + growthNow;
     profit = sales * margin;
-    // Equity reinvested this year supports the next year's incremental net income.
-    const required = Math.max(0, sales * (1 + nextGrowth) * nextMargin - profit) / returnOnEquity;
-    const historical = initialRetention == null ? 0 : Math.max(0, profit) * interpolate(initialRetention, terminalRetention, progress);
-    const reinvestment = Math.max(required, historical);
+    // Equity reinvested this year funds next year's sales growth. Margin recovery on the
+    // existing sales base needs no new equity, so it is not charged as reinvestment.
+    const required = Math.max(0, sales * nextGrowth * nextMargin) / returnOnEquity;
+    const retention = initialRetention == null ? 0 : interpolate(initialRetention, terminalRetention, progress);
+    const historical = Math.max(0, profit) * retention;
+    // A historical cash release is net of the reinvestment that growth still requires.
+    const reinvestment = retention < 0 ? required + historical : Math.max(required, historical);
     const cashFlow = profit - reinvestment;
     if (year <= completed) continue;
     const remainingFraction = Math.min(1, year - elapsed);

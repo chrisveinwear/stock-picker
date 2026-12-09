@@ -53,7 +53,7 @@ async function quarterlyBalance(date: string) {
   throw Error("No published quarterly table found");
 }
 
-async function fred(seriesId: string, date: string) {
+export async function fred(seriesId: string, date: string) {
   const end = Date.parse(date);
   const start = new Date(end - 45 * 86400000).toISOString().slice(0, 10);
   const url = `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${seriesId}&cosd=${start}&coed=${date}`;

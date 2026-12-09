@@ -1,0 +1,74 @@
+{
+  "model": {
+    "kind": "commodity",
+    "modelVersion": "incentive-v2",
+    "ticker": "SILVER",
+    "runAt": "2026-12-07T23:58:27.938Z",
+    "ok": true,
+    "currency": "AUD/oz",
+    "price": 69.12210291671752,
+    "codeFairValue": 53.095,
+    "codeIvLow": 34.891,
+    "codeIvHigh": 53.095,
+    "buyBelow": 37.1665,
+    "sellAbove": 69.0235,
+    "verdictZone": "avoid",
+    "spotVsIncentivePct": 30.18571036202567,
+    "costCurve": {
+      "aisc50": 34.891,
+      "aisc90": 45.51,
+      "incentivePrice": 53.095,
+      "thesis": "monetary",
+      "asOf": "2026-07",
+      "source": "Co-product basis: S&P Global Jan-2026 AISC $22.6 (2025) → $23.4 (2026F); World Silver Survey 2026. Incentive notional — ~72% of supply is by-product, so the cost curve barely disciplines price"
+    },
+    "assumptions": {
+      "aisc50": {
+        "value": 34.891,
+        "source": "default"
+      },
+      "aisc90": {
+        "value": 45.51,
+        "source": "default"
+      },
+      "incentivePrice": {
+        "value": 53.095,
+        "source": "default"
+      },
+      "overvaluedBand": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "mos": {
+        "value": 0.15,
+        "source": "default"
+      }
+    },
+    "warnings": [
+      "Monetary metal trading well above its cost-curve incentive price — the cost model understates value when monetary/safe-haven demand dominates; reconcile against that thesis."
+    ]
+  },
+  "fx": {
+    "date": "2026-12-07",
+    "base": "USD",
+    "quote": "AUD",
+    "rate": 1.517
+  },
+  "llm": {
+    "intrinsicValueLow": 47.79,
+    "intrinsicValueHigh": 58.41,
+    "fairValue": 53.099999999999994,
+    "consensusBuyBelow": 37.17,
+    "consensusSellAbove": 69.02
+  },
+  "dbThresholds": {
+    "buyBelow": 37.1665,
+    "sellAbove": 69.0235,
+    "source": "incentive-v2 incentive zones",
+    "kind": "commodity",
+    "fairValue": 53.095,
+    "lowConfidence": false
+  },
+  "divergencePct": 0.009417082587805731,
+  "savedAt": "2026-12-08T00:00:50.588Z"
+}

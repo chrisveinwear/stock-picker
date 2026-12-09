@@ -121,6 +121,7 @@ describe("helpers", () => {
     expect(circleOfCompetence("Financial Services", "Banks - Diversified").status).toBe("Inside");
     expect(circleOfCompetence("Financial Services", "Capital Markets").status).toBe("Boundary");
     expect(circleOfCompetence("Healthcare", "Biotechnology").status).toBe("Outside");
+    expect(circleOfCompetence("Healthcare", "Biotechnology", true).status).toBe("Inside");
     expect(circleOfCompetence("Technology", "Software - Application").status).toBe("Inside");
     expect(circleOfCompetence("Basic Materials", "Gold").status).toBe("Outside");
     expect(circleOfCompetence("Basic Materials", "Other Industrial Metals & Mining").status).toBe("Boundary");

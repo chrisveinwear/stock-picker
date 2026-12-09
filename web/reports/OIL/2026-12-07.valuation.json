@@ -1,0 +1,72 @@
+{
+  "model": {
+    "kind": "commodity",
+    "modelVersion": "incentive-v2",
+    "ticker": "OIL",
+    "runAt": "2026-12-07T05:47:02.591Z",
+    "ok": true,
+    "currency": "AUD/bbl",
+    "price": 128.31629814147948,
+    "codeFairValue": 114.1875,
+    "codeIvLow": 100.485,
+    "codeIvHigh": 114.1875,
+    "buyBelow": 79.93124999999999,
+    "sellAbove": 154.153125,
+    "verdictZone": "hold",
+    "spotVsIncentivePct": 12.373331705729166,
+    "costCurve": {
+      "aisc50": 100.485,
+      "aisc90": 106.575,
+      "incentivePrice": 114.1875,
+      "thesis": "energy",
+      "asOf": "2026-07",
+      "source": "Dallas Fed Energy Survey Q1-2026: avg new-well breakeven $66 (range $62–70, opex breakeven $43); incentive mid of breakeven→5yr WTI expectation $79"
+    },
+    "assumptions": {
+      "aisc50": {
+        "value": 100.485,
+        "source": "default"
+      },
+      "aisc90": {
+        "value": 106.575,
+        "source": "default"
+      },
+      "incentivePrice": {
+        "value": 114.1875,
+        "source": "default"
+      },
+      "overvaluedBand": {
+        "value": 0.35,
+        "source": "default"
+      },
+      "mos": {
+        "value": 0.15,
+        "source": "default"
+      }
+    },
+    "warnings": []
+  },
+  "fx": {
+    "date": "2026-12-04",
+    "base": "USD",
+    "quote": "AUD",
+    "rate": 1.5225
+  },
+  "llm": {
+    "intrinsicValueLow": 106.58,
+    "intrinsicValueHigh": 121.8,
+    "fairValue": 114.19,
+    "consensusBuyBelow": 99.57,
+    "consensusSellAbove": 140.64
+  },
+  "dbThresholds": {
+    "buyBelow": 79.93124999999999,
+    "sellAbove": 154.153125,
+    "source": "incentive-v2 incentive zones",
+    "kind": "commodity",
+    "fairValue": 114.1875,
+    "lowConfidence": false
+  },
+  "divergencePct": 0.002189381499724336,
+  "savedAt": "2026-12-07T05:49:14.795Z"
+}

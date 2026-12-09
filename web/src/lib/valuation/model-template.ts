@@ -1,5 +1,7 @@
 /** Change the version whenever the forecast, cash-flow definition, or decision policy changes. */
-export const MODEL_VERSION = "dcf-v4";
+// dcf-v5: cost-of-equity discounting (hurdle sets entry price only), normalised starting margin,
+// credited cash surplus, no reinvestment charge for margin recovery, terminal ROE from history.
+export const MODEL_VERSION = "dcf-v5";
 
 export const MODEL_TEMPLATE = {
   version: MODEL_VERSION,

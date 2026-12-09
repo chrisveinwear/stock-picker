@@ -84,6 +84,22 @@ type Observation = {
 
 type AlertThresholds = NonNullable<ValuationSidecar["dbThresholds"]>;
 
+/**
+ * Verdict for a published report. With alert thresholds it follows them. Without them, a
+ * positive equity fair value still gives a provisional verdict: clearly overvalued is avoid,
+ * inside the margin-of-safety band is hold, and a qualifying discount is watch (a buy needs
+ * the alert blockers to clear). No fair value at all stays watch.
+ */
+export function reportVerdict(model: ValuationModel, thresholds: AlertThresholds | null): "buy" | "watch" | "hold" | "avoid" {
+  if (thresholds) return model.kind === "commodity" ? model.verdictZone :
+    model.price <= thresholds.buyBelow ? "buy" : model.price >= thresholds.sellAbove ? "avoid" : "hold";
+  if (model.kind !== "equity" || !model.ok || !(model.codeFairValue > 0)) return "watch";
+  const mos = model.assumptions.marginOfSafety?.value ?? 0.3;
+  if (model.price >= model.codeFairValue * (1 + mos)) return "avoid";
+  if (model.price <= model.codeFairValue * (1 - mos)) return "watch";
+  return "hold";
+}
+
 export function modelThresholdDecision(model: ValuationModel, asOf = brisbaneDate()): Decision<AlertThresholds> {
   if (!model.ok) {
     const reasons = model.kind === "equity" ? [...(model.eligibility?.reasons ?? []), ...model.warnings] : model.warnings;
@@ -184,8 +200,7 @@ export function renderVerifiedReport(args: {
   const commodity = model.kind === "commodity";
   const unit = commodity ? model.currency.replace(/^[A-Z]{3}/, "AUD") : "AUD/share";
   const { thresholds, reason } = modelThresholdDecision(model, date);
-  const verdict = !thresholds ? "watch" : model.kind === "commodity" ? model.verdictZone :
-    model.price <= thresholds.buyBelow ? "buy" : model.price >= thresholds.sellAbove ? "avoid" : "hold";
+  const verdict = reportVerdict(model, thresholds);
   const price = market.price * fx.rate;
   const low = model.codeIvLow * fx.rate;
   const high = model.codeIvHigh * fx.rate;

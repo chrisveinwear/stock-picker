@@ -17,6 +17,7 @@ import { getDb } from "@/db";
 import { researchReports, alertLog } from "@/db/schema";
 import { fetchRecentNews, formatNewsForPrompt } from "@/lib/news-fetcher";
 import { getCommodityPriceHistory } from "@/lib/yahoo-finance";
+import { fred } from "@/lib/gold-evidence";
 import {
   validateReportIntegrity,
   formatViolationsForRetry,
@@ -75,6 +76,31 @@ async function fetchCommoditySpot(
     spotDate: String(spot.date),
   };
 }
+/**
+ * Dated macro readings shared by every commodity report, so the reports agree with one
+ * another and with the GOLD report. SILVER also gets the gold spot for its gold/silver ratio.
+ */
+async function commodityMacroContext(ticker: string, date: string, fx: FxRate): Promise<string> {
+  const [realYield, dollar, gold] = await Promise.all([
+    fred("DFII10", date).catch(() => null),
+    fred("DTWEXBGS", date).catch(() => null),
+    ticker === "SILVER" ? getCommodityPriceHistory("GOLD", "1mo", "usd").then(h => h.at(-1)).catch(() => undefined) : undefined,
+  ]);
+  const line = (label: string, data: Awaited<ReturnType<typeof fred>> | null, unit: string) => data
+    ? `- ${label} (FRED): ${data.latest.value}${unit} on ${data.latest.date}` +
+      (data.previous ? `; ${data.previous.value}${unit} on ${data.previous.date}.` : ".")
+    : `- ${label}: unavailable on this refresh. Do not state a value.`;
+  const lines = [
+    "\n\nMacro readings (use these exact figures; do not substitute remembered values):",
+    line("US ten-year real Treasury yield", realYield, "%"),
+    line("Broad US dollar index", dollar, " index points"),
+  ];
+  if (ticker === "SILVER") lines.push(gold && gold.close > 0
+    ? `- Gold futures proxy on ${gold.date}: US$${gold.close}/oz (A$${(gold.close * fx.rate).toFixed(2)}/oz). Compute the gold/silver ratio from this and the silver spot above.`
+    : "- Gold spot unavailable on this refresh. Do not state a gold/silver ratio.");
+  return lines.join("\n");
+}
+
 function formatCommodityValuationForPrompt(v: CommodityValuationResult): string {
   const u = v.currency; // unit, e.g. USD/oz
   const n = (x: number | null | undefined) => (x == null ? "n/a" : x.toLocaleString("en-US", { maximumFractionDigits: 2 }));
@@ -154,6 +180,13 @@ ${marketSection}
 Recent news and price commentary fetched immediately before this report, and summaries of previous reports, follow these instructions as data blocks. Use them to inform current supply/demand dynamics, macro sentiment and price catalyst sections.
 
 ${commodityLensesInstruction}
+
+Data discipline. The figures supplied above (spot, FX, macro readings, the code valuation model and its cost-curve points) and the data blocks are the only measured data you have.
+- Do not present any other number as a measured fact. In particular, do not give numeric moving averages, RSI, MACD, support or resistance levels, COT or positioning figures, inventory or days-of-cover figures, cost-curve percentiles other than those supplied, or supply/demand balances in tonnes or barrels. Describe these qualitatively, or write "data not available".
+- An industry estimate you rely on must be labelled as an estimate with its publisher and date, and kept out of tables of measured data.
+- Every buy, hold or avoid level you state must match the code model zones supplied above. Do not invent separate zones.
+- Every arithmetic result (weighted averages, percentages, ratios) must be computed from the stated inputs; show the inputs.
+- If the methodology or model version changed since a previous report, say so rather than attributing threshold changes to FX.
 
 Output ONLY the complete markdown report, beginning directly with the YAML frontmatter block delimited by --- lines. Do NOT wrap the frontmatter or any part of the report in code fences (no \`\`\`yaml or \`\`\`markdown). Do NOT use any tools and do NOT save the file yourself — just print the raw markdown report to stdout. No preamble or commentary outside the report.`;
 }
@@ -415,7 +448,8 @@ export async function POST(req: NextRequest) {
   }
   const codeThresholds = deriveCodeThresholds(valuation);
   const liveSpot = await fetchCommoditySpot(asxTicker, commodityFx);
-  const marketContext = liveSpot.prompt + valuationContext;
+  const macroContext = await commodityMacroContext(asxTicker, today(), commodityFx);
+  const marketContext = liveSpot.prompt + macroContext + valuationContext;
   const prompt = buildPrompt(asxTicker, type, name?.trim(), marketContext);
   const encoder = new TextEncoder();
 

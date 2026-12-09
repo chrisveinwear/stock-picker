@@ -109,7 +109,7 @@ export function unsupportedNumbers(prose: string, evidence: string): string[] {
 const thesisSections = ["valuation", "marketEvidence", "changes", "outlook"] as const;
 const thesisFormat = {
   type: "object", additionalProperties: false, required: thesisSections,
-  properties: Object.fromEntries(thesisSections.map(name => [name, { type: "string", maxLength: 1200 }])),
+  properties: Object.fromEntries(thesisSections.map(name => [name, { type: "string", maxLength: 1500 }])),
 };
 
 const GOLD_INSTRUCTION = "Write a GOLD investment thesis in four substantive plain-text paragraphs. First assess the futures price versus the cost anchor and explain the limits of that anchor. Then weigh mine supply, central-bank and ETF demand, real yields, the dollar and positioning where observations exist. Next reconcile the prior thesis with changes in market evidence, underlying USD assumptions and the model verdict. End with what would strengthen or weaken the monetary thesis and the implications for the AUD Perth Mint holding. Refer to the supplied sources by name. Leave numerical detail to the evidence tables. Never introduce a new figure, target, forecast or trading instruction. Distinguish missing observations and historical claims from current evidence. A single positioning reading cannot explain a price change. An empty news search does not establish an absence of market events. Keep the model median separate from the source weighted average, and distinguish price risk from counterparty risk.";
@@ -126,6 +126,13 @@ function parseGold(text: string, profile: ModelProfile): string {
   return thesisSections.map(key => (fields[key] as string).trim()).join("\n\n");
 }
 
+const MAX_COMMENTARY_CHARS = 6000;
+
+/** True when any paragraph ends without sentence punctuation, the sign of a cut-off reply. */
+export function unfinishedParagraphs(text: string): boolean {
+  return text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).some(p => !/[.!?…)"'”’]$/.test(p));
+}
+
 export async function commentary(options: CommentaryOptions, source: string, kind: "gold" | "summary" = "summary"): Promise<CommentaryResult> {
   const profiles = await candidates(options);
   if (!profiles.length) return { status: "No eligible commentary model is available.", hint: NO_MODEL_HINT };
@@ -138,12 +145,16 @@ export async function commentary(options: CommentaryOptions, source: string, kin
     maxOutputTokens: MAX_OUTPUT,
     ...(kind === "gold" ? { jsonSchema: thesisFormat, parse: parseGold } : {}),
     validate: text => {
+      const problems: string[] = [];
       const extra = unsupportedNumbers(text, evidence);
-      return extra.length ? [`figures not in the evidence: ${extra.slice(0, 5).join(", ")}`] : [];
+      if (extra.length) problems.push(`figures not in the evidence: ${extra.slice(0, 5).join(", ")}`);
+      if ((kind === "gold" || text.length >= 200) && unfinishedParagraphs(text)) problems.push("a paragraph stops mid-sentence (output was cut off)");
+      if (text.length > MAX_COMMENTARY_CHARS) problems.push(`longer than ${MAX_COMMENTARY_CHARS} characters`);
+      return problems;
     },
     paid: { allow: options.allowPaid === true, perCallCapUsd: options.capUsd },
   });
-  if (result.ok) return { model: result.profile.id, text: result.text.slice(0, 5000) };
+  if (result.ok) return { model: result.profile.id, text: result.text };
   if (result.attempts.length && result.attempts.every(a => a.failureClass === "skipped")) {
     return { status: "Paid commentary skipped. Enable paid models and set a sufficient per-report cap." };
   }

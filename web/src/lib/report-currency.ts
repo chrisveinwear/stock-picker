@@ -10,12 +10,13 @@ export function reportFairValueAud(fm: ReportFrontmatter, reportRate: number | n
   fairValue: number | null; fairValueBasis: FairValueBasis;
 } {
   if (fm.archiveIdentityWarning) return { fairValue: null, fairValueBasis: null };
+  const value = fm.modelFairValue;
+  const modelInAud = /^AUD(\/|$)/.test(String(fm.modelCurrency ?? "")) && typeof value === "number" && Number.isFinite(value) && value > 0;
   if (fm.generatedBy === VERIFIED_REPORT_SOURCE) {
-    const value = fm.modelFairValue;
-    return fm.modelCurrency === "AUD" && typeof value === "number" && Number.isFinite(value) && value > 0
-      ? { fairValue: value, fairValueBasis: "model" }
-      : { fairValue: null, fairValueBasis: null };
+    return modelInAud ? { fairValue: value, fairValueBasis: "model" } : { fairValue: null, fairValueBasis: null };
   }
+  // An AI-written commodity report stamped with the code model's AUD fair value at generation.
+  if (modelInAud && fm.modelVersion) return { fairValue: value, fairValueBasis: "model" };
   const midpoint = converted(midpointIv(fm.intrinsicValueLow, fm.intrinsicValueHigh), reportRate);
   return midpoint != null && midpoint > 0
     ? { fairValue: midpoint, fairValueBasis: "legacy range" }

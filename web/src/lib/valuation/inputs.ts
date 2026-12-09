@@ -6,6 +6,7 @@ import {
   type EquityFundamentals, type FinancialYear,
 } from "../yahoo-finance";
 import { resolveAssumptions, type AssumptionKey, type Tagged } from "./assumptions";
+import { fillClosedYears, savedStatementHistories } from "./statement-fallback";
 import { availableFiling, isAnnualPeriod, filedConsolidatedCashFlow, filedEquityCashFlow, filingsAsOf, validateFilings, type IssuerFiling, type FilingPeriod } from "./filings";
 
 export type EquityObservations = {
@@ -68,13 +69,15 @@ export function reconcileEps(p: {
 
 export async function captureEquityObservations(ticker: string, fundamentals?: EquityFundamentals | null): Promise<EquityObservations> {
   const captureWarnings: string[] = [];
-  const [f, history] = await Promise.all([
+  const [f, fetched] = await Promise.all([
     fundamentals === undefined ? getEquityFundamentals(ticker) : fundamentals,
     getFinancialTimeSeries(ticker).catch(error => {
       captureWarnings.push(`Annual statement fetch failed: ${error instanceof Error ? error.message : String(error)}`);
       return [] as FinancialYear[];
     }),
   ]);
+  const { history, notes } = fillClosedYears(fetched, savedStatementHistories(ticker));
+  captureWarnings.push(...notes);
   const asOf = new Date().toISOString();
   const [fx,betaEvidence] = await Promise.all([
     f?.financialCurrency && f.priceCurrency ? getReferenceRate(f.financialCurrency, f.priceCurrency, f.priceAsOf?.slice(0,10)) : null,

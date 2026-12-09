@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { commentary, modelCatalog, openCodeHint, resetOpenCodeState, stripThinking, testCommentaryModel } from "./commentary";
+import { commentary, modelCatalog, openCodeHint, resetOpenCodeState, stripThinking, testCommentaryModel, unfinishedParagraphs } from "./commentary";
 import { defaults } from "@/app/research/model-options";
 
 const paid = { id: "flash", name: "Flash", type: "chat", recommended_api: "chat-completions",
@@ -190,6 +190,11 @@ describe("number grounding", () => {
       return Response.json({ message: { content: call++ === 0 ? "Fair value is 42 dollars." : "Fair value is 12.5 dollars." } });
     });
     expect(await commentary(defaults, "The model fair value is A$12.50.")).toEqual({ model: "ollama/b", text: "Fair value is 12.5 dollars." });
+  });
+
+  it("detects a reply cut off mid-sentence", () => {
+    expect(unfinishedParagraphs("First point.\n\nSecond point ends well.")).toBe(false);
+    expect(unfinishedParagraphs("First point.\n\nThe fees, dealer spread, conversion")).toBe(true);
   });
 
   it("puts the report inside an untrusted-data block", async () => {

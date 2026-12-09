@@ -37,4 +37,5 @@ export function asAiError(error: unknown): AiError {
   return new AiError("server_error", message);
 }
 
-export const seconds = (ms: number) => ms >= 60_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 1000)}s`;
+export const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0
+  ? `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}` : `${Math.round(ms / 1000)}s`;

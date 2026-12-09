@@ -8,7 +8,7 @@ export const sensitivityNumber = new Intl.NumberFormat("en-AU", { minimumFractio
 
 export function equitySensitivityText(model: Pick<ValuationResult, "ok" | "modelVersion" | "sensitivity">, rate: number) {
   const version: string = model.modelVersion;
-  if (version !== "dcf-v2" && version !== "dcf-v3" && version !== MODEL_TEMPLATE.version) return "";
+  if (!["dcf-v2", "dcf-v3", "dcf-v4", MODEL_TEMPLATE.version].includes(version)) return "";
   const s = model.sensitivity;
   const heading = "### DCF sensitivity";
   if (!model.ok || !Number.isFinite(rate) || rate <= 0 || !s || ![s.central, s.ivLow, s.ivHigh, s.swingPct].every(Number.isFinite) || s.central <= 0) {

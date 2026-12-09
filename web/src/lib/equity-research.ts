@@ -57,11 +57,14 @@ const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export type CompetenceStatus = "Inside" | "Boundary" | "Outside" | "Unknown";
 
 /** Map the provider's sector/industry onto the circle of competence in CLAUDE.md. */
-export function circleOfCompetence(sector: string | null | undefined, industry: string | null | undefined):
+/** `established`: positive free cash flow in at least three of the reported years. */
+export function circleOfCompetence(sector: string | null | undefined, industry: string | null | undefined, established = false):
   { status: CompetenceStatus; basis: string } {
   const s = (sector ?? "").toLowerCase(), i = (industry ?? "").toLowerCase();
   if (!s && !i) return { status: "Unknown", basis: "The provider reported no sector or industry classification." };
-  if (/biotech/.test(i)) return { status: "Outside", basis: "Early-stage biotech is listed as outside the circle of competence." };
+  if (/biotech/.test(i)) return established
+    ? { status: "Inside", basis: "An established, profitable biotech with free cash flow belongs with healthcare and pharmaceuticals, inside the circle of competence. Only early-stage biotech is excluded." }
+    : { status: "Outside", basis: "Early-stage biotech is listed as outside the circle of competence." };
   if (/shell companies|speculative/.test(i)) return { status: "Outside", basis: "Speculative listings are outside the circle of competence." };
   if (s === "consumer defensive") return { status: "Inside", basis: "Consumer staples are inside the circle of competence." };
   if (s === "healthcare") return { status: "Inside", basis: "Healthcare (hospitals, pathology, pharmaceuticals) is inside the circle of competence." };
@@ -249,12 +252,14 @@ export function renderEquityResearch(input: EquityResearchInput) {
       ["Margin of safety", ok ? fmtPct(mosPct) : "Withheld"],
       [`Entry price at the ${fmtRate(mos)} house margin of safety`, ok ? aud(entryAUD) : "Withheld"],
     ], ["---", "---:"]),
-    input.withheldReason ? "Alert thresholds are withheld, so the verdict stays at watch:\n\n" +
+    input.withheldReason ? (ok
+      ? "Alert thresholds are withheld, so this verdict is provisional and cannot become buy until these clear:\n\n"
+      : "The valuation is withheld, so the verdict stays at watch:\n\n") +
       (blockers.length ? blockers.map(r => `- ${esc(r)}`).join("\n") : `- ${esc(input.withheldReason)}`) : "",
   ];
 
   // ── PART A
-  const coc = circleOfCompetence(f.sector, f.industry);
+  const coc = circleOfCompetence(f.sector, f.industry, metrics.filter(m => (m.freeCashFlow ?? 0) > 0).length >= 3);
   const a1 = [
     "### 1. Circle of competence",
     `**${coc.status}.** Sector: ${esc(f.sector ?? "unavailable")}. Industry: ${esc(f.industry ?? "unavailable")} (Yahoo Finance classification). ${coc.basis}`,
@@ -268,7 +273,7 @@ export function renderEquityResearch(input: EquityResearchInput) {
     assumptions.push(
       `Revenue grows ${fmtRate(model.stage1Growth)} in the first forecast year and fades to ${fmtRate(g)} terminal growth over ${sched.length || "the"} years. ${esc(model.assumptions.stage1Growth?.note ?? "")}`,
       `Net margin moves from the latest ${fmtRate(latest?.netMargin)} towards the ${fmtRate(model.assumptions.targetNetMargin?.value)} target. ${esc(model.assumptions.targetNetMargin?.note ?? "")}`,
-      `Equity cash flows are discounted at ${fmtRate(model.discountRate)}, the higher of the CAPM cost of equity and the ${fmtRate(model.assumptions.requiredReturn?.value)} return hurdle.`,
+      `Equity cash flows are discounted at ${fmtRate(model.discountRate)}, the CAPM cost of equity within policy bounds. The ${fmtRate(model.assumptions.requiredReturn?.value)} return hurdle sets the entry price, not the fair value.`,
       `Long-run return on equity reverts to ${fmtRate(model.assumptions.terminalRoe?.value)}, which sets terminal reinvestment.`,
       `The starting cash flow is ${fmtMillions(model.baseOwnerEarnings * fxRate)}m AUD: ${esc(model.baseBasis)}.`,
     );

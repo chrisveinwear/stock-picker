@@ -39,6 +39,20 @@ describe("operating company equity DCF", () => {
     expect(deficit.schedule.at(-1)?.cashFlow).toBeCloseTo(funded.schedule.at(-1)!.cashFlow, 8);
   });
 
+  it("credits a structural cash surplus up to the cap, fading to terminal retention", () => {
+    const surplus = operatingDcf({ ...base, growth: 0, terminalGrowth: 0, baseCashFlow: 130, baseNetIncome: 100 })!;
+    expect(surplus.schedule[0].cashFlow).toBeCloseTo(130, 10);
+    expect(surplus.schedule.at(-1)?.cashFlow).toBeCloseTo(100, 10);
+    const capped = operatingDcf({ ...base, growth: 0, terminalGrowth: 0, baseCashFlow: 400, baseNetIncome: 100 })!;
+    expect(capped.schedule[0].cashFlow).toBeCloseTo(150, 10);
+  });
+
+  it("does not charge margin recovery on the existing sales base as reinvestment", () => {
+    const f = operatingDcf({ ...base, growth: 0, terminalGrowth: 0, netMargin: 0.02, terminalMargin: 0.1 })!;
+    expect(f.schedule.every(y => y.reinvestment === 0)).toBe(true);
+    expect(f.schedule.every(y => y.cashFlow > 0)).toBe(true);
+  });
+
   it("prorates cash once for an in-progress year, then discounts each future payment from the valuation date", () => {
     const params = { ...base, growth: 0, terminalGrowth: 0, asOf: "2025-01-01T13:00:00Z" };
     const f = operatingDcf(params)!;
@@ -68,12 +82,13 @@ describe("operating company equity DCF", () => {
   });
 
   it("uses supplied operating stresses and reports limited liability for a negative downside", () => {
-    const s = operatingCases({ ...base, marginRange: { low: 0.02, high: 0.18 },
-      roeRange: { low: 0.005, high: 0.4 }, growthRange: { low: -0.03, high: 0.12 } })!;
+    // A persistent cash deficit with thin terminal returns drives part of the stress grid below zero.
+    const s = operatingCases({ ...base, terminalRoe: 0.06, baseCashFlow: -100, marginRange: { low: 0.02, high: 0.18 },
+      roeRange: { low: 0.005, high: 0.4 }, growthRange: { low: 0.03, high: 0.12 } })!;
     expect(s.bear?.schedule[0].netMargin).toBe(0.02);
     expect(s.bull?.schedule[0].netMargin).toBe(0.18);
     expect(s.ivLow).toBe(0);
-    expect(s.bear?.equityValue).toBeLessThan(0);
+    expect(s.grid.every(cell => cell.perShare == null || cell.perShare >= 0)).toBe(true);
     const losses = operatingCases({ ...base, baseCashFlow: 80, marginRange: {low:-0.1,high:0.15} })!;
     expect(losses.bear?.schedule[0].cashFlow).toBeLessThan(0);
     expect(losses.bear?.schedule[0].netMargin).toBe(-0.1);
