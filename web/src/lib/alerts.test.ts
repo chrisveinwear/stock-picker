@@ -5,7 +5,7 @@ import { getTableColumns, getTableName, type Table } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import * as reports from "./report-store";
 import type { ReportFrontmatter } from "./report-store";
-import { alertCoverage, getResearchAlerts, priceZone, type ResearchAlert } from "./research-alerts";
+import { alertCoverage, getResearchAlerts, isMonetaryMetal, priceZone, type ResearchAlert } from "./research-alerts";
 import {
   checkAlerts, dismissAlert, getAlertLog, markAlertRead, recordMaterialChanges, sqliteTimestamp, unreadAlertCount,
 } from "./alerts";
@@ -212,10 +212,11 @@ describe("alert set", () => {
       zone: "hold", thresholdConfidence: "provisional", thresholdNote: "Beta is unverified.", thresholdWithheldReason: null,
       held: true, origins: ["watchlist", "portfolio"], alertEnabled: true,
     });
-    expect(byTicker.GOLD).toMatchObject({ zone: "sell", currentPrice: 5550, sellAbove: 5400, isCommodity: true, origins: ["metals"], alertEnabled: true, watchlistId: null });
+    // Gold is a monetary metal: its cost-curve sell level is withheld, so a price above it is a hold.
+    expect(byTicker.GOLD).toMatchObject({ zone: "hold", currentPrice: 5550, sellAbove: null, buyBelow: 3200, isCommodity: true, origins: ["metals"], alertEnabled: true, watchlistId: null });
     expect(byTicker["TLS.AX"]).toMatchObject({ zone: "unknown", buyBelow: null, thresholdWithheldReason: "No research report yet." });
     expect(alertCoverage(rows)).toEqual({ total: 4, live: 3, provisional: 1 });
-    expect(rows.map(r => r.zone)).toEqual(["buy", "sell", "hold", "unknown"]);
+    expect(rows.map(r => r.zone).sort()).toEqual(["buy", "hold", "hold", "unknown"]);
   });
 
   it("alerts on an AI-written commodity report with code-stamped thresholds", async () => {
@@ -236,6 +237,13 @@ describe("alert set", () => {
     expect(priceZone(10, 7, 13)).toBe("hold");
     expect(priceZone(10, null, null)).toBe("unknown");
     expect(priceZone(null, 7, 13)).toBe("unknown");
+  });
+
+  it("identifies the monetary metals whose sell level is withheld", () => {
+    expect(isMonetaryMetal("GOLD")).toBe(true);
+    expect(isMonetaryMetal("SILVER")).toBe(true);
+    expect(isMonetaryMetal("COPPER")).toBe(false);
+    expect(isMonetaryMetal("TLS.AX")).toBe(false);
   });
 });
 

@@ -259,7 +259,8 @@ describe("runScreen", () => {
 
 const today = new Date("2026-12-09T02:00:00Z");
 const alert = (over: Partial<ResearchAlert>): ResearchAlert => ({
-  watchlistId: 1, ticker: "AAA.AX", companyName: "Triple A", alertEnabled: true, source: "research",
+  watchlistId: 1, ticker: "AAA.AX", companyName: "Triple A", alertEnabled: true, origins: ["watchlist"], held: false, source: "research",
+  thresholdConfidence: "verified", thresholdNote: null,
   reportDate: "2026-12-01", verdict: "watch", currentPrice: 100, asOf: null, fxDate: null, changePercent: null,
   isCommodity: false, currency: "A$", fairValue: 120, fairValueBasis: "model", thresholdWithheldReason: null,
   intrinsicValueLow: null, intrinsicValueHigh: null, buyBelow: 90, sellAbove: 150, consensusBuyBelow: 90,

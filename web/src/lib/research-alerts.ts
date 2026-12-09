@@ -11,6 +11,11 @@ import { reportThresholdDecision } from "./verified-report";
 
 export type Zone = "unknown" | "buy" | "sell" | "hold";
 
+/** Gold and silver: priced by the monetary thesis, so a cost-curve sell level must not alert. */
+export function isMonetaryMetal(ticker: string): boolean {
+  return COMMODITY_DEFAULTS[normaliseCommodity(ticker)]?.thesis === "monetary";
+}
+
 export function priceZone(price: number | null, buy: number | null, sell: number | null): Zone {
   if (price == null || !(price > 0) || (buy == null && sell == null)) return "unknown";
   if (buy != null && price <= buy) return "buy";
@@ -75,7 +80,8 @@ export async function getResearchAlerts() {
     const fairValue = amounts?.fairValue ?? manualValue;
     const fairValueBasis = amounts?.fairValueBasis ?? (manualValue == null ? null : "manual");
     const buyBelow = trusted?.buyBelow ?? manualBuy;
-    const sellAbove = trusted?.sellAbove ?? null;
+    // Monetary metals get no sell signal from the cost curve: the model withholds it (sellSignalWithheld).
+    const sellAbove = isMonetaryMetal(item.ticker) ? null : trusted?.sellAbove ?? null;
     return {
       watchlistId: w?.id ?? null, ticker: item.ticker, companyName: item.companyName ?? r?.companyName,
       // Holdings and metal positions always alert; a watchlist entry can switch its alerts off.
