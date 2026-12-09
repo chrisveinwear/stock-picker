@@ -4,41 +4,25 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { positionTotals } from "@/lib/portfolio-totals";
 import PriceRangeChart, { type LensPrice } from "@/components/PriceRangeChart";
+import type { PortfolioReport, ReportRow, ReturnFigure, ScopeReport, Slice } from "@/lib/portfolio-report";
 
 type Holding = {
   id: number;
   ticker: string;
-  companyName: string | null;
-  sector: string | null;
   shares: number;
   avgCost: number;
   account: string | null;
-  source: string;
-  manualPrice: number | null;
-  priceType: string | null;
   hasLedger?: boolean;
 };
 
-type Quote = { ticker: string; lastPrice: number; changePercent: number | null };
-
 // Latest valuation and current threshold decision for a holding.
 type Consensus = {
-  ticker: string;
-  reportDate: string;
-  verdict: string | null;
-  thresholdWithheldReason: string | null;
   consensusBuyBelow: number | null;
   consensusSellAbove: number | null;
   lenses: LensPrice[];
   fairValue: number | null;
-  intrinsicValueLow: number | null;
-  intrinsicValueHigh: number | null;
 };
-
-type MetalHolding = { id: string; metal: string; ounces: number; avgCostAud: number | null; label: string | null; account: string | null };
-type MetalPrices = { goldAud: number; silverAud: number; audUsd: number };
 
 type FundTransaction = {
   id: number;
@@ -47,88 +31,241 @@ type FundTransaction = {
   date: string;
   units: number;
   unitPrice: number | null;
-  grossAud: number | null;
-  taxAud: number | null;
   netAud: number | null;
   avgCostAudAfter: number | null;
   realizedGainAud: number | null;
   account: string | null;
-  source: string | null;
   notes: string | null;
 };
-
-const METAL_SPOT: Record<string, keyof MetalPrices> = { gold: "goldAud", silver: "silverAud" };
 
 const ACCOUNT_LABELS: Record<string, string> = {
   personal: "My Portfolio",
   super: "Superannuation",
   maxwell: "Maxwell's Portfolio",
 };
-
 const ACCOUNT_ORDER = ["personal", "super", "maxwell"];
+const CLASS_LABELS: Record<string, string> = { shares: "Shares", super: "Super", metals: "Metals" };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Formats an ISO "YYYY-MM-DD" string without going through Date/timezone conversion.
 function formatIsoDate(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+/** A date-only value is shown as a date; a full timestamp also shows the local time. */
+function formatAsOf(value: string | null): string {
+  if (!value) return "date not recorded";
+  if (value.length <= 10) return formatIsoDate(value);
+  return new Date(value).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+const money = (n: number, digits = 0) => `$${Math.abs(n).toLocaleString("en-AU", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+const signedMoney = (n: number) => `${n >= 0 ? "+" : "−"}${money(n)}`;
+const signedPct = (n: number, digits = 1) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(digits)}%`;
+const tone = (n: number | null | undefined) => n == null ? "" : n >= 0 ? "text-emerald-400" : "text-red-400";
+const today = () => new Date().toLocaleDateString("sv-SE");
+
+const VERDICT_STYLES: Record<string, string> = {
+  buy: "text-emerald-300 bg-emerald-950 border-emerald-900",
+  watch: "text-amber-300 bg-amber-950 border-amber-900",
+  hold: "text-sky-300 bg-sky-950 border-sky-900",
+  avoid: "text-red-300 bg-red-950 border-red-900",
+};
+
+function Stat({ label, value, sub, valueClass, title }: { label: string; value: string; sub?: string | null; valueClass?: string; title?: string }) {
+  return (
+    <div className="text-right" title={title}>
+      <p className="text-xs text-zinc-400">{label}</p>
+      <p className={`font-medium ${valueClass ?? ""}`}>{value}</p>
+      {sub && <p className="text-[11px] text-zinc-500">{sub}</p>}
+    </div>
+  );
+}
+
+function AllocationList({ title, slices, limit }: { title: string; slices: Slice[]; limit?: number }) {
+  const shown = limit ? slices.slice(0, limit) : slices;
+  const rest = limit ? slices.slice(limit) : [];
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-zinc-400 uppercase tracking-wide">{title}</p>
+      {shown.map(s => (
+        <div key={s.key} className="space-y-0.5">
+          <div className="flex justify-between gap-3 text-xs">
+            <span className="text-zinc-300 truncate">{s.label}</span>
+            <span className="text-zinc-400 whitespace-nowrap">{s.pct.toFixed(1)}% · {money(s.value)}</span>
+          </div>
+          <div className="h-1.5 rounded bg-zinc-800">
+            <div className="h-1.5 rounded bg-sky-500" style={{ width: `${Math.min(100, s.pct)}%` }} />
+          </div>
+        </div>
+      ))}
+      {rest.length > 0 && (
+        <p className="text-[11px] text-zinc-500">
+          {rest.length} more · {rest.reduce((s, r) => s + r.pct, 0).toFixed(1)}%
+        </p>
+      )}
+    </div>
+  );
+}
+
+function returnText(figure: ReturnFigure | undefined): { value: string; sub: string } {
+  const mw = figure?.moneyWeighted;
+  if (!mw) return { value: "—", sub: "needs dated trades" };
+  const since = `since ${formatIsoDate(mw.from)}`;
+  return mw.annualisedPct != null
+    ? { value: `${signedPct(mw.annualisedPct)} p.a.`, sub: since }
+    : { value: signedPct(mw.periodPct), sub: `${since} · under a year, not annualised` };
+}
+
+function ScopeSummary({ scope }: { scope: ScopeReport }) {
+  const overall = returnText(scope.returns);
+  const hurdle = scope.hurdle;
+  const cards = [
+    { label: "Current value", value: scope.priced > 0 ? money(scope.value) : "Unavailable",
+      sub: `${scope.priced} of ${scope.count} positions priced${scope.staleValue > 0 ? ` · ${money(scope.staleValue)} on old prices` : ""}` },
+    { label: "Cost base", value: money(scope.cost), sub: "priced positions with a known cost" },
+    { label: "Unrealised gain", value: scope.unrealisedPct != null ? `${signedMoney(scope.unrealised)} (${signedPct(scope.unrealisedPct)})` : "—",
+      sub: "price change only", color: tone(scope.unrealised) },
+    { label: "Dividends received", value: money(scope.income),
+      sub: scope.frankingCreditsEstimate > 0 ? `plus about ${money(scope.frankingCreditsEstimate)} franking credits (estimate, not in returns)` : "on open share holdings, from Sharesight" },
+    { label: "Realised", value: signedMoney(scope.realised), sub: "closed positions and past sales", color: tone(scope.realised) },
+    { label: "Total return (simple)", value: scope.totalReturnPct != null ? `${signedMoney(scope.totalGain)} (${signedPct(scope.totalReturnPct)})` : signedMoney(scope.totalGain),
+      sub: "gain ÷ current cost base, not annualised", color: tone(scope.totalGain) },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {cards.map(c => (
+          <Card key={c.label} className="bg-zinc-900 border-zinc-800">
+            <CardHeader className="pb-1"><CardTitle className="text-xs text-zinc-400 font-medium uppercase tracking-wide">{c.label}</CardTitle></CardHeader>
+            <CardContent>
+              <p className={`text-lg font-bold ${c.color ?? ""}`}>{c.value}</p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">{c.sub}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="bg-zinc-900 border-zinc-800">
+        <CardHeader className="pb-1"><CardTitle className="text-xs text-zinc-400 font-medium uppercase tracking-wide">Annualised return (money-weighted)</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <p className={`text-2xl font-bold ${tone(scope.returns.moneyWeighted?.annualisedPct ?? scope.returns.moneyWeighted?.periodPct)}`}>{overall.value}</p>
+            <p className="text-xs text-zinc-500">{overall.sub}</p>
+            {hurdle.met != null && (
+              <span className={`text-xs px-2 py-0.5 rounded border ${hurdle.met ? "text-emerald-300 border-emerald-900 bg-emerald-950" : "text-amber-300 border-amber-900 bg-amber-950"}`}>
+                {hurdle.met ? "Above" : "Below"} the {hurdle.pct}% hurdle by {Math.abs(hurdle.annualisedPct! - hurdle.pct).toFixed(1)} points
+              </span>
+            )}
+            {hurdle.met == null && <span className="text-xs text-zinc-500">Cannot be compared with the {hurdle.pct}% hurdle yet</span>}
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-sm">
+            {(["shares", "super", "metals"] as const).filter(k => scope.returnsByClass[k]).map(k => {
+              const r = returnText(scope.returnsByClass[k]);
+              return (
+                <div key={k} title={scope.returnsByClass[k]!.basis}>
+                  <p className="text-xs text-zinc-400">{CLASS_LABELS[k]}</p>
+                  <p className="font-medium">{r.value}</p>
+                  <p className="text-[11px] text-zinc-500">{r.sub}</p>
+                </div>
+              );
+            })}
+            {scope.benchmark && (
+              <div title={scope.benchmark.note}>
+                <p className="text-xs text-zinc-400">{scope.benchmark.symbol.replace(".AX", "")} with the same share cash flows</p>
+                <p className="font-medium">
+                  {scope.benchmark.annualisedPct != null ? `${signedPct(scope.benchmark.annualisedPct)} p.a.`
+                    : scope.benchmark.periodPct != null ? signedPct(scope.benchmark.periodPct) : "—"}
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  {scope.benchmark.annualisedPct != null && scope.benchmark.sharesAnnualisedPct != null
+                    ? `shares ${scope.benchmark.sharesAnnualisedPct >= scope.benchmark.annualisedPct ? "ahead" : "behind"} by ${Math.abs(scope.benchmark.sharesAnnualisedPct - scope.benchmark.annualisedPct).toFixed(1)} points`
+                    : scope.benchmark.note}
+                </p>
+              </div>
+            )}
+          </div>
+          <p className="text-[11px] text-zinc-500">
+            Money-weighted means each dollar is counted for the time it was invested, using dated trades, dividends, super contributions and metal purchases.
+            {scope.returns.excluded.length > 0 && ` Left out for lack of a complete dated history or a price: ${scope.returns.excluded.join(", ")}.`}
+            {scope.returnsByClass.super && " Super is measured from its ledger opening balance at recorded cost."}
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card className="bg-zinc-900 border-zinc-800">
+        <CardHeader className="pb-1"><CardTitle className="text-xs text-zinc-400 font-medium uppercase tracking-wide">Allocation</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          {scope.warnings.length > 0 && (
+            <ul className="text-xs text-amber-300 bg-amber-950/40 border border-amber-900 rounded px-3 py-2 space-y-1">
+              {scope.warnings.map(w => <li key={w}>{w}</li>)}
+            </ul>
+          )}
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <AllocationList title="By asset class" slices={scope.byAssetClass} />
+            <AllocationList title="By sector" slices={scope.bySector} />
+            <AllocationList title="By single name" slices={scope.byName} limit={8} />
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 export default function PortfolioPage() {
   const [holdings, setHoldings] = useState<Holding[]>([]);
-  const [quotes, setQuotes] = useState<Record<string, Quote>>({});
+  const [report, setReport] = useState<PortfolioReport | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ ticker: "", companyName: "", sector: "", shares: "", avgCost: "", manualPrice: "", account: "personal" });
   const [addError, setAddError] = useState<string | null>(null);
-  const [editingPrice, setEditingPrice] = useState<{ id: number; value: string } | null>(null);
+  const [editingPrice, setEditingPrice] = useState<{ id: number; value: string; date: string; error?: string } | null>(null);
   const [addMode, setAddMode] = useState<"add" | "replace" | null>(null);
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  const [metals, setMetals] = useState<MetalHolding[]>([]);
-  const [metalPrices, setMetalPrices] = useState<MetalPrices | null>(null);
+  const [refused, setRefused] = useState<{ portfolioId: string; account: string; label: string; closing: string[] } | null>(null);
   const [consensus, setConsensus] = useState<Record<string, Consensus>>({});
   const [fundTransactions, setFundTransactions] = useState<FundTransaction[]>([]);
   const [showFundHistory, setShowFundHistory] = useState<Record<number, boolean>>({});
+  const [showClosed, setShowClosed] = useState(false);
 
   async function load() {
-    const [res, metalRes, metalPriceRes, consensusRes, fundTxRes] = await Promise.all([
+    const [res, summaryRes, consensusRes, fundTxRes] = await Promise.all([
       fetch("/api/portfolio"),
-      fetch("/api/metals"),
-      fetch("/api/metals/prices"),
+      fetch("/api/portfolio/summary"),
       fetch("/api/portfolio/consensus"),
       fetch("/api/portfolio/fund-transactions"),
     ]);
-    const data = await res.json();
-    setHoldings(data);
-    setMetals(await metalRes.json());
-    const mp = await metalPriceRes.json();
-    setMetalPrices(mp.error ? null : mp);
+    setHoldings(await res.json());
+    const summary = await summaryRes.json().catch(() => ({ error: "The portfolio report could not be read." }));
+    if (summary.error) { setReport(null); setReportError(summary.error); }
+    else { setReport(summary); setReportError(null); }
     const cData = await consensusRes.json();
     if (!cData.error) setConsensus(cData);
     setFundTransactions(await fundTxRes.json());
-
-    const liveHoldings = data.filter((h: Holding) => h.priceType !== "manual");
-    if (liveHoldings.length) {
-      const tickers = liveHoldings.map((h: Holding) => h.ticker).join(",");
-      const qRes = await fetch(`/api/prices?exact=1&tickers=${encodeURIComponent(tickers)}`);
-      const qData = await qRes.json();
-      setQuotes(Object.fromEntries((Array.isArray(qData) ? qData : []).map((q: Quote) => [q.ticker, q])));
-    }
     setLoading(false);
   }
 
   useEffect(() => { load(); }, []);
 
-  async function handleSync(portfolioId: string, account: string, label: string) {
+  async function handleSync(portfolioId: string, account: string, label: string, force = false) {
     setSyncing(account);
     setSyncMsg(null);
+    setRefused(null);
     try {
-      const res = await fetch(`/api/sharesight/sync?portfolioId=${portfolioId}&account=${account}`, { method: "POST" });
+      const res = await fetch(`/api/sharesight/sync?portfolioId=${portfolioId}&account=${account}${force ? "&force=1" : ""}`, { method: "POST" });
       const data = await res.json();
       if (data.ok) {
-        setSyncMsg(`✓ Synced ${data.synced} holdings for ${label}`);
+        const notes = [
+          data.closed?.length ? `closed: ${data.closed.join(", ")}` : null,
+          data.percentFallback?.length ? `cost base estimated from a percentage for ${data.percentFallback.join(", ")}` : null,
+          data.activity?.error ? `trades and dividends not updated (${data.activity.error})` : null,
+        ].filter(Boolean);
+        setSyncMsg(`✓ Synced ${data.synced} holdings for ${label}${notes.length ? ` · ${notes.join(" · ")}` : ""}`);
         load();
+      } else if (data.refused) {
+        setRefused({ portfolioId, account, label, closing: data.closing ?? [] });
+        setSyncMsg(`Sync stopped: ${data.error}`);
       } else if (data.error?.includes("invalid_grant") || data.error?.includes("refresh")) {
         setSyncMsg(`Re-authorisation needed — visit /api/sharesight/callback to reconnect Sharesight`);
       } else {
@@ -180,77 +317,185 @@ export default function PortfolioPage() {
 
   async function handleSaveManualPrice(id: number) {
     if (!editingPrice) return;
-    await fetch(`/api/portfolio/${id}`, {
+    const res = await fetch(`/api/portfolio/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ manualPrice: parseFloat(editingPrice.value) }),
+      body: JSON.stringify({ manualPrice: parseFloat(editingPrice.value), priceDate: editingPrice.date }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setEditingPrice({ ...editingPrice, error: data.error ?? "Could not save the price." });
+      return;
+    }
     setEditingPrice(null);
     load();
   }
 
-  function getPrice(h: Holding): number | null {
-    if (h.priceType === "manual") return h.manualPrice ?? null;
-    return quotes[h.ticker]?.lastPrice ?? null;
+  const rows = report?.rows ?? [];
+  const accountsToShow = ACCOUNT_ORDER.filter(a => rows.some(r => r.account === a));
+  const owner = report?.scopes.find(s => s.scope === "owner");
+  const maxwell = report?.scopes.find(s => s.scope === "maxwell");
+  const unpriced = report?.scopes.flatMap(s => s.unpriced) ?? [];
+  const staleRows = rows.filter(r => r.stale && r.value != null);
+
+  function renderRow(r: ReportRow) {
+    const isMetal = r.assetClass === "metals";
+    const isManual = r.priceStatus === "manual" || (r.holdingId != null && r.assetClass === "super");
+    const con = consensus[r.ticker];
+    const txs = r.hasLedger && r.holdingId != null
+      ? fundTransactions.filter(t => t.ticker === r.ticker && (t.account ?? "personal") === r.account) : [];
+    const lastTx = txs.reduce<string | null>((max, t) => (!max || t.date > max ? t.date : max), null);
+    const mw = r.moneyWeighted;
+    return (
+      <div key={r.key} className="p-4 rounded-lg border border-zinc-800 bg-zinc-900">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`font-semibold ${isMetal ? "text-amber-400" : ""}`}>{isMetal ? `◆ ${r.ticker[0]}${r.ticker.slice(1).toLowerCase()}` : r.ticker}</span>
+              {r.name && <span className="text-zinc-400 text-sm">{r.name}</span>}
+              <span className="text-zinc-500 text-xs">{r.sector}</span>
+              {r.priceStatus === "manual" && <span className="text-xs text-amber-500 bg-amber-950 px-1.5 py-0.5 rounded">manual price</span>}
+              {r.hasLedger && !isMetal && <span className="text-xs text-blue-400 bg-blue-950 px-1.5 py-0.5 rounded">🔒 ledger-derived</span>}
+              {r.priceStatus === "unpriced" && <span className="text-xs text-red-300 bg-red-950 px-1.5 py-0.5 rounded">no price · not in totals</span>}
+              {r.priceStatus === "sharesight" && <span className="text-xs text-amber-300 bg-amber-950 px-1.5 py-0.5 rounded">no market quote · Sharesight price</span>}
+              {r.stale && r.priceStatus !== "unpriced" && (
+                <span className="text-xs text-amber-300 bg-amber-950 px-1.5 py-0.5 rounded">stale since {formatAsOf(r.priceAsOf)}</span>
+              )}
+              {r.costMethod === "percent_fallback" && (
+                <span className="text-xs text-amber-300 bg-amber-950 px-1.5 py-0.5 rounded" title="Sharesight did not supply a dollar gain, so the cost was derived from its percentage, which may be annualised.">cost estimated</span>
+              )}
+            </div>
+            <p className="text-zinc-500 text-xs mt-0.5">
+              {r.units.toLocaleString("en-AU", { maximumFractionDigits: 4 })} {isMetal ? "oz" : "units"}
+              {r.avgCost != null ? ` @ $${r.avgCost.toFixed(isMetal ? 2 : 4)} avg` : " · cost unknown"}
+              {r.firstBought ? ` · first bought ${formatIsoDate(r.firstBought)}` : ""}
+            </p>
+            {r.priceNote && <p className={`text-[11px] mt-0.5 ${r.stale || r.priceStatus === "unpriced" ? "text-amber-400" : "text-zinc-600"}`}>{r.priceNote}</p>}
+            {lastTx && <p className="text-zinc-600 text-[11px] mt-0.5">Last recorded transaction: {formatIsoDate(lastTx)}</p>}
+            {isMetal && <a href="/metals" className="text-[11px] text-zinc-500 underline underline-offset-2 hover:text-zinc-300">Metals detail →</a>}
+            {isManual && r.holdingId != null && (
+              <div className="mt-2 flex items-center gap-2 flex-wrap">
+                {editingPrice?.id === r.holdingId ? (
+                  <>
+                    <Input type="number" step="0.0001" value={editingPrice.value} aria-label="Unit price"
+                      onChange={(e) => setEditingPrice({ ...editingPrice, value: e.target.value })}
+                      className="bg-zinc-800 border-zinc-700 text-zinc-100 h-7 text-xs w-28" />
+                    <Input type="date" value={editingPrice.date} max={today()} aria-label="Price date"
+                      onChange={(e) => setEditingPrice({ ...editingPrice, date: e.target.value })}
+                      className="bg-zinc-800 border-zinc-700 text-zinc-100 h-7 text-xs w-36" />
+                    <Button size="sm" onClick={() => handleSaveManualPrice(r.holdingId!)} className="h-7 text-xs bg-zinc-700 hover:bg-zinc-600">Save</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditingPrice(null)} className="h-7 text-xs text-zinc-500">Cancel</Button>
+                    {editingPrice.error && <span className="text-xs text-red-400">{editingPrice.error}</span>}
+                  </>
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => setEditingPrice({ id: r.holdingId!, value: String(r.price ?? ""), date: today() })} className="h-7 text-xs text-zinc-500 hover:text-zinc-200 px-0">
+                    {r.price != null ? `Unit price $${r.price.toFixed(4)} as of ${formatAsOf(r.priceAsOf)} — update` : "Set current unit price"}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-start gap-x-5 gap-y-2 text-sm">
+            <Stat label="Price" value={r.price != null ? money(r.price, r.priceStatus === "manual" ? 4 : 2) : "—"}
+              sub={r.price != null ? `as of ${formatAsOf(r.priceAsOf)}` : null} valueClass={r.stale ? "text-amber-300" : ""} />
+            <Stat label="Value" value={r.value != null ? money(r.value) : "—"} sub={r.weightPct != null ? `${r.weightPct.toFixed(1)}% weight` : null} />
+            <Stat label="Unrealised" value={r.unrealisedPct != null ? signedPct(r.unrealisedPct) : "—"}
+              sub={r.costBase != null ? `cost ${money(r.costBase)}` : null} valueClass={tone(r.unrealisedPct)} />
+            <Stat label="Total return" value={r.totalReturnPct != null ? signedPct(r.totalReturnPct) : "—"}
+              title={r.moneyWeightedNote ?? undefined}
+              sub={mw?.annualisedPct != null ? `${signedPct(mw.annualisedPct)} p.a. money-weighted`
+                : r.annualisedSimplePct != null ? `${signedPct(r.annualisedSimplePct)} p.a. simple`
+                : r.income ? `incl. ${money(r.income)} dividends` : "simple"}
+              valueClass={tone(r.totalReturnPct)} />
+            <Stat label="Fair value" value={r.fairValue != null ? `$${r.fairValue.toFixed(2)}` : "—"} title={r.valuationNote ?? undefined} />
+            <Stat label="Margin of safety" value={r.marginOfSafetyPct != null ? signedPct(r.marginOfSafetyPct) : "—"}
+              valueClass={r.marginOfSafetyPct == null ? "" : r.marginOfSafetyPct >= 30 ? "text-emerald-400" : r.marginOfSafetyPct < 0 ? "text-red-400" : ""} />
+            <div className="text-right">
+              <p className="text-xs text-zinc-400">Verdict</p>
+              {r.verdict
+                ? <span className={`inline-block text-xs capitalize px-1.5 py-0.5 rounded border ${VERDICT_STYLES[r.verdict] ?? "text-zinc-300 border-zinc-700"}`}>{r.verdict}</span>
+                : <p className="font-medium">—</p>}
+              <p className="text-[11px] text-zinc-500">{r.reportDate ? `report ${formatIsoDate(r.reportDate)}` : "no report"}</p>
+            </div>
+            {r.holdingId != null && (
+              <Button variant="ghost" size="sm" onClick={() => handleRemove(r.holdingId!)} className="text-zinc-500 hover:text-red-400 h-7 text-xs">Remove</Button>
+            )}
+          </div>
+        </div>
+        {r.valuationNote && r.reportDate && <p className="text-[11px] text-zinc-500 mt-2">{r.valuationNote}</p>}
+        {con && con.consensusBuyBelow != null && con.consensusSellAbove != null && (
+          <div className="mt-3 pt-3 border-t border-zinc-800/60">
+            <span className="text-[10px] uppercase tracking-wide text-zinc-500 font-mono">Model thresholds</span>
+            <PriceRangeChart mini lenses={con.lenses} consensusBuyBelow={con.consensusBuyBelow}
+              consensusSellAbove={con.consensusSellAbove} fairValue={con.fairValue} currentPrice={r.price} />
+          </div>
+        )}
+
+        {txs.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-zinc-800/60">
+            <button type="button" onClick={() => setShowFundHistory(s => ({ ...s, [r.holdingId!]: !s[r.holdingId!] }))}
+              className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2">
+              {showFundHistory[r.holdingId!] ? "Hide" : "Show"} transaction history ({txs.length})
+            </button>
+            {showFundHistory[r.holdingId!] && (
+              <div className="mt-2 overflow-x-auto rounded-lg border border-zinc-800">
+                <table className="w-full text-xs">
+                  <thead className="bg-zinc-900 text-zinc-500 uppercase tracking-wide">
+                    <tr>
+                      <th className="text-left font-medium px-3 py-2">Date</th>
+                      <th className="text-left font-medium px-3 py-2">Type</th>
+                      <th className="text-right font-medium px-3 py-2">Units</th>
+                      <th className="text-right font-medium px-3 py-2">Unit Price</th>
+                      <th className="text-right font-medium px-3 py-2">Net</th>
+                      <th className="text-right font-medium px-3 py-2">Avg Cost After</th>
+                      <th className="text-right font-medium px-3 py-2">Realized G/L</th>
+                      <th className="text-left font-medium px-3 py-2">Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {txs.map(t => (
+                      <tr key={t.id} className="border-t border-zinc-800 text-zinc-300">
+                        <td className="px-3 py-1.5 whitespace-nowrap">{t.date}</td>
+                        <td className={`px-3 py-1.5 capitalize whitespace-nowrap ${t.units >= 0 ? "text-emerald-400" : "text-red-400"}`}>{t.type.replace(/_/g, " ")}</td>
+                        <td className="px-3 py-1.5 text-right whitespace-nowrap">{t.units.toLocaleString("en-AU", { maximumFractionDigits: 4 })}</td>
+                        <td className="px-3 py-1.5 text-right whitespace-nowrap">{t.unitPrice != null ? `$${t.unitPrice.toFixed(4)}` : "—"}</td>
+                        <td className="px-3 py-1.5 text-right whitespace-nowrap">{t.netAud != null ? `$${t.netAud.toLocaleString("en-AU", { maximumFractionDigits: 2 })}` : "—"}</td>
+                        <td className="px-3 py-1.5 text-right whitespace-nowrap">{t.avgCostAudAfter != null ? `$${t.avgCostAudAfter.toFixed(6)}` : "—"}</td>
+                        <td className={`px-3 py-1.5 text-right whitespace-nowrap ${t.realizedGainAud == null ? "" : t.realizedGainAud >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                          {t.realizedGainAud != null ? `${t.realizedGainAud >= 0 ? "+" : ""}$${t.realizedGainAud.toFixed(2)}` : "—"}
+                        </td>
+                        <td className="px-3 py-1.5 text-zinc-500 whitespace-nowrap">{t.notes ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
   }
-
-  // Group holdings by account
-  const byAccount: Record<string, Holding[]> = {};
-  for (const h of holdings) {
-    const acct = h.account ?? "personal";
-    if (!byAccount[acct]) byAccount[acct] = [];
-    byAccount[acct].push(h);
-  }
-
-  const equityPosition = (h: Holding) => ({ units: h.shares, unitCost: h.avgCost, price: getPrice(h) });
-  const metalPosition = (m: MetalHolding) => ({
-    units: m.ounces, unitCost: m.avgCostAud, price: metalPrices?.[METAL_SPOT[m.metal]] ?? null,
-  });
-  const accountTotals = (list: Holding[]) => positionTotals(list.map(equityPosition));
-  const accountMetalsValue = (account: string) => positionTotals(
-    metals.filter(m => (m.account ?? "personal") === account).map(metalPosition)
-  ).value;
-  const grand = positionTotals([...holdings.map(equityPosition), ...metals.map(metalPosition)]);
-  const { fullCost: grandCost, value: grandValue, pnl: grandPnl, pnlPct: grandPnlPct } = grand;
-
-  // Weight denominator per account — super rolls up into "my" total so its
-  // holdings show % of my whole portfolio, not 100% of super alone.
-  const MY_ACCOUNTS = ["personal", "super"];
-  const myEquitiesValue = MY_ACCOUNTS.reduce((s, a) => s + accountTotals(byAccount[a] ?? []).value, 0);
-  const myPortfolioTotal = myEquitiesValue + accountMetalsValue("personal");
-  function weightDenominator(acct: string) {
-    if (MY_ACCOUNTS.includes(acct)) return myPortfolioTotal;
-    return accountTotals(byAccount[acct] ?? []).value + accountMetalsValue(acct);
-  }
-
-  const unpriced = holdings.filter((h) => getPrice(h) == null);
-  const unpricedCost = unpriced.reduce((s, h) => s + (h.avgCost > 0 ? h.avgCost * h.shares : 0), 0);
-
-  const accountsToShow = ACCOUNT_ORDER.filter((a) => byAccount[a]?.length || metals.some(m => (m.account ?? "personal") === a));
 
   return (
-    <div className="space-y-8 max-w-5xl">
+    <div className="space-y-8 max-w-6xl">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Portfolio</h1>
-          <p className="text-zinc-400 text-sm mt-1">All accounts · AUD{!loading && ` · ${grand.priced} of ${grand.count} positions priced`}</p>
+          <p className="text-zinc-400 text-sm mt-1">
+            All accounts · AUD
+            {report && ` · prices as of ${formatAsOf(report.pricesAsOf.newest)}`}
+            {report?.pricesAsOf.oldest && report.pricesAsOf.oldest.slice(0, 10) !== report.pricesAsOf.newest?.slice(0, 10) && ` · oldest price ${formatAsOf(report.pricesAsOf.oldest)}`}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            onClick={() => handleSync("515525", "personal", "My Portfolio + Super")}
-            disabled={syncing !== null}
-            variant="outline"
-            className="border-zinc-700 text-zinc-400 text-sm"
-          >
+          <Button onClick={() => handleSync("515525", "personal", "My Portfolio + Super")} disabled={syncing !== null}
+            variant="outline" className="border-zinc-700 text-zinc-400 text-sm">
             {syncing === "personal" ? "Syncing…" : "↻ My Portfolio"}
           </Button>
-          <Button
-            onClick={() => handleSync("1280686", "maxwell", "Maxwell's Portfolio")}
-            disabled={syncing !== null}
-            variant="outline"
-            className="border-zinc-700 text-zinc-400 text-sm"
-          >
+          <Button onClick={() => handleSync("1280686", "maxwell", "Maxwell's Portfolio")} disabled={syncing !== null}
+            variant="outline" className="border-zinc-700 text-zinc-400 text-sm">
             {syncing === "maxwell" ? "Syncing…" : "↻ Maxwell"}
           </Button>
           <Button onClick={() => setShowAdd(!showAdd)} variant="outline" className="border-zinc-700 text-zinc-300">
@@ -260,41 +505,48 @@ export default function PortfolioPage() {
       </div>
 
       {syncMsg && (
-        <p className={`text-sm px-3 py-2 rounded border ${syncMsg.startsWith("✓") ? "text-emerald-400 border-emerald-900 bg-emerald-950/40" : "text-amber-400 border-amber-900 bg-amber-950/40"}`}>
-          {syncMsg}
-          {syncMsg.includes("/api/sharesight/callback") && (
-            <a href="/api/sharesight/callback" target="_blank" className="ml-2 underline text-blue-400">Re-authorise →</a>
+        <div className={`text-sm px-3 py-2 rounded border ${syncMsg.startsWith("✓") ? "text-emerald-400 border-emerald-900 bg-emerald-950/40" : "text-amber-400 border-amber-900 bg-amber-950/40"}`}>
+          <p>
+            {syncMsg}
+            {syncMsg.includes("/api/sharesight/callback") && (
+              <a href="/api/sharesight/callback" target="_blank" className="ml-2 underline text-blue-400">Re-authorise →</a>
+            )}
+          </p>
+          {refused && (
+            <div className="mt-2 space-y-2 text-xs">
+              <p>Holdings that would be removed: {refused.closing.join(", ")}. This usually means Sharesight returned an incomplete answer, so try again later. Only continue if you really sold them.</p>
+              <Button size="sm" variant="outline" disabled={syncing !== null} className="h-7 text-xs border-amber-800 text-amber-300"
+                onClick={() => handleSync(refused.portfolioId, refused.account, refused.label, true)}>
+                I sold these — sync anyway
+              </Button>
+            </div>
           )}
-        </p>
-      )}
-
-      {/* Grand total summary */}
-      {!loading && unpriced.length > 0 && (
-        <p className="text-xs text-amber-400 bg-amber-950/40 border border-amber-900 rounded px-3 py-2">
-          {unpriced.length} holding{unpriced.length === 1 ? " has" : "s have"} no current price and {unpriced.length === 1 ? "is" : "are"} excluded from value and P&amp;L:{" "}
-          {unpriced.map((h) => h.ticker).join(", ")}
-          {unpricedCost > 0 && ` (cost base $${unpricedCost.toLocaleString("en-AU", { maximumFractionDigits: 0 })})`}.
-          {" "}They may be delisted, suspended or renamed — check the ticker or remove the holding.
-        </p>
-      )}
-
-      {grandCost > 0 && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {[
-            { label: "Total Cost Base", value: `$${grandCost.toLocaleString("en-AU", { maximumFractionDigits: 0 })}` },
-            { label: "Current Value", value: grand.priced > 0 ? `$${grandValue.toLocaleString("en-AU", { maximumFractionDigits: 0 })}` : loading ? "Loading…" : "Unavailable" },
-            {
-              label: "Unrealised P&L",
-              value: grandPnlPct != null ? `${grandPnl >= 0 ? "+" : "−"}$${Math.abs(grandPnl).toLocaleString("en-AU", { maximumFractionDigits: 0 })} (${grandPnlPct.toFixed(1)}%)` : "—",
-              color: grandPnl >= 0 ? "text-emerald-400" : "text-red-400",
-            },
-          ].map((c) => (
-            <Card key={c.label} className="bg-zinc-900 border-zinc-800">
-              <CardHeader className="pb-2"><CardTitle className="text-xs text-zinc-400 font-medium uppercase tracking-wide">{c.label}</CardTitle></CardHeader>
-              <CardContent><p className={`text-xl font-bold ${(c as { color?: string }).color ?? ""}`}>{c.value}</p></CardContent>
-            </Card>
-          ))}
         </div>
+      )}
+
+      {reportError && (
+        <p className="text-sm text-red-300 bg-red-950/40 border border-red-900 rounded px-3 py-2">The portfolio report could not be built: {reportError}</p>
+      )}
+
+      {unpriced.length > 0 && (
+        <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded px-3 py-2">
+          {unpriced.length} position{unpriced.length === 1 ? " has" : "s have"} no price and {unpriced.length === 1 ? "is" : "are"} left out of value, returns and allocation:{" "}
+          {unpriced.map(u => `${u.ticker}${u.costBase ? ` (cost ${money(u.costBase)})` : ""}`).join(", ")}.
+          {" "}Totals are understated by whatever these are worth.
+        </p>
+      )}
+      {staleRows.length > 0 && (
+        <p className="text-xs text-amber-400 bg-amber-950/40 border border-amber-900 rounded px-3 py-2">
+          {staleRows.length} position{staleRows.length === 1 ? " is" : "s are"} valued at an old price ({money(staleRows.reduce((s, r) => s + (r.value ?? 0), 0))} in total):{" "}
+          {staleRows.map(r => `${r.ticker} since ${formatAsOf(r.priceAsOf)}`).join(", ")}.
+        </p>
+      )}
+
+      {owner && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold text-zinc-300 uppercase tracking-wide">{owner.label}</h2>
+          <ScopeSummary scope={owner} />
+        </section>
       )}
 
       {/* Add holding form */}
@@ -411,222 +663,85 @@ export default function PortfolioPage() {
 
       {loading ? (
         <p className="text-zinc-500 text-sm">Loading…</p>
-      ) : grand.count === 0 ? (
+      ) : rows.length === 0 && !reportError ? (
         <p className="text-zinc-500 text-sm">No holdings yet.</p>
       ) : (
         <>
-        {accountsToShow.map((acct) => {
-          const list = byAccount[acct] ?? [];
-          const { cost, value: acctValue, pnl, pnlPct } = positionTotals([
-            ...list.map(equityPosition), ...metals.filter(m => (m.account ?? "personal") === acct).map(metalPosition),
-          ]);
-          const wtDenom = weightDenominator(acct);
-          return (
-            <div key={acct} className="space-y-3">
-              {/* Account section header */}
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
-                <h2 className="text-sm font-semibold text-zinc-300 uppercase tracking-wide">
-                  {ACCOUNT_LABELS[acct] ?? acct}
-                </h2>
-                {cost > 0 && (
-                  <span className="text-xs text-zinc-500">
-                    {acctValue > 0 ? `$${acctValue.toLocaleString("en-AU", { maximumFractionDigits: 0 })} value` : ""}
-                    {acctValue > 0 && cost > 0 ? ` · ` : ""}
-                    {pnlPct != null ? (
-                      <span className={pnl >= 0 ? "text-emerald-500" : "text-red-500"}>
-                        {pnl >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
-                      </span>
-                    ) : null}
-                  </span>
+          {accountsToShow.map((acct) => {
+            const list = rows.filter(r => r.account === acct);
+            const value = list.reduce((s, r) => s + (r.value ?? 0), 0);
+            const comparable = list.filter(r => r.value != null && r.costBase != null);
+            const cost = comparable.reduce((s, r) => s + r.costBase!, 0);
+            const pnlPct = cost > 0 ? (comparable.reduce((s, r) => s + r.value!, 0) - cost) / cost * 100 : null;
+            return (
+              <div key={acct} className="space-y-3">
+                {acct === "maxwell" && maxwell && (
+                  <section className="space-y-3 pt-4 border-t border-zinc-800">
+                    <h2 className="text-sm font-semibold text-zinc-300 uppercase tracking-wide">{maxwell.label}</h2>
+                    <p className="text-xs text-zinc-500">Kept separate: none of these figures are included in my totals above.</p>
+                    <ScopeSummary scope={maxwell} />
+                  </section>
                 )}
+                <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+                  <h2 className="text-sm font-semibold text-zinc-300 uppercase tracking-wide">{acct === "maxwell" ? "Maxwell's holdings" : ACCOUNT_LABELS[acct] ?? acct}</h2>
+                  <span className="text-xs text-zinc-500">
+                    {value > 0 ? `${money(value)} value` : ""}
+                    {pnlPct != null && <> · <span className={pnlPct >= 0 ? "text-emerald-500" : "text-red-500"}>{signedPct(pnlPct)} unrealised</span></>}
+                  </span>
+                </div>
+                {list.map(renderRow)}
               </div>
+            );
+          })}
 
-              {list.map((h) => {
-                const price = getPrice(h);
-                const value = price != null ? price * h.shares : null;
-                const cost = h.avgCost > 0 ? h.avgCost * h.shares : null;
-                const pnl = value != null && cost != null ? value - cost : null;
-                const pnlPct = pnl != null && cost != null ? (pnl / cost) * 100 : null;
-                const weight = value != null && wtDenom > 0 ? (value / wtDenom) * 100 : null;
-                const isManual = h.priceType === "manual";
-                const con = consensus[h.ticker];
-                return (
-                  <div key={h.id} className="p-4 rounded-lg border border-zinc-800 bg-zinc-900">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold">{h.ticker}</span>
-                        {h.companyName && <span className="text-zinc-400 text-sm">{h.companyName}</span>}
-                        {h.sector && <span className="text-zinc-500 text-xs">{h.sector}</span>}
-                        {isManual && <span className="text-xs text-amber-500 bg-amber-950 px-1.5 py-0.5 rounded">manual price</span>}
-                        {h.hasLedger && <span className="text-xs text-blue-400 bg-blue-950 px-1.5 py-0.5 rounded">🔒 ledger-derived</span>}
-                        {price == null && !loading && <span className="text-xs text-amber-400 bg-amber-950 px-1.5 py-0.5 rounded">no price</span>}
-                      </div>
-                      <p className="text-zinc-500 text-xs mt-0.5">
-                        {h.shares.toLocaleString("en-AU", { maximumFractionDigits: 4 })} units
-                        {h.avgCost > 0 ? ` @ $${h.avgCost.toFixed(4)} avg` : ""}
-                      </p>
-                      {h.hasLedger && (() => {
-                        const lastDate = fundTransactions
-                          .filter(t => t.ticker === h.ticker && (t.account ?? "personal") === (h.account ?? "personal"))
-                          .reduce<string | null>((max, t) => (!max || t.date > max ? t.date : max), null);
-                        if (!lastDate) return null;
-                        return (
-                          <p className="text-zinc-600 text-[11px] mt-0.5">
-                            Last recorded transaction: {formatIsoDate(lastDate)}
-                          </p>
-                        );
-                      })()}
-                      {isManual && (
-                        <div className="mt-2 flex items-center gap-2">
-                          {editingPrice?.id === h.id ? (
-                            <>
-                              <Input
-                                type="number"
-                                step="0.0001"
-                                value={editingPrice.value}
-                                onChange={(e) => setEditingPrice({ id: h.id, value: e.target.value })}
-                                className="bg-zinc-800 border-zinc-700 text-zinc-100 h-7 text-xs w-28"
-                              />
-                              <Button size="sm" onClick={() => handleSaveManualPrice(h.id)} className="h-7 text-xs bg-zinc-700 hover:bg-zinc-600">Save</Button>
-                              <Button size="sm" variant="ghost" onClick={() => setEditingPrice(null)} className="h-7 text-xs text-zinc-500">Cancel</Button>
-                            </>
-                          ) : (
-                            <Button size="sm" variant="ghost" onClick={() => setEditingPrice({ id: h.id, value: String(h.manualPrice ?? "") })} className="h-7 text-xs text-zinc-500 hover:text-zinc-200 px-0">
-                              {h.manualPrice ? `Unit price: $${h.manualPrice.toFixed(4)} — update` : "Set current unit price"}
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-                      {price != null && <div className="text-right"><p className="text-xs text-zinc-400">Price</p><p className="font-medium">${price.toFixed(isManual ? 4 : 2)}</p></div>}
-                      {cost != null && <div className="text-right"><p className="text-xs text-zinc-400">Cost</p><p className="font-medium">${cost.toLocaleString("en-AU", { maximumFractionDigits: 0 })}</p></div>}
-                      {value != null && <div className="text-right"><p className="text-xs text-zinc-400">Value</p><p className="font-medium">${value.toLocaleString("en-AU", { maximumFractionDigits: 0 })}</p></div>}
-                      {pnlPct != null && (
-                        <div className="text-right">
-                          <p className="text-xs text-zinc-400">P&L</p>
-                          <p className={`font-medium ${pnlPct >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%</p>
-                        </div>
-                      )}
-                      {weight != null && <div className="text-right"><p className="text-xs text-zinc-400">Weight</p><p className="font-medium">{weight.toFixed(1)}%</p></div>}
-                      <Button variant="ghost" size="sm" onClick={() => handleRemove(h.id)} className="text-zinc-500 hover:text-red-400 h-7 text-xs">Remove</Button>
-                    </div>
-                    </div>
-                    {con && (
-                      <div className="mt-3 pt-3 border-t border-zinc-800/60">
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-[10px] uppercase tracking-wide text-zinc-500 font-mono">Model thresholds</span>
-                          <span className="text-[10px] text-zinc-600">report {con.reportDate}</span>
-                        </div>
-                        {con.thresholdWithheldReason && <p className="text-xs text-zinc-400">{con.thresholdWithheldReason}</p>}
-                        {con.consensusBuyBelow != null && con.consensusSellAbove != null && <PriceRangeChart
-                          mini
-                          lenses={con.lenses}
-                          consensusBuyBelow={con.consensusBuyBelow}
-                          consensusSellAbove={con.consensusSellAbove}
-                          fairValue={con.fairValue}
-                          currentPrice={price}
-                        />}
-                      </div>
-                    )}
+          {report && report.scopes.length > 1 && (
+            <p className="text-xs text-zinc-500">
+              Household total across both portfolios: {money(report.household.value)} value on a {money(report.household.cost)} cost base.
+            </p>
+          )}
 
-                    {h.hasLedger && (() => {
-                      const txs = fundTransactions.filter(t => t.ticker === h.ticker && (t.account ?? "personal") === (h.account ?? "personal"));
-                      if (txs.length === 0) return null;
-                      const open = showFundHistory[h.id];
-                      return (
-                        <div className="mt-3 pt-3 border-t border-zinc-800/60">
-                          <button
-                            type="button"
-                            onClick={() => setShowFundHistory(s => ({ ...s, [h.id]: !s[h.id] }))}
-                            className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2"
-                          >
-                            {open ? "Hide" : "Show"} transaction history ({txs.length})
-                          </button>
-                          {open && (
-                            <div className="mt-2 overflow-x-auto rounded-lg border border-zinc-800">
-                              <table className="w-full text-xs">
-                                <thead className="bg-zinc-900 text-zinc-500 uppercase tracking-wide">
-                                  <tr>
-                                    <th className="text-left font-medium px-3 py-2">Date</th>
-                                    <th className="text-left font-medium px-3 py-2">Type</th>
-                                    <th className="text-right font-medium px-3 py-2">Units</th>
-                                    <th className="text-right font-medium px-3 py-2">Unit Price</th>
-                                    <th className="text-right font-medium px-3 py-2">Net</th>
-                                    <th className="text-right font-medium px-3 py-2">Avg Cost After</th>
-                                    <th className="text-right font-medium px-3 py-2">Realized G/L</th>
-                                    <th className="text-left font-medium px-3 py-2">Notes</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {txs.map(t => (
-                                    <tr key={t.id} className="border-t border-zinc-800 text-zinc-300">
-                                      <td className="px-3 py-1.5 whitespace-nowrap">{t.date}</td>
-                                      <td className={`px-3 py-1.5 capitalize whitespace-nowrap ${t.units >= 0 ? "text-emerald-400" : "text-red-400"}`}>{t.type.replace(/_/g, " ")}</td>
-                                      <td className="px-3 py-1.5 text-right whitespace-nowrap">{t.units.toLocaleString("en-AU", { maximumFractionDigits: 4 })}</td>
-                                      <td className="px-3 py-1.5 text-right whitespace-nowrap">{t.unitPrice != null ? `$${t.unitPrice.toFixed(4)}` : "—"}</td>
-                                      <td className="px-3 py-1.5 text-right whitespace-nowrap">{t.netAud != null ? `$${t.netAud.toLocaleString("en-AU", { maximumFractionDigits: 2 })}` : "—"}</td>
-                                      <td className="px-3 py-1.5 text-right whitespace-nowrap">{t.avgCostAudAfter != null ? `$${t.avgCostAudAfter.toFixed(6)}` : "—"}</td>
-                                      <td className={`px-3 py-1.5 text-right whitespace-nowrap ${t.realizedGainAud == null ? "" : t.realizedGainAud >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                                        {t.realizedGainAud != null ? `${t.realizedGainAud >= 0 ? "+" : ""}$${t.realizedGainAud.toFixed(2)}` : "—"}
-                                      </td>
-                                      <td className="px-3 py-1.5 text-zinc-500 whitespace-nowrap">{t.notes ?? "—"}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                );
-              })}
-
-              {/* Metals for this account */}
-              {(() => {
-                const acctMetals = metals.filter(m => (m.account ?? "personal") === acct);
-                if (acctMetals.length === 0) return null;
-                const { value: mv, fullCost: mc, pnlPct: mPnlPct } = positionTotals(acctMetals.map(metalPosition));
-                const mWeight = wtDenom > 0 ? (mv / wtDenom) * 100 : null;
-                return (
-                  <a href="/metals" className="flex items-start justify-between p-4 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 transition-colors">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-amber-400">◆ Metals</span>
-                        <span className="text-zinc-400 text-sm">Physical precious metals</span>
-                      </div>
-                      <p className="text-zinc-500 text-xs mt-0.5">
-                        {acctMetals.reduce((s, m) => s + m.ounces, 0).toFixed(4)} oz · {acctMetals.length} holding{acctMetals.length !== 1 ? "s" : ""} · View details →
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-                      {mc > 0 && <div className="text-right"><p className="text-xs text-zinc-400">Cost</p><p className="font-medium">${mc.toLocaleString("en-AU", { maximumFractionDigits: 0 })}</p></div>}
-                      {mv > 0 && <div className="text-right"><p className="text-xs text-zinc-400">Value</p><p className="font-medium">${mv.toLocaleString("en-AU", { maximumFractionDigits: 0 })}</p></div>}
-                      {mPnlPct != null && <div className="text-right"><p className="text-xs text-zinc-400">P&L</p><p className={`font-medium ${mPnlPct >= 0 ? "text-emerald-400" : "text-red-400"}`}>{mPnlPct >= 0 ? "+" : ""}{mPnlPct.toFixed(1)}%</p></div>}
-                      {mWeight != null && <div className="text-right"><p className="text-xs text-zinc-400">Weight</p><p className="font-medium">{mWeight.toFixed(1)}%</p></div>}
-                    </div>
-                  </a>
-                );
-              })()}
+          {report && report.closed.length > 0 && (
+            <div className="space-y-2">
+              <button type="button" onClick={() => setShowClosed(v => !v)} className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2">
+                {showClosed ? "Hide" : "Show"} closed positions ({report.closed.length})
+              </button>
+              {showClosed && (
+                <div className="overflow-x-auto rounded-lg border border-zinc-800">
+                  <table className="w-full text-xs">
+                    <thead className="bg-zinc-900 text-zinc-500 uppercase tracking-wide">
+                      <tr>
+                        <th className="text-left font-medium px-3 py-2">Ticker</th>
+                        <th className="text-left font-medium px-3 py-2">Portfolio</th>
+                        <th className="text-left font-medium px-3 py-2">Closed</th>
+                        <th className="text-right font-medium px-3 py-2">Cost</th>
+                        <th className="text-right font-medium px-3 py-2">Total gain</th>
+                        <th className="text-left font-medium px-3 py-2">Basis</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.closed.map(c => (
+                        <tr key={`${c.ticker}|${c.account}`} className="border-t border-zinc-800 text-zinc-300">
+                          <td className="px-3 py-1.5 whitespace-nowrap">{c.ticker}{c.name ? ` · ${c.name}` : ""}</td>
+                          <td className="px-3 py-1.5 whitespace-nowrap">{ACCOUNT_LABELS[c.account] ?? c.account}</td>
+                          <td className="px-3 py-1.5 whitespace-nowrap">{c.closedAt ? formatIsoDate(c.closedAt) : "—"}</td>
+                          <td className="px-3 py-1.5 text-right whitespace-nowrap">{c.costBase != null ? money(c.costBase) : "—"}</td>
+                          <td className={`px-3 py-1.5 text-right whitespace-nowrap ${tone(c.totalGain)}`}>{c.totalGain != null ? signedMoney(c.totalGain) : "—"}</td>
+                          <td className="px-3 py-1.5 text-zinc-500">{c.basis}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
-          );
-        })}
+          )}
 
-        {/* Metals not associated with any shown account (fallback) */}
-        {metals.filter(m => !accountsToShow.includes(m.account ?? "personal")).length > 0 && (
-          <div className="space-y-3">
-            <div className="border-b border-zinc-800 pb-2">
-              <h2 className="text-sm font-semibold text-zinc-300 uppercase tracking-wide">◆ Metals (Other)</h2>
-            </div>
-            <a href="/metals" className="flex items-start justify-between p-4 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 transition-colors">
-              <span className="text-zinc-400 text-sm">View details →</span>
-            </a>
-          </div>
-        )}
-</>
+          <p className="text-xs text-zinc-600">
+            Cost bases come from Sharesight&apos;s dollar gain figures. To check one, open{" "}
+            <a href="/api/sharesight/cost-check?ticker=A2M" target="_blank" className="underline hover:text-zinc-400">/api/sharesight/cost-check?ticker=A2M</a>
+            {" "}and compare it with the cost base Sharesight shows for the same holding.
+          </p>
+        </>
       )}
     </div>
   );

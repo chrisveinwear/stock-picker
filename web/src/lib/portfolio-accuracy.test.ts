@@ -327,6 +327,14 @@ describe("portfolio report", () => {
     expect(maxwell).toMatchObject({ value: 200, cost: 100, count: 1 });
     expect(report.rows.find(r => r.ticker === "MMM.AX")!.weightPct).toBe(100);
     expect(report.household).toMatchObject({ value: 9250, staleValue: 2550 });
+    // One company at 100% is a concentration warning; an index fund at 100% is not treated as one company.
+    expect(maxwell.warnings.some(w => /MMM\.AX .*single-company/.test(w))).toBe(true);
+    expect(maxwell.warnings.some(w => /Technology .*sector guide/.test(w))).toBe(true);
+    const fund = input();
+    fund.holdings[5] = row({ id: 6, ticker: "MMM.AX", account: "maxwell", shares: 10, sector: "ETF" });
+    const fundWarnings = buildPortfolioReport(fund).scopes.find(s => s.scope === "maxwell")!.warnings;
+    expect(fundWarnings.some(w => /diversified fund/.test(w))).toBe(true);
+    expect(fundWarnings.some(w => /single-company|sector guide/.test(w))).toBe(false);
   });
 
   it("compares the share cash flows with the same money in IOZ", () => {

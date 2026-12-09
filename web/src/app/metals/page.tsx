@@ -53,7 +53,13 @@ type MetalPrices = {
   goldChangePercent: number | null;
   silverChangePercent: number | null;
   fetchedAt: string;
+  stale?: boolean;
+  staleSince?: string | null;
+  staleReason?: string | null;
 };
+
+type TxEdit = { id: number; type: string; date: string; ounces: string; pricePerOzAud: string; feeAud: string };
+const MIRROR_SOURCE = "Internal transfer to Maxwell";
 
 const METAL_SPOT: Record<string, keyof MetalPrices> = {
   gold: "goldAud",
@@ -90,6 +96,11 @@ export default function MetalsPage() {
     date: "", ounces: "", pricePerOzAud: "", feeAud: "0", notes: "",
   });
 
+  const [addError, setAddError] = useState<string | null>(null);
+  const [priceError, setPriceError] = useState<string | null>(null);
+  const [editTx, setEditTx] = useState<TxEdit | null>(null);
+  const [txError, setTxError] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     const [hRes, pRes, tRes] = await Promise.all([
       fetch("/api/metals"),
@@ -97,10 +108,44 @@ export default function MetalsPage() {
       fetch("/api/metals/transactions"),
     ]);
     setHoldings(await hRes.json());
-    setPrices(pRes.ok ? await pRes.json() : null);
+    const priceData = await pRes.json().catch(() => ({ error: "Price feed unavailable" }));
+    setPrices(pRes.ok ? priceData : null);
+    setPriceError(pRes.ok ? null : priceData.error ?? "Price feed unavailable");
     setTransactions(await tRes.json());
     setLoading(false);
   }, []);
+
+  async function handleSaveEdit() {
+    if (!editTx) return;
+    setTxError(null);
+    const res = await fetch(`/api/metals/transactions/${editTx.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: editTx.type, date: editTx.date, ounces: parseFloat(editTx.ounces),
+        pricePerOzAud: editTx.pricePerOzAud === "" ? null : parseFloat(editTx.pricePerOzAud),
+        feeAud: parseFloat(editTx.feeAud) || 0,
+      }),
+    });
+    if (!res.ok) {
+      setTxError((await res.json().catch(() => ({}))).error ?? "Could not save the change.");
+      return;
+    }
+    setEditTx(null);
+    load();
+  }
+
+  async function handleDeleteTx(t: MetalTransaction) {
+    const mirrored = (t.account ?? "personal") === "maxwell" ? " Its mirror row in My Holdings is removed with it." : "";
+    if (!window.confirm(`Delete the ${t.type} of ${fmt(Math.abs(t.ounces), 4)} oz ${t.metal} on ${t.date}?${mirrored} This cannot be undone.`)) return;
+    setTxError(null);
+    const res = await fetch(`/api/metals/transactions/${t.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      setTxError((await res.json().catch(() => ({}))).error ?? "Could not delete the transaction.");
+      return;
+    }
+    load();
+  }
 
   useEffect(() => { load(); }, [load]);
 
@@ -116,11 +161,16 @@ export default function MetalsPage() {
       notes: txForm.notes || null,
     };
     const url = txForm.account === "maxwell" ? "/api/metals/transactions/maxwell-mirror" : "/api/metals/transactions";
-    await fetch(url, {
+    setAddError(null);
+    const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(txForm.account === "maxwell" ? payload : { ...payload, account: "personal" }),
     });
+    if (!res.ok) {
+      setAddError((await res.json().catch(() => ({}))).error ?? "Could not save the transaction.");
+      return;
+    }
     setShowAddTx(false);
     setTxForm({ account: "personal", metal: "gold", type: "buy", date: "", ounces: "", pricePerOzAud: "", feeAud: "0", notes: "" });
     load();
@@ -198,6 +248,18 @@ export default function MetalsPage() {
           </Card>
         ))}
       </div>
+
+      {prices?.stale && (
+        <p className="text-xs text-amber-400 bg-amber-950/40 border border-amber-900 rounded px-3 py-2">
+          Stale since {prices.staleSince ? new Date(prices.staleSince).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "an earlier fetch"}.
+          {" "}{prices.staleReason} Values below use these last known figures.
+        </p>
+      )}
+      {!loading && !prices && (
+        <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded px-3 py-2">
+          No metal prices are available, so holdings cannot be valued: {priceError}
+        </p>
+      )}
 
       {/* Add Transaction form */}
       {showAddTx && (
@@ -301,6 +363,7 @@ export default function MetalsPage() {
                 </div>
               )}
 
+              {addError && <p className="text-xs text-red-400">{addError}</p>}
               <div className="col-span-full flex gap-2">
                 <Button type="submit" className="bg-zinc-700 hover:bg-zinc-600 text-zinc-100">
                   Add Transaction
@@ -408,6 +471,7 @@ export default function MetalsPage() {
                       {showHistory[acct] ? "Hide" : "Show"} transaction history
                       ({transactions.filter(t => (t.account ?? "personal") === acct).length})
                     </button>
+                    {showHistory[acct] && txError && <p className="mt-2 text-xs text-red-400">{txError}</p>}
                     {showHistory[acct] && (
                       <div className="mt-2 overflow-x-auto rounded-lg border border-zinc-800">
                         <table className="w-full text-xs">
@@ -421,10 +485,37 @@ export default function MetalsPage() {
                               <th className="text-right font-medium px-3 py-2">Total</th>
                               <th className="text-right font-medium px-3 py-2">Realized G/L</th>
                               <th className="text-left font-medium px-3 py-2">Source</th>
+                              <th className="text-right font-medium px-3 py-2">Correct</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {transactions.filter(t => (t.account ?? "personal") === acct).map(t => (
+                            {transactions.filter(t => (t.account ?? "personal") === acct).map(t => editTx?.id === t.id ? (
+                              <tr key={t.id} className="border-t border-zinc-800 text-zinc-300 bg-zinc-950/60">
+                                <td className="px-2 py-1.5">
+                                  <Input type="date" value={editTx.date} aria-label="Date" onChange={e => setEditTx({ ...editTx, date: e.target.value })}
+                                    className="bg-zinc-800 border-zinc-700 text-zinc-100 h-7 text-xs w-32" />
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <select value={editTx.type} aria-label="Type" onChange={e => setEditTx({ ...editTx, type: e.target.value })}
+                                    className="bg-zinc-800 border border-zinc-700 text-zinc-100 h-7 text-xs rounded px-1">
+                                    <option value="buy">Buy</option>
+                                    <option value="sell">Sell</option>
+                                  </select>
+                                </td>
+                                {(["ounces", "pricePerOzAud", "feeAud"] as const).map(field => (
+                                  <td key={field} className="px-2 py-1.5 text-right">
+                                    <Input type="number" step={field === "ounces" ? "0.00001" : "0.01"} value={editTx[field]} aria-label={field}
+                                      onChange={e => setEditTx({ ...editTx, [field]: e.target.value })}
+                                      className="bg-zinc-800 border-zinc-700 text-zinc-100 h-7 text-xs w-24 ml-auto" />
+                                  </td>
+                                ))}
+                                <td className="px-3 py-1.5 text-right text-zinc-500" colSpan={3}>Totals and gains are recalculated on save</td>
+                                <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                                  <button type="button" onClick={handleSaveEdit} className="text-emerald-400 hover:underline mr-3">Save</button>
+                                  <button type="button" onClick={() => { setEditTx(null); setTxError(null); }} className="text-zinc-500 hover:underline">Cancel</button>
+                                </td>
+                              </tr>
+                            ) : (
                               <tr key={t.id} className="border-t border-zinc-800 text-zinc-300">
                                 <td className="px-3 py-1.5 whitespace-nowrap">{t.date}</td>
                                 <td className={`px-3 py-1.5 capitalize ${t.type === "buy" ? "text-emerald-400" : "text-red-400"}`}>{t.type}</td>
@@ -436,6 +527,20 @@ export default function MetalsPage() {
                                   {t.realizedGainAud != null ? `${t.realizedGainAud >= 0 ? "+" : ""}$${fmt(t.realizedGainAud, 2)}` : "—"}
                                 </td>
                                 <td className="px-3 py-1.5 text-zinc-500 whitespace-nowrap">{t.source ?? "—"}</td>
+                                <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                                  {t.source === MIRROR_SOURCE ? (
+                                    <span className="text-zinc-600" title="This row mirrors a Maxwell transaction. Correct it there and this row follows.">follows Maxwell</span>
+                                  ) : (
+                                    <>
+                                      <button type="button" className="text-zinc-400 hover:text-zinc-100 hover:underline mr-3"
+                                        onClick={() => { setTxError(null); setEditTx({ id: t.id, type: t.type === "sell" ? "sell" : "buy", date: t.date,
+                                          ounces: String(Math.abs(t.ounces)), pricePerOzAud: t.pricePerOzAud != null ? String(t.pricePerOzAud) : "", feeAud: String(t.feeAud ?? 0) }); }}>
+                                        Edit
+                                      </button>
+                                      <button type="button" className="text-zinc-500 hover:text-red-400 hover:underline" onClick={() => handleDeleteTx(t)}>Delete</button>
+                                    </>
+                                  )}
+                                </td>
                               </tr>
                             ))}
                           </tbody>

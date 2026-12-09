@@ -46,6 +46,8 @@ export const SINGLE_NAME_LIMIT_PCT = 10;
 export const SECTOR_LIMIT_PCT = 30;
 export const ASSET_CLASS_NOTE_PCT = 60;
 export const BENCHMARK_SYMBOL = "IOZ.AX";
+/** Sector the sync gives an exchange-traded fund. */
+export const FUND_SECTOR = "ETF";
 
 export type Scope = "owner" | "maxwell";
 export type AssetClass = "shares" | "super" | "metals";
@@ -395,15 +397,16 @@ export function buildPortfolioReport(input: ReportInput): PortfolioReport {
     const byAssetClass = slices(classTotals, value), bySector = slices(sectorTotals, value), byName = slices(nameTotals, value);
 
     const warnings: string[] = [];
-    const classOf = new Map(priced.map(r => [r.ticker, r.assetClass]));
+    // An index fund or a super option is one product, not one company.
+    const kindOf = new Map(priced.map(r => [r.ticker, r.assetClass === "super" || r.sector === FUND_SECTOR ? "fund" : r.assetClass]));
     for (const s of byName) {
       if (s.pct <= SINGLE_NAME_LIMIT_PCT) continue;
-      const kind = classOf.get(s.key);
+      const kind = kindOf.get(s.key);
       warnings.push(kind === "shares" ? `${s.label} is ${s.pct.toFixed(1)}% of this portfolio, above the ${SINGLE_NAME_LIMIT_PCT}% single-company guide.`
-        : kind === "super" ? `${s.label} is ${s.pct.toFixed(1)}% of this portfolio. It is a diversified fund, so the concentration is in one manager and product rather than one company.`
+        : kind === "fund" ? `${s.label} is ${s.pct.toFixed(1)}% of this portfolio. It is a diversified fund, so the concentration is in one manager and product rather than one company.`
         : `${s.label} is ${s.pct.toFixed(1)}% of this portfolio.`);
     }
-    const shareSectors = new Set(priced.filter(r => r.assetClass === "shares").map(r => r.sector));
+    const shareSectors = new Set(priced.filter(r => r.assetClass === "shares" && r.sector !== FUND_SECTOR).map(r => r.sector));
     for (const s of bySector) {
       if (s.pct > SECTOR_LIMIT_PCT && shareSectors.has(s.key)) {
         warnings.push(`${s.label} is ${s.pct.toFixed(1)}% of this portfolio, above the ${SECTOR_LIMIT_PCT}% sector guide.`);

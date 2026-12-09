@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
     });
   return NextResponse.json({
     howToCheck: "Open the holding in Sharesight and compare its cost base with storedCostBaseAud. They should match to the dollar. " +
-      "If Sharesight instead matches oldPercentFormulaCostBaseAud, the percentage was not annualised and the two methods agree anyway. " +
+      "oldPercentFormulaCostBaseAud is what the app stored before this fix; where it differs from storedCostBaseAud, Sharesight's percentage was annualised for that holding. " +
       "A holding that has been partly sold can differ: Sharesight's capital gain then includes the gain already realised.",
     holdings: rows,
   });
