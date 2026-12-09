@@ -235,3 +235,44 @@ export const newsFetchState = sqliteTable("news_fetch_state", {
   lastError: text("last_error"),
   updatedAt: text("updated_at").default(sql`(datetime('now'))`),
 });
+
+// Universe screen — one run per pass over the index list (see lib/screener).
+// finished_at stays null while a run is in progress so the job can resume it.
+export const screenRuns = sqliteTable("screen_runs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  startedAt: text("started_at").notNull(),
+  finishedAt: text("finished_at"),
+  universeAsOf: text("universe_as_of"),
+  universeSize: integer("universe_size").notNull(),
+});
+
+// Latest screen result per ticker. metrics_json holds, per metric, the value,
+// a status of pass | fail | gap | na and a note. status "error" means the
+// provider returned nothing for the ticker, which is a data gap, not a fail.
+export const screenResults = sqliteTable("screen_results", {
+  ticker: text("ticker").primaryKey(),             // "CBA.AX"
+  runId: integer("run_id").notNull(),
+  companyName: text("company_name"),
+  sector: text("sector"),                          // index (GICS) sector
+  industry: text("industry"),                      // Yahoo industry
+  kind: text("kind"),                              // "bank" | "insurer" | "reit" | null
+  status: text("status").notNull(),                // "ok" | "error"
+  error: text("error"),
+  price: real("price"),
+  marketCap: real("market_cap"),
+  pe: real("pe"),
+  pb: real("pb"),
+  roeAvg: real("roe_avg"),                         // fraction, mean of roe_years years
+  roeYears: integer("roe_years"),
+  netMargin: real("net_margin"),                   // fraction
+  debtToEquity: real("debt_to_equity"),            // ratio
+  interestCover: real("interest_cover"),
+  fcfPositiveYears: integer("fcf_positive_years"), // of the last 3
+  passes: integer("passes").notNull().default(0),
+  fails: integer("fails").notNull().default(0),
+  gaps: integer("gaps").notNull().default(0),
+  notApplicable: integer("not_applicable").notNull().default(0),
+  metricsJson: text("metrics_json"),
+  latestStatementDate: text("latest_statement_date"),
+  screenedAt: text("screened_at").notNull(),
+});
