@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { metalTransactions } from "@/db/schema";
-import { recomputeMetalLedger } from "@/lib/metals";
+import { assertMetalTransactionAllowed, MetalLedgerError, recomputeMetalLedger } from "@/lib/metals";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +32,19 @@ export async function POST(req: NextRequest) {
 
   const mirrorSigned = -maxwellSigned;
   const mirrorTotal = -maxwellTotal;
+
+  if (!Number.isFinite(unsignedOunces) || unsignedOunces <= 0 || !Number.isFinite(price) || price <= 0) {
+    return NextResponse.json({ error: "ounces and pricePerOzAud must be numbers greater than 0" }, { status: 400 });
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return NextResponse.json({ error: "date must be YYYY-MM-DD" }, { status: 400 });
+  // Maxwell selling needs Maxwell to hold it; Maxwell buying needs the personal balance to hold it.
+  try {
+    assertMetalTransactionAllowed(db, "maxwell", metalLower, date, maxwellSigned);
+    assertMetalTransactionAllowed(db, "personal", metalLower, date, mirrorSigned);
+  } catch (err) {
+    if (err instanceof MetalLedgerError) return NextResponse.json({ error: err.message }, { status: err.status });
+    throw err;
+  }
 
   const maxwellTx = db.insert(metalTransactions).values({
     metal: metalLower,

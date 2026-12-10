@@ -9,8 +9,9 @@
 import YahooFinance from "yahoo-finance2";
 const yahooFinance = new YahooFinance();
 import { getDb } from "@/db";
-import { priceCache } from "@/db/schema";
+import { priceCache, priceMarketTimes } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { ensurePortfolioSchema } from "./portfolio-schema";
 
 import { converted, getReferenceRate, historyInAud } from "./fx";
 import { ASX_BENCHMARK, type BetaEvidence, type MonthlyPrice } from "./valuation/beta-check";
@@ -29,6 +30,12 @@ export type StockQuote = {
   fiftyTwoWeekLow: number | null;
   fetchedAt: string;
   fromCache: boolean;
+  /** Exchange time of the trade the price came from, when Yahoo supplied it. */
+  marketTime?: string | null;
+  /** True when the price is a last-known value rather than a current one. */
+  stale?: boolean;
+  staleSince?: string | null;
+  staleReason?: string | null;
 };
 
 function normaliseTicker(ticker: string): string {
@@ -42,34 +49,63 @@ function isCacheStale(fetchedAt: string): boolean {
   return age > CACHE_TTL_MINUTES * 60 * 1000;
 }
 
+function saveMarketTime(ticker: string, marketTime: string | null) {
+  getDb().insert(priceMarketTimes).values({ ticker, marketTime })
+    .onConflictDoUpdate({ target: priceMarketTimes.ticker, set: { marketTime } }).run();
+}
+
+/** A quote whose last trade is days old is a suspended or delisted stock, not a current price. */
+export function flagOldTrade<T extends StockQuote>(quote: T, now = Date.now()): T {
+  if (quote.stale || !quote.marketTime || isRecentMarketPrice(quote.lastPrice, quote.marketTime, now)) return quote;
+  return { ...quote, stale: true, staleSince: quote.marketTime,
+    staleReason: "No trade for more than 5 days. The stock may be suspended or delisted." };
+}
+
 async function getNativeQuote(normTicker: string): Promise<StockQuote> {
   const db = getDb();
+  ensurePortfolioSchema(db);
+
+  const cached = db.select().from(priceCache).where(eq(priceCache.ticker, normTicker)).get();
+  const cachedQuote = (): StockQuote | null => cached?.fetchedAt && (cached.lastPrice ?? 0) > 0 ? {
+    ticker: normTicker,
+    lastPrice: cached.lastPrice ?? 0,
+    previousClose: cached.previousClose,
+    changePercent: cached.lastPrice && cached.previousClose
+      ? ((cached.lastPrice - cached.previousClose) / cached.previousClose) * 100
+      : null,
+    currency: cached.currency ?? "AUD",
+    marketCap: cached.marketCap,
+    peRatio: cached.peRatio,
+    fiftyTwoWeekHigh: cached.fiftyTwoWeekHigh,
+    fiftyTwoWeekLow: cached.fiftyTwoWeekLow,
+    fetchedAt: cached.fetchedAt,
+    fromCache: true,
+    marketTime: db.select().from(priceMarketTimes).where(eq(priceMarketTimes.ticker, normTicker)).get()?.marketTime ?? null,
+    stale: false,
+  } : null;
 
   // Check cache first
-  const cached = db.select().from(priceCache).where(eq(priceCache.ticker, normTicker)).get();
-  if (cached && cached.fetchedAt && !isCacheStale(cached.fetchedAt)) {
-    return {
-      ticker: normTicker,
-      lastPrice: cached.lastPrice ?? 0,
-      previousClose: cached.previousClose,
-      changePercent: cached.lastPrice && cached.previousClose
-        ? ((cached.lastPrice - cached.previousClose) / cached.previousClose) * 100
-        : null,
-      currency: cached.currency ?? "AUD",
-      marketCap: cached.marketCap,
-      peRatio: cached.peRatio,
-      fiftyTwoWeekHigh: cached.fiftyTwoWeekHigh,
-      fiftyTwoWeekLow: cached.fiftyTwoWeekLow,
-      fetchedAt: cached.fetchedAt,
-      fromCache: true,
-    };
+  if (cached?.fetchedAt && !isCacheStale(cached.fetchedAt)) {
+    const hit = cachedQuote();
+    if (hit) return flagOldTrade(hit);
   }
 
   // Fetch fresh data
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const quote: any = await yahooFinance.quote(normTicker);
-  if (!(quote?.regularMarketPrice > 0)) throw new Error(`Yahoo Finance returned no price for ${normTicker}`);
+  let quote: any;
+  try {
+    quote = await yahooFinance.quote(normTicker);
+    if (!(quote?.regularMarketPrice > 0)) throw new Error(`Yahoo Finance returned no price for ${normTicker}`);
+  } catch (err) {
+    // Keep the position in the totals at its last known price, clearly flagged,
+    // rather than letting it vanish.
+    const last = cachedQuote();
+    if (!last) throw err;
+    return { ...last, stale: true, staleSince: last.marketTime ?? last.fetchedAt,
+      staleReason: "Yahoo Finance returned no current price. Showing the last price fetched." };
+  }
   const now = new Date().toISOString();
+  const marketTime = marketTimestamp(quote.regularMarketTime);
 
   const row = {
     ticker: normTicker,
@@ -88,15 +124,18 @@ async function getNativeQuote(normTicker: string): Promise<StockQuote> {
     target: priceCache.ticker,
     set: row,
   }).run();
+  saveMarketTime(normTicker, marketTime);
 
-  return {
+  return flagOldTrade({
     ...row,
     lastPrice: row.lastPrice ?? 0,
     changePercent: row.lastPrice && row.previousClose
       ? ((row.lastPrice - row.previousClose) / row.previousClose) * 100
       : null,
     fromCache: false,
-  };
+    marketTime,
+    stale: false,
+  });
 }
 
 export async function getQuote(ticker: string, exactSymbol = false): Promise<StockQuote> {
@@ -110,11 +149,27 @@ export async function getQuote(ticker: string, exactSymbol = false): Promise<Sto
     fiftyTwoWeekHigh: converted(q.fiftyTwoWeekHigh, fx.rate), fiftyTwoWeekLow: converted(q.fiftyTwoWeekLow, fx.rate) };
 }
 
+export type UnpricedTicker = { ticker: string; reason: string };
+
+/**
+ * Quotes plus an explicit list of the tickers that could not be priced at all.
+ * A quote with `stale: true` is a last-known price and must be shown as such.
+ */
+export async function getQuotesDetailed(tickers: string[], exactSymbol = false): Promise<{ quotes: StockQuote[]; unpriced: UnpricedTicker[] }> {
+  const unique = [...new Set(tickers)];
+  const results = await Promise.allSettled(unique.map(t => getQuote(t, exactSymbol)));
+  const quotes: StockQuote[] = [], unpriced: UnpricedTicker[] = [];
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") quotes.push(r.value);
+    else unpriced.push({ ticker: exactSymbol ? unique[i].toUpperCase() : normaliseTicker(unique[i]),
+      reason: r.reason instanceof Error ? r.reason.message : String(r.reason) });
+  });
+  return { quotes, unpriced };
+}
+
+/** Kept for existing callers. Prefer getQuotesDetailed, which also reports what is missing. */
 export async function getQuotes(tickers: string[], exactSymbol = false): Promise<StockQuote[]> {
-  const results = await Promise.allSettled([...new Set(tickers)].map(t => getQuote(t, exactSymbol)));
-  return results
-    .filter((r): r is PromiseFulfilledResult<StockQuote> => r.status === "fulfilled")
-    .map((r) => r.value);
+  return (await getQuotesDetailed(tickers, exactSymbol)).quotes;
 }
 
 // Authoritative fundamentals for a report — richer than the cached StockQuote,
@@ -377,7 +432,13 @@ export type MetalPrices = {
   silverChangePercent: number | null;
   fetchedAt: string;
   fromCache: boolean;
+  /** True when the metal price or the exchange rate is a last-known value. */
+  stale?: boolean;
+  staleSince?: string | null;
+  staleReason?: string | null;
 };
+
+const FX_CACHE_KEY = "FX_USDAUD";
 
 /** Fetch a Yahoo Finance quote without any .AX normalisation — for futures/forex tickers */
 async function getRawQuote(ticker: string): Promise<{ price: number; prevClose: number | null }> {
@@ -397,12 +458,34 @@ export async function getMetalPrices(): Promise<MetalPrices> {
   // so we cache each synthetic ticker separately
   const goldCache  = db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_GOLD")).get();
   const silverCache = db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_SILVER")).get();
-  const fx = await getReferenceRate("USD");
-  if (!fx) throw new Error("USD/AUD reference rate unavailable");
-  const audUsd = 1 / fx.rate;
+  ensurePortfolioSchema(db);
+  const upsertPrice = (ticker: string, price: number, prevClose: number | null) =>
+    db.insert(priceCache).values({ ticker, lastPrice: price, previousClose: prevClose, currency: "USD", fetchedAt: now })
+      .onConflictDoUpdate({ target: priceCache.ticker, set: { lastPrice: price, previousClose: prevClose, fetchedAt: now } })
+      .run();
 
-  if (goldCache?.lastPrice && goldCache.fetchedAt && !isCacheStale(goldCache.fetchedAt) &&
-      silverCache?.lastPrice && silverCache.fetchedAt && !isCacheStale(silverCache.fetchedAt)) {
+  // Exchange rate: live if possible, otherwise the last rate we stored, flagged.
+  const stale: { since: string; reason: string }[] = [];
+  let fx: { rate: number; date: string };
+  const liveFx = await getReferenceRate("USD").catch(() => null);
+  if (liveFx) {
+    fx = liveFx;
+    upsertPrice(FX_CACHE_KEY, liveFx.rate, null);
+    saveMarketTime(FX_CACHE_KEY, liveFx.date);
+  } else {
+    const lastFx = db.select().from(priceCache).where(eq(priceCache.ticker, FX_CACHE_KEY)).get();
+    if (!lastFx?.lastPrice || !(lastFx.lastPrice > 0)) throw new Error("USD/AUD reference rate unavailable and no earlier rate is stored");
+    const date = db.select().from(priceMarketTimes).where(eq(priceMarketTimes.ticker, FX_CACHE_KEY)).get()?.marketTime
+      ?? (lastFx.fetchedAt ?? now).slice(0, 10);
+    fx = { rate: lastFx.lastPrice, date };
+    stale.push({ since: date, reason: `USD/AUD rate unavailable. Using the rate from ${date}.` });
+  }
+  const audUsd = 1 / fx.rate;
+  const flags = () => stale.length ? { stale: true, staleSince: stale.map(s => s.since).sort()[0],
+    staleReason: stale.map(s => s.reason).join(" ") } : { stale: false, staleSince: null, staleReason: null };
+
+  const fromMetalCache = (): MetalPrices | null => {
+    if (!goldCache?.lastPrice || !goldCache.fetchedAt || !silverCache?.lastPrice || !silverCache.fetchedAt) return null;
     const goldUsd = goldCache.lastPrice;
     const silverUsd = silverCache.lastPrice;
     // Always compute AUD prices via USD/AUDUSD — never expose raw USD values as AUD
@@ -417,32 +500,37 @@ export async function getMetalPrices(): Promise<MetalPrices> {
         ? ((silverCache.lastPrice - silverCache.previousClose) / silverCache.previousClose) * 100 : null,
       fetchedAt: goldCache.fetchedAt,
       fromCache: true,
+      ...flags(),
     };
+  };
+
+  if (goldCache?.fetchedAt && !isCacheStale(goldCache.fetchedAt) &&
+      silverCache?.fetchedAt && !isCacheStale(silverCache.fetchedAt)) {
+    const hit = fromMetalCache();
+    if (hit) return hit;
   }
 
   // Fetch live — GC=F (gold futures USD/oz), SI=F (silver futures USD/oz), AUDUSD=X
   // AUD prices are always derived as: priceUsd / audUsd — never exposed as raw USD
-  const [gold, silver] = await Promise.all([
-    getRawQuote("GC=F"),
-    getRawQuote("SI=F"),
-
-  ]);
-
-  if (!(gold.price > 0 && silver.price > 0)) throw new Error("Metal spot unavailable");
+  let gold: { price: number; prevClose: number | null }, silver: { price: number; prevClose: number | null };
+  try {
+    [gold, silver] = await Promise.all([getRawQuote("GC=F"), getRawQuote("SI=F")]);
+    if (!(gold.price > 0 && silver.price > 0)) throw new Error("Metal spot unavailable");
+  } catch (err) {
+    const since = [goldCache?.fetchedAt, silverCache?.fetchedAt].filter((v): v is string => !!v).sort()[0];
+    if (since) stale.push({ since, reason: "Metal spot prices unavailable. Showing the last prices fetched." });
+    const last = fromMetalCache();
+    if (!last) throw err;
+    return last;
+  }
   const goldUsd   = gold.price;
   const silverUsd = silver.price;
   // Guard against missing FX rate — fall back to 0 rather than showing USD price as AUD
   const goldAud   = audUsd > 0 ? goldUsd / audUsd : 0;
   const silverAud = audUsd > 0 ? silverUsd / audUsd : 0;
 
-  // Cache each value
-  const upsert = (ticker: string, price: number, prevClose: number | null) =>
-    db.insert(priceCache).values({ ticker, lastPrice: price, previousClose: prevClose, currency: "USD", fetchedAt: now })
-      .onConflictDoUpdate({ target: priceCache.ticker, set: { lastPrice: price, previousClose: prevClose, fetchedAt: now } })
-      .run();
-
-  upsert("METAL_GOLD",   goldUsd,   gold.prevClose);
-  upsert("METAL_SILVER", silverUsd, silver.prevClose);
+  upsertPrice("METAL_GOLD",   goldUsd,   gold.prevClose);
+  upsertPrice("METAL_SILVER", silverUsd, silver.prevClose);
 
 
   return {
@@ -452,6 +540,7 @@ export async function getMetalPrices(): Promise<MetalPrices> {
     silverChangePercent: silver.prevClose ? ((silverUsd - silver.prevClose) / silver.prevClose) * 100 : null,
     fetchedAt: now,
     fromCache: false,
+    ...flags(),
   };
 }
 
@@ -559,7 +648,39 @@ export function isRecentMarketPrice(price: number | null | undefined, asOf: stri
 
 type ObservedQuote = { issuer?: string; yearLow?: number; yearHigh?: number; price: number; asOf: string; symbol: string; currency: string; changePercent: number | null };
 
-export async function getObservedQuote(symbol: string): Promise<ObservedQuote | null> {
+// A page load asks for the same symbols several times over. A one-minute
+// memory cache removes the repeat calls without making any price look fresher
+// than its own asOf time.
+const OBSERVED_TTL_MS = 60_000;
+const observedCache = new Map<string, { at: number; result: Promise<ObservedQuote | null> }>();
+
+export function getObservedQuote(symbol: string): Promise<ObservedQuote | null> {
+  const hit = observedCache.get(symbol);
+  if (hit && Date.now() - hit.at < OBSERVED_TTL_MS) return hit.result;
+  const result = fetchObservedQuote(symbol);
+  observedCache.set(symbol, { at: Date.now(), result });
+  return result;
+}
+
+/** Adjusted weekly closes (dividends reinvested), oldest first. Used for benchmark comparison. */
+const adjustedCache = new Map<string, { at: number; from: string; result: Promise<{ date: string; close: number }[]> }>();
+export function getAdjustedHistory(symbol: string, from: string): Promise<{ date: string; close: number }[]> {
+  const hit = adjustedCache.get(symbol);
+  if (hit && hit.from <= from && Date.now() - hit.at < 6 * 3600_000) return hit.result;
+  const result = (async () => {
+    const data = await yahooFinance.chart(symbol, { period1: new Date(`${from}T00:00:00Z`), interval: "1wk" });
+    if (data.meta.symbol !== symbol) return [];
+    return data.quotes.flatMap(q => {
+      const close = q.adjclose;
+      return close != null && Number.isFinite(close) && close > 0 ? [{ date: q.date.toISOString().slice(0, 10), close }] : [];
+    });
+  })();
+  adjustedCache.set(symbol, { at: Date.now(), from, result });
+  result.then(rows => { if (!rows.length) adjustedCache.delete(symbol); }, () => adjustedCache.delete(symbol));
+  return result;
+}
+
+async function fetchObservedQuote(symbol: string): Promise<ObservedQuote | null> {
   try {
     const q = await yahooFinance.quote(symbol);
     const asOf = marketTimestamp(q.regularMarketTime);
