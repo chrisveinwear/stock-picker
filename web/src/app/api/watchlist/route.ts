@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { watchlist } from "@/db/schema";
 import { getResearchAlerts } from "@/lib/research-alerts";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
+import { isUniqueViolation, parseNewWatchlistEntry, readJson } from "@/lib/list-input";
 
 export async function GET() {
   const db = getDb();
@@ -21,11 +22,17 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const parsed = parseNewWatchlistEntry(await readJson(req));
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { ticker } = parsed.values;
+  const duplicate = () => NextResponse.json({ error: `${ticker} is already on the watchlist` }, { status: 409 });
   const db = getDb();
-  const body = await req.json();
-  const ticker = body.ticker?.trim().toUpperCase();
-  if (!ticker) return NextResponse.json({ error: "ticker required" }, { status: 400 });
-  const normTicker = ticker.includes(".") ? ticker : `${ticker}.AX`;
-  db.insert(watchlist).values({ ...body, ticker: normTicker }).run();
+  if (db.select({ id: watchlist.id }).from(watchlist).where(eq(watchlist.ticker, ticker)).get()) return duplicate();
+  try {
+    db.insert(watchlist).values(parsed.values).run();
+  } catch (error) {
+    if (isUniqueViolation(error)) return duplicate();
+    throw error;
+  }
   return NextResponse.json({ ok: true });
 }

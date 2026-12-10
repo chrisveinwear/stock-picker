@@ -333,36 +333,3 @@ export function getAllLatestMorningstar(): MorningstarSnapshot[] {
   }
   return latest.sort((a, b) => (a.priceToFairValue ?? 99) - (b.priceToFairValue ?? 99));
 }
-
-/* ------------------------------------------------------------------ */
-/* Public: report prompt formatting                                   */
-/* ------------------------------------------------------------------ */
-
-/**
- * Build the Morningstar lens block for a research-report prompt, or "" if we have
- * no data for the ticker. Price/Fair-Value is converted to a discount/premium and,
- * when a live price is supplied, an implied fair value.
- */
-export function formatMorningstarForPrompt(ticker: string, currentPrice?: number | null): string {
-  const m = getMorningstar(ticker);
-  if (!m) return "";
-
-  const parts: string[] = [];
-  if (m.economicMoat) parts.push(`Economic Moat: **${m.economicMoat}**`);
-  if (m.priceToFairValue != null) {
-    const pct = (1 - m.priceToFairValue) * 100;
-    const verb = pct >= 0 ? "discount to" : "premium to";
-    parts.push(
-      `Price/Fair Value: **${m.priceToFairValue.toFixed(2)}** (${Math.abs(pct).toFixed(0)}% ${verb} Morningstar fair value)`
-    );
-    if (currentPrice && currentPrice > 0 && m.priceToFairValue > 0) {
-      const impliedFv = currentPrice / m.priceToFairValue;
-      parts.push(`Implied Morningstar fair value ≈ ${impliedFv.toFixed(2)} (live price ${currentPrice.toFixed(2)} ÷ P/FV)`);
-    }
-  }
-  if (m.starRating != null) parts.push(`Star Rating: ${m.starRating}★`);
-  if (m.uncertainty) parts.push(`Uncertainty: ${m.uncertainty}`);
-  if (m.capitalAllocation) parts.push(`Capital Allocation: ${m.capitalAllocation}`);
-
-  return `\n\n## Morningstar (manual import — as of ${m.asOfDate})\n\nMorningstar's own ratings for this stock, imported from the user's subscription. Treat this as an INDEPENDENT external cross-check against the code valuation engine and the institutional lenses — do not blend it into your own intrinsic-value math, but DO reconcile against it: if your fair value and Morningstar's differ materially, say why.\n\n- ${parts.join("\n- ")}\n\nWhen you build the priceLenses array, include a "Morningstar" lens: set fairValue to Morningstar's implied fair value (live price ÷ Price/Fair Value), and set buyBelow / sellAbove using Morningstar's uncertainty band if known (otherwise a sensible margin around the fair value).`;
-}

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { stockPicks } from "@/db/schema";
-import { desc } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { isUniqueViolation, parseNewPick, readJson } from "@/lib/list-input";
 
 export async function GET() {
   const db = getDb();
@@ -10,11 +11,19 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const parsed = parseNewPick(await readJson(req));
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { ticker } = parsed.values;
   const db = getDb();
-  const body = await req.json();
-  const ticker = body.ticker?.trim().toUpperCase();
-  if (!ticker) return NextResponse.json({ error: "ticker required" }, { status: 400 });
-  const normTicker = ticker.includes(".") ? ticker : `${ticker}.AX`;
-  db.insert(stockPicks).values({ ...body, ticker: normTicker }).run();
+  // A sold pick is history, so the same ticker can be picked again afterwards.
+  const open = db.select({ id: stockPicks.id }).from(stockPicks)
+    .where(and(eq(stockPicks.ticker, ticker), ne(stockPicks.status, "sold"))).get();
+  if (open) return NextResponse.json({ error: `${ticker} is already in your picks` }, { status: 409 });
+  try {
+    db.insert(stockPicks).values(parsed.values).run();
+  } catch (error) {
+    if (isUniqueViolation(error)) return NextResponse.json({ error: `${ticker} is already in your picks` }, { status: 409 });
+    throw error;
+  }
   return NextResponse.json({ ok: true });
 }

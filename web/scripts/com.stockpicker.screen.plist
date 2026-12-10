@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+	SLOT: nightly universe screen.
+	install-launchd.sh skips this job until scripts/screen-universe.ts exists,
+	then installs it on the next run. The schedule here must match the "screen"
+	entry in src/lib/job-status.ts (a test checks it). The script should write
+	data/screen-refresh-status.json with writeJobStatus("screen", …) so the
+	Refresh Status page and the app-wide banner can watch it.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.stockpicker.screen</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__NODE_BIN__</string>
+		<string>--import</string>
+		<string>tsx</string>
+		<string>scripts/screen-universe.ts</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__WEB_DIR__</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>__PATH__</string>
+	</dict>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict>
+			<key>Hour</key>
+			<integer>3</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardOutPath</key>
+	<string>__WEB_DIR__/scripts/screen-universe.log</string>
+	<key>StandardErrorPath</key>
+	<string>__WEB_DIR__/scripts/screen-universe.log</string>
+</dict>
+</plist>

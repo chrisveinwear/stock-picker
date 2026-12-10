@@ -29,6 +29,7 @@ web/data/*.db-*
 web/data/sharesight-tokens.json
 web/data/sharesight-tokens.json.*.tmp
 web/data/*-refresh-status.json*
+web/data/refresh-jobs.lock
 .asx-mcp
 CommSec*.csv
 *.csv

@@ -1,28 +1,38 @@
 /**
- * Headless staggered research refresh.
- *
- * Picks the most-stale research targets (watch list + portfolio + metals) and
- * regenerates their reports by driving the same generate route the web app uses
- * — no running Next.js server required. Designed to be run once a day by launchd
- * so the whole list cycles within a month with zero manual action.
+ * Headless research refresh. Regenerates reports by driving the same generate
+ * route the web app uses — no running Next.js server required.
  *
  * Run from the web/ directory (so data/ and reports/ resolve):
- *   npx tsx scripts/refresh-due.ts
+ *   node --import tsx scripts/refresh-due.ts --weekly
  *
- * After a successful run it commits the new report files (scoped to web/reports/)
- * and pushes them, so the version-controlled report history stays captured with
- * no manual step. The DB is gitignored, so only the markdown reports are committed.
+ * Two modes:
+ *
+ * --weekly (what launchd runs, four times a day)
+ *   Keeps every tracked report under a week old: reports six or more days old
+ *   are due, and each run works through up to a fifth of the tracked list.
+ *   Writes data/research-refresh-status.json. NEVER commits or pushes: the
+ *   job runs unattended in the main checkout, where a commit could land on
+ *   whatever branch is checked out and a push could publish it. Report
+ *   history is kept in the SQLite archive either way; commit web/reports/ by
+ *   hand when you want it in Git.
+ *
+ * default (manual, monthly rotation) and --ticker=X (one report)
+ *   Commits the new files under web/reports/ and pushes, unless --no-commit.
  *
  * Flags:
- *   --per-day=N      override how many to refresh this run (default ceil(N/28))
- *   --min-age=N      override staleness threshold in days (default 25)
+ *   --weekly         scheduled mode described above
+ *   --retry-now      weekly: retry failed tickers without the 5-hour cooldown
+ *   --per-day=N      override how many to refresh this run
+ *   --min-age=N      manual mode: staleness threshold in days (default 25)
  *   --dry-run        print what would be refreshed, generate nothing
- *   --no-commit      generate reports but don't commit/push them
+ *   --no-commit      manual mode: generate reports but don't commit/push them
  */
 import "@/lib/load-env"; // FIRST — loads .env.local so FIRECRAWL_API_KEY etc. are set
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { acquireJobLock } from "@/lib/job-lock";
+import { writeJobStatus } from "@/lib/job-status";
 import { buildRefreshTargets, selectDueTargets, type RefreshTarget } from "@/lib/refresh-queue";
 import { generate } from "./refresh-report";
 
@@ -89,7 +99,7 @@ async function refreshWeekly(dryRun: boolean, perRun?: number) {
   const all = buildRefreshTargets(true);
   const due = all.filter((target) => target.ageDays === null || target.ageDays >= 6);
   const failures = Object.fromEntries(due.flatMap(({ ticker }) =>
-    previous.failures[ticker] ? [[ticker, previous.failures[ticker]]] : []
+    previous.failures?.[ticker] ? [[ticker, previous.failures[ticker]]] : []
   ));
   const targets = due
     .filter(({ ticker }) => hasFlag("retry-now") || !failures[ticker] ||
@@ -103,34 +113,53 @@ async function refreshWeekly(dryRun: boolean, perRun?: number) {
     return;
   }
 
+  const startedAt = new Date().toISOString();
+  let lastOverdue: unknown[] = [];
   function saveStatus(running: string | null) {
     const current = buildRefreshTargets(true);
     const overdue = current.filter(({ ageDays }) => ageDays === null || ageDays >= 7);
-    writeFileSync(weeklyStatusFile + ".tmp", JSON.stringify({
-      updatedAt: new Date().toISOString(), running, failures, overdue,
-    }, null, 2) + "\n");
-    renameSync(weeklyStatusFile + ".tmp", weeklyStatusFile);
+    lastOverdue = overdue;
+    writeJobStatus("research", {
+      startedAt, finishedAt: running ? null : new Date().toISOString(), running, fatal: null, failures,
+      overdue,
+    });
     return overdue.length;
   }
 
-  for (const target of targets) {
-    const attemptedAt = new Date().toISOString();
-    log(`refreshing ${target.ticker} (${target.type})`);
-    saveStatus(target.ticker);
-    try {
-      const result = await generate(target);
-      if (!result.ok) throw new Error(result.message);
-      delete failures[target.ticker];
-      log(`✓ ${target.ticker}: ${result.message}`);
-    } catch (error) {
-      failures[target.ticker] = { attemptedAt, error: String(error) };
-      log(`✗ ${target.ticker}: ${error}`);
+  const lock = await acquireJobLock("refresh-due", { log });
+  try {
+    saveStatus("Starting");
+    for (const target of targets) {
+      const attemptedAt = new Date().toISOString();
+      log(`refreshing ${target.ticker} (${target.type})`);
+      saveStatus(target.ticker);
+      try {
+        const result = await generate(target);
+        if (!result.ok) throw new Error(result.message);
+        delete failures[target.ticker];
+        log(`✓ ${target.ticker}: ${result.message}`);
+      } catch (error) {
+        failures[target.ticker] = { attemptedAt, error: String(error) };
+        log(`✗ ${target.ticker}: ${error}`);
+      }
     }
-  }
 
-  const overdue = saveStatus(null);
-  log(`finished · ${overdue} overdue · ${Object.keys(failures).length} with unresolved errors`);
-  if (overdue || Object.keys(failures).length) process.exitCode = 1;
+    const overdue = saveStatus(null);
+    log(`finished · ${overdue} overdue · ${Object.keys(failures).length} with unresolved errors`);
+    // A backlog of old reports is normal after an outage and clears over the
+    // next runs; only a report that could not be generated fails the job.
+    if (Object.keys(failures).length) process.exitCode = 1;
+  } catch (error) {
+    // The run itself broke (database, disk). Record it without touching the
+    // database again, so the app can show why the schedule stopped.
+    writeJobStatus("research", {
+      startedAt, finishedAt: new Date().toISOString(), running: null, fatal: String(error), failures,
+      overdue: lastOverdue as { ticker: string; lastReportDate: string | null }[],
+    });
+    throw error;
+  } finally {
+    lock.release();
+  }
 }
 
 async function main() {

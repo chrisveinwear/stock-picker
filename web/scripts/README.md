@@ -1,36 +1,107 @@
 # Automatic refresh on the Mac
 
-The macOS LaunchAgents run the scripts against the app's local SQLite database.
-They run in the logged-in Mac user session and require internet access. macOS
-can coalesce missed runs after sleep. A powered-off Mac cannot run the jobs.
+Nothing refreshes on its own until the schedule is installed. From the main
+checkout (not a worktree), run once:
 
-| Job | Brisbane schedule | What it refreshes |
+```bash
+web/scripts/install-launchd.sh
+```
+
+| Command | What it does |
+| --- | --- |
+| `web/scripts/install-launchd.sh` | Installs and loads every job. Safe to re-run. |
+| `web/scripts/install-launchd.sh --dry-run` | Prints the plists it would install; changes nothing. |
+| `web/scripts/install-launchd.sh --uninstall` | Stops and removes every `com.stockpicker.*` job. Logs and status files stay. |
+| `launchctl kickstart gui/$(id -u)/com.stockpicker.data` | Runs one job now instead of waiting for its time. |
+
+The jobs are macOS LaunchAgents. They run the scripts against the app's local
+SQLite database while you are logged in, and need internet access. A run missed
+while the Mac slept starts when it wakes. A powered-off Mac runs nothing. The
+Next.js server does not need to be running.
+
+| Job | Schedule (the Mac's local time) | What it refreshes |
 | --- | --- | --- |
 | `com.stockpicker.refresh` | 01:30, 07:30, 13:30, 19:30 | Research reports for saved tickers, active picks, watchlist entries, portfolio equities and physical metals |
-| `com.stockpicker.data` | 06:30, 18:30 | Both Sharesight portfolios, quote caches and watchlist alerts |
-| `com.stockpicker.news` | 07:00 daily | Portfolio-news digest |
+| `com.stockpicker.screen` | 03:00 | Nightly universe screen. **Slot:** skipped by the installer until `scripts/screen-universe.ts` exists; re-run the installer once it does |
+| `com.stockpicker.data` | 06:30, 18:30 | Both Sharesight portfolios, quote caches and price alerts |
+| `com.stockpicker.news` | 07:00 | News for holdings, the watchlist and open picks |
+
+The schedule lives in two places that a test keeps in step: the plist templates
+here (what launchd runs) and `JOBS` in `src/lib/job-status.ts` (what the app
+expects). Change both together, then re-run the installer.
+
+## Knowing whether it ran
+
+Each job writes `web/data/<job>-refresh-status.json` as it goes. The app reads
+those files:
+
+- A banner appears on every page when a job has never run, missed its scheduled
+  time by more than its grace period (90 minutes; two hours for the screen),
+  stopped part-way, or finished with failures.
+- **Refresh Status** in the sidebar shows, per job, the last run's start and
+  finish, the next expected run and the last error.
+
+Logs are `web/scripts/refresh-due.log`, `refresh-data.log`, `refresh-news.log`
+and `screen-universe.log`. They are appended to and never trimmed; delete them
+when they get large.
+
+Only one job runs at a time (`web/data/refresh-jobs.lock`). After the Mac wakes,
+launchd starts every missed job at once; the rest wait up to an hour for their
+turn, and a lock left by a crashed run is taken over.
+
+## What each job does
 
 Research enters the queue at six days old. Each run works through up to a fifth
-of the universe, rounded up. Failed tickers are retried after a cooldown, with
-untried tickers and the least recently attempted failures first. A report at
-least seven days old, or a ticker with no report, is shown as overdue.
-Reports and valuation sidecars are saved locally without an automatic Git push.
+of the tracked list, rounded up. Failed tickers are retried after a five-hour
+cooldown, with untried tickers and the least recently attempted failures first.
+A report at least seven days old, or a ticker with no report, is listed as
+overdue; a backlog alone does not fail the run, a report that could not be
+generated does.
+
+**Scheduled report refreshes do not commit to Git.** The job runs unattended in
+the main checkout, where a commit would land on whichever branch happens to be
+checked out and a push would publish it. Every report revision is kept in the
+SQLite archive regardless, and the markdown under `web/reports/` is left as
+uncommitted changes for you to commit when you choose. The manual modes of
+`refresh-due.ts` (below) still commit and push unless given `--no-commit`.
 
 Data sync retries each failed step twice. News retries tickers where both
-providers failed, while pacing daily Firecrawl requests. The next runs continue
-to retry. Open **Refresh Status** in the sidebar for timestamps, overdue reports
-and unresolved errors. Logs are in `web/scripts/refresh-due.log`,
-`web/scripts/refresh-data.log` and `web/scripts/refresh-news.log`.
+providers failed, while pacing Firecrawl requests. When the news classifier
+fails (for example "Claude CLI is not signed in"), items are stored unrated,
+the run is marked failed, and the News page lists the unrated headlines; the
+next successful run rates the backlog.
 
 From `web/`, preview the research queue with
 `node --import tsx scripts/refresh-due.ts --weekly --dry-run`.
-The plists in `scripts/` are templates: launchd needs absolute paths, so they
-hold `__WEB_DIR__`, `__NODE_BIN__` and `__NODE_DIR__` placeholders instead of a
-particular user's checkout. Install them with `scripts/install-launchd.sh`. It
-fills in this checkout's `web/` directory and the `node` on your PATH (override
-with `NODE_BIN=/path/to/node`), writes the results to `~/Library/LaunchAgents`
-and loads them with `launchctl bootstrap`. Re-run it after moving the checkout.
-Add `--dry-run` to print the rendered plists without installing anything.
+
+## How the installer copes with launchd
+
+launchd starts a job with no shell profile, no working directory and a minimal
+`PATH`, so the plists are templates the installer fills in:
+
+| Placeholder | Filled with |
+| --- | --- |
+| `__WEB_DIR__` | This checkout's `web/` directory: the working directory (so `data/`, `reports/`, `.env.local` and `node_modules/tsx` resolve) and the log location |
+| `__NODE_BIN__` | The `node` on your PATH, or `NODE_BIN=/path/to/node` |
+| `__PATH__` | node's directory, the Claude CLI's directory, then the Homebrew and system directories |
+
+Re-run the installer after moving the checkout or changing how node is
+installed. With a version manager such as nvm the node path contains the
+version number, so re-run it after each upgrade. The installer refuses to run
+from a git worktree, because the jobs would point at a folder with no database.
+
+The Claude CLI must already be signed in (`claude` in Terminal, once) for
+commodity reports and news rating to work from a scheduled job.
+
+## Request safety
+
+The server listens on `127.0.0.1` only (`npm run dev` and `npm run start`).
+`src/proxy.ts` checks every request with the rules in
+`src/lib/request-guard.ts`: the Host must be this machine; anything that changes
+data must come from the app's own pages, not another site open in the browser;
+and request bodies must be JSON (the Morningstar import also takes `.xlsx` and
+CSV). There is no login. The scheduled scripts call the route handlers
+in-process and are not affected.
 
 ## AI models
 

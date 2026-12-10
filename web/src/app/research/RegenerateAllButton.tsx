@@ -11,15 +11,16 @@ type TickerStatus = "pending" | "running" | "done" | "error";
 
 /**
  * One-click sequential regeneration of every report on the page. Defaults to
- * the free Nemotron model so a full sweep costs nothing and never touches
- * Claude credits. Runs client-side one ticker at a time (each report takes
- * 1–3 minutes; keep the tab open). Errors don't stop the run — failed tickers
- * are reported at the end.
+ * "Auto" (the model ladder), which works with whatever is set up; Nemotron
+ * needs an OpenRouter key. Runs client-side one ticker at a time (keep the tab
+ * open). Equity reports are computed by the valuation model in seconds; only
+ * metal and commodity reports are written by an AI model. Errors don't stop
+ * the run — failed tickers are reported at the end.
  */
 export default function RegenerateAllButton({ targets }: { targets: RegenTarget[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState<ReportProvider>("nemotron");
+  const [provider, setProvider] = useState<ReportProvider>("auto");
   const [running, setRunning] = useState(false);
   const [finished, setFinished] = useState(false);
   const [statuses, setStatuses] = useState<Record<string, TickerStatus>>({});
@@ -29,6 +30,10 @@ export default function RegenerateAllButton({ targets }: { targets: RegenTarget[
 
   const doneCount = Object.values(statuses).filter((s) => s === "done").length;
   const errorCount = Object.values(statuses).filter((s) => s === "error").length;
+  // Rough guide only: about 20 seconds per company report, 2 minutes per AI-written one.
+  const written = targets.filter((t) => t.type !== "stock").length;
+  const minutes = Math.max(1, Math.round(((targets.length - written) * 20 + written * 120) / 60));
+  const estimate = `Expect about ${minutes} minute${minutes === 1 ? "" : "s"} for all ${targets.length}.`;
 
   function reset() {
     setRunning(false);
@@ -137,14 +142,14 @@ export default function RegenerateAllButton({ targets }: { targets: RegenTarget[
               <p className="text-xs text-zinc-500 mt-0.5">
                 {running || finished
                   ? `${providerRunningLabel(provider)} · sequential`
-                  : "Each report takes 1–3 minutes; the run continues while this tab stays open."}
+                  : `Company reports take 10–20 seconds each; metal and commodity reports are written by an AI model and take about 2 minutes each. ${estimate} Keep this tab open until it finishes.`}
               </p>
             </div>
 
             {!running && !finished && (
               <div className="px-6 py-4 space-y-4">
                 <div className="space-y-1.5">
-                  <p className="text-xs text-zinc-400">AI model for the batch</p>
+                  <p className="text-xs text-zinc-400">AI model for metal and commodity reports</p>
                   <div className="flex gap-2">
                     {MODEL_OPTIONS.map((m) => (
                       <button
@@ -163,7 +168,7 @@ export default function RegenerateAllButton({ targets }: { targets: RegenTarget[
                   </div>
                   <p className="text-[11px] text-zinc-600">
                     {MODEL_OPTIONS.find((m) => m.value === provider)?.detail}
-                    {provider === "nemotron" && " — $0 for the whole batch"}
+                    {provider === "nemotron" && " — free, but needs OPENROUTER_API_KEY in web/.env.local"}
                   </p>
                 </div>
               </div>

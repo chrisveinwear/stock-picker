@@ -10,7 +10,7 @@ import { trackedSymbol } from "@/lib/tracked-symbol";
  */
 import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
-import { newsItems, newsFetchState, portfolioHoldings, researchReports, stockPicks } from "@/db/schema";
+import { newsItems, newsFetchState, portfolioHoldings, researchReports, stockPicks, watchlist } from "@/db/schema";
 import { fetchRecentNews } from "@/lib/news-fetcher";
 import { reportCompanyNames } from "@/lib/display-name";
 import { classifyNews, classifierAvailable, type ClassifyInput, type NewsClassification } from "@/lib/ai/classifier";
@@ -34,18 +34,66 @@ function isAfter(publishedAt: string | undefined, sinceISO: string): boolean {
 
 const IMPACT_RANK: Record<string, number> = { high: 3, medium: 2, low: 1 };
 
-/** Unique ASX-listed tickers across all accounts, with a display name. */
-export function heldEquityTickers(): { ticker: string; companyName: string | null }[] {
+/**
+ * Unique ASX-listed tickers news is followed for, with a display name:
+ * portfolio holdings across all accounts first, then names being watched
+ * (the watchlist table and picks that have not been sold).
+ */
+export function trackedEquityTickers(): { ticker: string; companyName: string | null }[] {
   const db = getDb();
-  const holdings = db.select().from(portfolioHoldings).all();
   const reportNames = reportCompanyNames(db);
   const seen = new Map<string, string | null>();
-  for (const h of holdings) {
-    if (!h.ticker.endsWith(".AX")) continue; // skip managed funds / super codes
-    const ticker = trackedSymbol(h.ticker);
-    if (ticker && !seen.has(ticker)) seen.set(ticker, reportNames.get(h.ticker) ?? h.companyName);
-  }
+  const add = (raw: string, companyName: string | null) => {
+    const upper = raw.trim().toUpperCase();
+    if (!upper.endsWith(".AX")) return; // skip managed funds, super codes, metals and commodities
+    const ticker = trackedSymbol(upper);
+    if (ticker && !seen.has(ticker)) seen.set(ticker, reportNames.get(upper) ?? companyName);
+  };
+  for (const h of db.select().from(portfolioHoldings).all()) add(h.ticker, h.companyName);
+  for (const w of db.select().from(watchlist).all()) add(w.ticker, w.companyName);
+  for (const p of db.select().from(stockPicks).all()) if (p.status !== "sold") add(p.ticker, p.companyName);
   return [...seen.entries()].map(([ticker, companyName]) => ({ ticker, companyName }));
+}
+
+/** Row in news_fetch_state that records the classifier's last outcome (not a ticker). */
+const CLASSIFIER_STATE = "__classifier__";
+
+function unclassifiedRows(tickers: string[]) {
+  if (!tickers.length) return [];
+  return getDb().select().from(newsItems).where(and(
+    inArray(newsItems.ticker, tickers),
+    isNull(newsItems.sentiment),
+    gte(newsItems.fetchedAt, isoDaysAgo(MAX_LOOKBACK_DAYS)),
+  )).orderBy(desc(newsItems.fetchedAt)).all();
+}
+
+export type NewsHealth = {
+  /** Recent items stored with no sentiment or impact rating. */
+  unclassified: number;
+  /** Why the last classification attempt failed; null if it worked or was not needed. */
+  classifierError: string | null;
+  /** When that attempt was made. */
+  checkedAt: string | null;
+  /** The unrated headlines, newest first, so they are not hidden. */
+  items: { id: number; ticker: string; title: string; url: string | null; publishedAt: string | null }[];
+};
+
+/**
+ * Whether news is being rated. Unrated items never reach the announcement
+ * list (it shows high-impact and thesis-relevant items only), so the pages
+ * that show news use this to say so instead of looking quietly empty.
+ */
+export function getNewsHealth(maxItems = 25): NewsHealth {
+  const db = getDb();
+  const rows = unclassifiedRows(trackedEquityTickers().map(({ ticker }) => ticker));
+  const state = db.select().from(newsFetchState).where(eq(newsFetchState.ticker, CLASSIFIER_STATE)).get();
+  return {
+    unclassified: rows.length,
+    // An old failure with nothing left unrated has since been made good.
+    classifierError: rows.length ? state?.lastError ?? null : null,
+    checkedAt: state?.updatedAt ?? null,
+    items: rows.slice(0, maxItems).map(({ id, ticker, title, url, publishedAt }) => ({ id, ticker, title, url, publishedAt })),
+  };
 }
 
 /** Short thesis context for the classifier: latest report verdict/IV + any pick thesis. */
@@ -73,7 +121,16 @@ function getThesisContext(ticker: string): string {
 }
 
 export type RefreshResult = { ticker: string; added: number; error: string | null; retryNeeded: boolean };
-export type DigestRunResult = { refreshed: number; added: number; classified: boolean; results: RefreshResult[] };
+export type DigestRunResult = {
+  refreshed: number;
+  added: number;
+  classified: boolean;
+  /** Set when items needed rating and no model could do it. */
+  classifyError: string | null;
+  /** Recent items still unrated after this run. */
+  unclassified: number;
+  results: RefreshResult[];
+};
 
 type NovelItem = { title: string; url: string; publishedAt?: string; summary?: string };
 type Collected = {
@@ -92,7 +149,7 @@ type Collected = {
 export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs?: number }): Promise<DigestRunResult> {
   const db = getDb();
   const nowISO = new Date().toISOString();
-  const held = heldEquityTickers().filter(({ ticker }) => !options?.tickers || options.tickers.has(ticker));
+  const held = trackedEquityTickers().filter(({ ticker }) => !options?.tickers || options.tickers.has(ticker));
 
   // 1. Collect novel items per ticker (no classification yet).
   const collected: Collected[] = [];
@@ -163,6 +220,19 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
     } catch (e) {
       classifyError = (e as Error).message?.slice(0, 150) ?? "classify failed";
     }
+  } else if (batch.length) {
+    classifyError = "No news classifier is available (Claude CLI not found)";
+  }
+  // Record the outcome whenever classification was needed, so the News page and
+  // Refresh Status can say that items are sitting unrated, and why.
+  if (batch.length) {
+    db.insert(newsFetchState)
+      .values({ ticker: CLASSIFIER_STATE, lastFetchedAt: classified ? nowISO : null, lastError: classifyError, updatedAt: nowISO })
+      .onConflictDoUpdate({
+        target: newsFetchState.ticker,
+        set: { ...(classified ? { lastFetchedAt: nowISO } : {}), lastError: classifyError, updatedAt: nowISO },
+      })
+      .run();
   }
 
   if (classified && previouslyUnclassified.length) {
@@ -215,7 +285,8 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
     results.push({ ticker: c.ticker, added: c.novel.length, error: err, retryNeeded: !c.advance });
   }
 
-  return { refreshed: held.length, added, classified, results };
+  const unclassified = unclassifiedRows(trackedEquityTickers().map(({ ticker }) => ticker)).length;
+  return { refreshed: held.length, added, classified, classifyError, unclassified, results };
 }
 
 export type DigestItem = {
@@ -248,7 +319,7 @@ export function getPortfolioNewsDigest(opts?: { days?: number; maxPerTicker?: nu
   const maxPerTicker = opts?.maxPerTicker ?? 5;
   const cutoff = isoDaysAgo(days);
 
-  const held = heldEquityTickers();
+  const held = trackedEquityTickers();
   if (!held.length) return [];
   const nameByTicker = new Map(held.map((h) => [h.ticker, h.companyName]));
   const tickers = held.map((h) => h.ticker);
@@ -347,7 +418,7 @@ export type MaterialAnnouncement = {
 export function getMaterialAnnouncements(opts?: { days?: number }): MaterialAnnouncement[] {
   const db = getDb();
   const cutoff = isoDaysAgo(opts?.days ?? DIGEST_WINDOW_DAYS);
-  const held = heldEquityTickers();
+  const held = trackedEquityTickers();
   if (!held.length) return [];
   const nameByTicker = new Map(held.map((h) => [h.ticker, h.companyName]));
 
