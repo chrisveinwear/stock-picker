@@ -1,5 +1,7 @@
 # Stock Picker — Personal Investment Analysis Tool
 
+Picking up this repo? Read docs/handover/stock-picker_PICKUP.md, then docs/handover/stock-picker_HANDOVER.md.
+
 This project is a value investor screening, research, and portfolio tracking tool for **ASX (Australian Securities Exchange)** companies, applying Warren Buffett / Morningstar methodology.
 
 ## Web App (Phase 1–3 complete)
