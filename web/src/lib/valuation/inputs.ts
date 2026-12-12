@@ -7,6 +7,8 @@ import {
 } from "../yahoo-finance";
 import { resolveAssumptions, type AssumptionKey, type Tagged } from "./assumptions";
 import { fillClosedYears, savedStatementHistories, type FilledYear } from "./statement-fallback";
+import { fillFromFilingFacts, filingFacts, latestOf, type FilingFact } from "../filings/facts";
+import { sectorFilingFacts } from "../filings/sector-checks";
 import { availableFiling, isAnnualPeriod, filedConsolidatedCashFlow, filedEquityCashFlow, filingsAsOf, validateFilings, type IssuerFiling, type FilingPeriod } from "./filings";
 
 export type EquityObservations = {
@@ -21,6 +23,8 @@ export type EquityObservations = {
   betaEvidence?: BetaEvidence | null;
   businessProfile?: BusinessProfile | null;
   legacyEps?: { trailing: number | null; forward: number | null };
+  /** Confirmed sector KPIs from the company's own reports, frozen with the snapshot. Notes and checks only. */
+  filingFacts?: FilingFact[];
 };
 
 export type CashFlowYear = {
@@ -85,15 +89,24 @@ export async function captureEquityObservations(ticker: string, fundamentals?: E
       return [] as FinancialYear[];
     }),
   ]);
-  const { history, notes } = fillClosedYears(fetched, savedStatementHistories(ticker));
+  // Confirmed figures from the company's own reports fill provider gaps first; saved snapshots fill what is left.
+  let confirmed: FilingFact[] = [];
+  try { confirmed = filingFacts(ticker); } catch (error) {
+    captureWarnings.push(`Filing figures unavailable: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const filed = fillFromFilingFacts(fetched, confirmed);
+  captureWarnings.push(...filed.notes);
+  const { history, notes } = fillClosedYears(filed.history, savedStatementHistories(ticker));
   captureWarnings.push(...notes);
+  const sectorFacts = sectorFilingFacts(latestOf(confirmed));
   const asOf = new Date().toISOString();
   const [fx,betaEvidence] = await Promise.all([
     f?.financialCurrency && f.priceCurrency ? getReferenceRate(f.financialCurrency, f.priceCurrency, f.priceAsOf?.slice(0,10)) : null,
     captureAsxBetaEvidence(ticker,f?.priceCurrency,asOf),
   ]);
   return { ticker, asOf, fundamentals: f, history, fx, filings: filingsAsOf(ticker, asOf),
-    source: "Yahoo Finance", captureWarnings, betaEvidence, businessProfile:businessProfileAsOf(ticker,asOf) };
+    source: "Yahoo Finance", captureWarnings, betaEvidence, businessProfile:businessProfileAsOf(ticker,asOf),
+    ...(sectorFacts.length ? { filingFacts: sectorFacts } : {}) };
 }
 
 function reconcileProviderOperatingCash(reported:FinancialYear, row:FinancialYear, currency:string, warnings:string[]) {
@@ -159,6 +172,9 @@ function resolveHistory(s: EquityObservations, currency: string, warnings: strin
     // Keep the origin of refilled fields so a saved snapshot never passes them off as fresh provider data.
     const origins = Object.entries((reported as FilledYear).filledFrom ?? {}).filter(([key]) => row[key as StatementMetric] != null);
     if (origins.length) (row as FilledYear).filledFrom = Object.fromEntries(origins);
+    const filedFacts = Object.entries(reported.filingFacts ?? {}).filter(([key]) => row[key as StatementMetric] != null);
+    if (filedFacts.length) row.filingFacts = Object.fromEntries(filedFacts);
+    if (row.filingFacts?.operatingCashFlow && row.operatingCashFlow != null && reported.operatingCashFlowSource) row.operatingCashFlowSource = reported.operatingCashFlowSource;
     const cashOrigin = (row as FilledYear).filledFrom?.operatingCashFlow;
     if (cashOrigin && row.operatingCashFlow != null) row.operatingCashFlowSource = `Saved ${cashOrigin} valuation snapshot (the provider omitted the field on this run)`;
     if (statementMetrics.some(k => row[k] != null)) raw.set(row.date, row);
@@ -210,6 +226,7 @@ function resolveHistory(s: EquityObservations, currency: string, warnings: strin
         row[key] = filed * filing.scale;
         (row.fieldCurrencies ??= {})[key] = filing.currency;
         delete (row as FilledYear).filledFrom?.[key];
+        delete row.filingFacts?.[key];
       }
     }
     if (finite(period.facts.operatingCashFlow)) row.operatingCashFlowSource = filing.issuer + " filed operating cash flow";

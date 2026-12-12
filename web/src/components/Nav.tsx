@@ -16,6 +16,7 @@ const links = [
   { href: "/watchlist", label: "Action Alerts", icon: "🔔" },
   { href: "/portfolio", label: "Portfolio", icon: "💼" },
   { href: "/metals", label: "Metals", icon: "◆" },
+  { href: "/filings", label: "Company Reports", icon: "📄" },
   { href: "/settings", label: "Settings", icon: "⚙" },
   { href: "/refresh-status", label: "Refresh Status", icon: "↻" },
 ];

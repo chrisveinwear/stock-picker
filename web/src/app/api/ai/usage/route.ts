@@ -4,7 +4,7 @@ import { dailyCapUsd } from "@/lib/ai/gateway";
 import { ladderFor, type Role } from "@/lib/ai/models";
 import { CLAUDE_BINARY, claudeAvailable } from "@/lib/ai/transports/claude-cli";
 
-const ROLES: Role[] = ["reportWriter", "newsClassifier", "commentary", "goldThesis"];
+const ROLES: Role[] = ["reportWriter", "newsClassifier", "commentary", "goldThesis", "filingsExtractor"];
 
 /** Today's AI spend, recent calls, each job's model ladder and what is set up. */
 export async function GET() {

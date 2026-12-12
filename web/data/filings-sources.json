@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "ticker": "CBA.AX", "issuer": "Commonwealth Bank of Australia", "schema": "bank",
+      "pages": [
+        { "url": "https://www.commbank.com.au/about-us/investors.html", "documentTypes": ["annual-report", "results-presentation", "investor-data-pack"] },
+        { "url": "https://www.commbank.com.au/about-us/investors/results.html", "documentTypes": ["results-presentation", "investor-data-pack", "appendix-4d", "appendix-4e"] },
+        { "url": "https://www.commbank.com.au/about-us/investors/regulatory-disclosure.html", "documentTypes": ["pillar-3"] }
+      ],
+      "notes": "Checked 2026-12-12: investors.html lists PDFs as /content/dam/commbank-assets/investors/<year>/… (e.g. CBA-2026-Full-Year-Results-Presentation.pdf, Annual-Review-2026.pdf)."
+    },
+    {
+      "ticker": "NHF.AX", "issuer": "nib holdings limited", "schema": "insurer",
+      "pages": [{ "url": "https://www.nib.com.au/shareholders", "follow": true }],
+      "notes": "Unverified address."
+    },
+    {
+      "ticker": "DXS.AX", "issuer": "Dexus", "schema": "reit",
+      "pages": [
+        { "url": "https://www.dexus.com/investing/results-events/dxs-full-year-results.html" },
+        { "url": "https://www.dexus.com/investing/results-events/dxs-half-year-results.html" }
+      ],
+      "linkRules": [{ "documentType": "results-presentation", "pattern": "dexus (annual|half year) results presentation" }],
+      "notes": "Checked 2026-12-12: the investor-centre landing page has no PDF links; the results event pages do (\"2026 Dexus Annual Results Presentation\", under /content/dam/dexus/documents/…/sustainability-reports/<year>/). The FY26 presentation is over 10 MB. The HY26 event page links only a webcast (no PDF), so half-year documents may need --add-file."
+    },
+    {
+      "ticker": "APA.AX", "issuer": "APA Group", "schema": "infrastructure",
+      "pages": [{ "url": "https://www.apa.com.au/investors/", "follow": true }],
+      "notes": "Unverified address."
+    },
+    {
+      "ticker": "TCL.AX", "issuer": "Transurban Group", "schema": "infrastructure",
+      "pages": [{ "url": "https://www.transurban.com/investor-centre", "follow": true }],
+      "notes": "Unverified address. Concession end dates are in the annual report's asset tables and the investor presentation appendix."
+    },
+    {
+      "ticker": "BHP.AX", "issuer": "BHP Group Limited", "schema": "resources",
+      "pages": [{ "url": "https://www.bhp.com/investors/financial-results-operational-reviews" }],
+      "notes": "bhp.com returned HTTP 403 to an automated fetch on 2026-12-12, so discovery is expected to fail. Save the Operational Review by hand and register it with --add-file."
+    },
+    {
+      "ticker": "NEM.AX", "issuer": "Newmont Corporation", "schema": "resources", "fiscalYearEndMonth": 12,
+      "pages": [{ "url": "https://www.newmont.com/investors/", "follow": true }],
+      "notes": "Unverified address. Reports in USD under US GAAP; quarterly results."
+    },
+    {
+      "ticker": "WDS.AX", "issuer": "Woodside Energy Group Ltd", "schema": "resources", "fiscalYearEndMonth": 12,
+      "pages": [{ "url": "https://www.woodside.com/investors/reports-investor-briefings", "follow": true }],
+      "notes": "woodside.com returned HTTP 403 to an automated fetch on 2026-12-12, so discovery is expected to fail. Quarterly reports carry production and realised prices; save them by hand and register with --add-file."
+    },
+    {
+      "ticker": "STO.AX", "issuer": "Santos Limited", "schema": "resources", "fiscalYearEndMonth": 12,
+      "pages": [{ "url": "https://www.santos.com/investors/", "follow": true }],
+      "notes": "santos.com returned HTTP 403 to an automated fetch on 2026-12-12, so discovery is expected to fail. Register quarterly reports with --add-file."
+    },
+    {
+      "ticker": "A2M.AX", "issuer": "The a2 Milk Company Limited", "schema": "general",
+      "pages": [{ "url": "https://thea2milkcompany.com/investors/", "follow": true }],
+      "pdfHosts": ["assets-au-01.kc-usercontent.com"],
+      "notes": "Unverified address. The FY26 annual report used in filings/operating-statements.json is served from assets-au-01.kc-usercontent.com."
+    },
+    {
+      "ticker": "AMC.AX", "issuer": "Amcor plc", "schema": "general",
+      "pages": [{ "url": "https://www.amcor.com/investors/financial-information", "follow": true }],
+      "notes": "Unverified address. Reports in USD."
+    },
+    {
+      "ticker": "BXB.AX", "issuer": "Brambles Limited", "schema": "general",
+      "pages": [{ "url": "https://www.brambles.com/investors", "follow": true }],
+      "notes": "Unverified address. PDFs live under /Content/cms/… (see filings/annual.json). Reports in USD."
+    },
+    {
+      "ticker": "CKF.AX", "issuer": "Collins Foods Limited", "schema": "general", "fiscalYearEndMonth": 4,
+      "pages": [{ "url": "https://www.collinsfoods.com/investor-centre/", "follow": true }],
+      "notes": "Unverified address. Fiscal year ends late April / early May (52/53 weeks)."
+    },
+    {
+      "ticker": "CSL.AX", "issuer": "CSL Limited", "schema": "general",
+      "pages": [{ "url": "https://investors.csl.com/investors/financial-results-and-information/", "follow": true }],
+      "notes": "Unverified address. Reports in USD."
+    },
+    {
+      "ticker": "DMP.AX", "issuer": "Domino's Pizza Enterprises Ltd", "schema": "general",
+      "pages": [{ "url": "https://investors.dominos.com.au/", "follow": true }],
+      "notes": "Unverified address."
+    },
+    {
+      "ticker": "EBO.AX", "issuer": "EBOS Group Limited", "schema": "general",
+      "pages": [{ "url": "https://www.ebosgroup.com/investors/", "follow": true }],
+      "notes": "Unverified address."
+    },
+    {
+      "ticker": "EDV.AX", "issuer": "Endeavour Group Limited", "schema": "general",
+      "pages": [{ "url": "https://www.endeavourgroup.com.au/investors/results-and-reports", "follow": true }],
+      "notes": "Unverified address."
+    },
+    {
+      "ticker": "GNG.AX", "issuer": "GR Engineering Services Limited", "schema": "general",
+      "pages": [{ "url": "https://www.gres.com.au/investors/", "follow": true }],
+      "notes": "Unverified address."
+    },
+    {
+      "ticker": "ING.AX", "issuer": "Inghams Group Limited", "schema": "general",
+      "pages": [{ "url": "https://investors.inghams.com.au/", "follow": true }],
+      "pdfHosts": ["wcsecure.weblink.com.au"],
+      "notes": "Unverified address. Reports are hosted on the Weblink IR platform (wcsecure.weblink.com.au/pdf/ING/…), as in filings/annual.json."
+    },
+    {
+      "ticker": "JHX.AX", "issuer": "James Hardie Industries plc", "schema": "general", "fiscalYearEndMonth": 3,
+      "pages": [{ "url": "https://ir.jameshardie.com.au/financial-information/financial-results", "follow": true }],
+      "notes": "Unverified address. Fiscal year ends 31 March; reports in USD."
+    },
+    {
+      "ticker": "ORA.AX", "issuer": "Orora Limited", "schema": "general",
+      "pages": [{ "url": "https://www.ororagroup.com/investors/", "follow": true }],
+      "notes": "Unverified address."
+    },
+    {
+      "ticker": "RDX.AX", "issuer": "Redox Limited", "schema": "general",
+      "pages": [{ "url": "https://www.redox.com/investors/", "follow": true }],
+      "notes": "Unverified address."
+    },
+    {
+      "ticker": "SKC.AX", "issuer": "SkyCity Entertainment Group Limited", "schema": "general",
+      "pages": [{ "url": "https://skycityentertainmentgroup.com/investor-centre/", "follow": true }],
+      "notes": "Unverified address. Reports in NZD."
+    },
+    {
+      "ticker": "SPK.AX", "issuer": "Spark New Zealand Limited", "schema": "general",
+      "pages": [{ "url": "https://investors.sparknz.co.nz/", "follow": true }],
+      "notes": "Unverified address. Reports in NZD."
+    },
+    {
+      "ticker": "TLS.AX", "issuer": "Telstra Group Limited", "schema": "general",
+      "pages": [{ "url": "https://www.telstra.com.au/aboutus/investors/financial-information", "follow": true }],
+      "notes": "Unverified address."
+    }
+  ]
+}
