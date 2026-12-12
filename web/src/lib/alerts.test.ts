@@ -14,6 +14,7 @@ import {
 } from "./verified-report";
 import type { ValuationModel } from "./valuation/store";
 import type { MaterialChange } from "./report-history";
+import { describeAlert } from "./alert-messages";
 
 let sqlite: Database.Database;
 let db: ReturnType<typeof drizzle<typeof schema>>;
@@ -280,11 +281,29 @@ describe("in-app notifications", () => {
   });
 
   it("tracks each instrument separately and skips names with alerts switched off", async () => {
-    await checkAlerts([at("buy"), at("sell", 14, { ticker: "GOLD" }), at("buy", 6, { ticker: "OFF.AX", alertEnabled: false })]);
-    await checkAlerts([at("buy"), at("hold", 10, { ticker: "GOLD" })]);
+    await checkAlerts([at("buy"), at("sell", 14, { ticker: "COPPER" }), at("buy", 6, { ticker: "OFF.AX", alertEnabled: false })]);
+    await checkAlerts([at("buy"), at("hold", 10, { ticker: "COPPER" })]);
     expect(log().map(e => [e.ticker, e.alertType, e.detail])).toEqual([
-      ["CSL.AX", "buy_zone", null], ["GOLD", "sell_zone", null], ["GOLD", "zone_exit", "sell"],
+      ["CSL.AX", "buy_zone", null], ["COPPER", "sell_zone", null], ["COPPER", "zone_exit", "sell"],
     ]);
+  });
+
+  it("never records a sell-zone entry or exit for gold or silver", async () => {
+    // A sell entry logged before the monetary-metal sell level was withdrawn.
+    db.insert(schema.alertLog).values({ ticker: "SILVER", alertType: "sell_zone", triggerPrice: 90, targetPrice: 80, triggeredAt: sqliteTimestamp() }).run();
+    await checkAlerts([at("hold", 85, { ticker: "SILVER", sellAbove: null }), at("sell", 9000, { ticker: "GOLD" })]);
+    expect(log().map(e => [e.ticker, e.alertType])).toEqual([["SILVER", "sell_zone"]]);
+    // A real buy-zone move is still recorded.
+    await checkAlerts([at("buy", 50, { ticker: "SILVER", buyBelow: 60, sellAbove: null })]);
+    expect(log().map(e => [e.ticker, e.alertType])).toEqual([["SILVER", "sell_zone"], ["SILVER", "buy_zone"]]);
+  });
+
+  it("words a zone exit whose threshold has been withdrawn", () => {
+    const exit = { alertType: "zone_exit", triggerPrice: 85.5, targetPrice: null, marginOfSafety: null, detail: "sell" };
+    expect(describeAlert(exit)).toBe("Price A$85.50. The sell threshold has been withdrawn, so this is no longer counted as in the sell zone.");
+    expect(describeAlert(exit)).not.toContain("—");
+    expect(describeAlert({ ...exit, targetPrice: 80 })).toBe("Price A$85.50 moved back below the sell threshold of A$80.00. It is no longer in the sell zone.");
+    expect(describeAlert({ ...exit, detail: "buy", targetPrice: 70 })).toMatch(/moved back above the buy threshold of A\$70\.00/);
   });
 
   const change = (kind: MaterialChange["kind"]): MaterialChange => ({
@@ -310,7 +329,7 @@ describe("in-app notifications", () => {
   });
 
   it("serves the inbox with unread counts, mark-read and dismiss", async () => {
-    await checkAlerts([at("buy"), at("sell", 14, { ticker: "GOLD" })]);
+    await checkAlerts([at("buy"), at("sell", 14, { ticker: "COPPER" })]);
     recordMaterialChanges(db, "OIL", [change("fv_change")]);
     expect(unreadAlertCount()).toBe(3);
     const [first, second, third] = getAlertLog();

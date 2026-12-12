@@ -10,6 +10,7 @@ import PriceRangeChart from "@/components/PriceRangeChart";
 import Link from "next/link";
 
 import type { ResearchAlert } from "@/lib/research-alerts";
+import { responseError } from "@/lib/response-error";
 
 type Pick = {
   id: number;
@@ -58,6 +59,7 @@ export default function ActionAlertsPage() {
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [picksLoading, setPicksLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
   const [form, setForm] = useState({
     ticker: "", companyName: "", entryPrice: "", targetPrice: "",
     thesis: "", moatType: "", status: "watching",
@@ -98,15 +100,24 @@ export default function ActionAlertsPage() {
 
   async function handleAdd(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    await fetch("/api/picks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        entryPrice: form.entryPrice ? parseFloat(form.entryPrice) : null,
-        targetPrice: form.targetPrice ? parseFloat(form.targetPrice) : null,
-      }),
-    });
+    setAddError(null);
+    let failure: string | null;
+    try {
+      const res = await fetch("/api/picks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          entryPrice: form.entryPrice ? parseFloat(form.entryPrice) : null,
+          targetPrice: form.targetPrice ? parseFloat(form.targetPrice) : null,
+        }),
+      });
+      failure = await responseError(res, "add this pick");
+    } catch {
+      failure = "Could not reach the server to add this pick.";
+    }
+    // Keep the form open with what was typed, so it can be corrected.
+    if (failure) { setAddError(failure); return; }
     setForm({ ticker: "", companyName: "", entryPrice: "", targetPrice: "", thesis: "", moatType: "", status: "watching" });
     setShowAdd(false);
     loadPicks();
@@ -320,7 +331,8 @@ export default function ActionAlertsPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="col-span-full">
+                <div className="col-span-full space-y-2">
+                  {addError && <p role="alert" className="text-sm text-red-400">{addError}</p>}
                   <Button type="submit" className="bg-zinc-700 hover:bg-zinc-600 text-zinc-100">Save Pick</Button>
                 </div>
               </form>

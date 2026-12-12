@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { AlertLogEntry } from "@/lib/alerts";
+import { describeAlert } from "@/lib/alert-messages";
 
 // The nav listens for this event to refresh its unread badge (components/Nav.tsx).
 const INBOX_CHANGED_EVENT = "alert-inbox-changed";
@@ -16,28 +17,9 @@ const kinds: Record<string, { label: string; badge: string; border: string }> = 
   verdict_change: { label: "Verdict changed", badge: "bg-amber-900 text-amber-300", border: "border-amber-900" },
 };
 
-const money = (v: number | null) => v == null ? "—" : `A$${v.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 // Stored as UTC in SQLite's "YYYY-MM-DD HH:MM:SS" format.
 const when = (s: string | null) => s ? new Date(s.replace(" ", "T") + "Z").toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "—";
-
-function describe(e: AlertLogEntry): string {
-  switch (e.alertType) {
-    case "buy_zone":
-      return `Price ${money(e.triggerPrice)} is at or below the buy threshold of ${money(e.targetPrice)}` +
-        (e.marginOfSafety != null ? `, a ${e.marginOfSafety.toFixed(1)}% discount to fair value.` : ".");
-    case "sell_zone":
-      return `Price ${money(e.triggerPrice)} is at or above the sell threshold of ${money(e.targetPrice)}.`;
-    case "zone_exit":
-      return `Price ${money(e.triggerPrice)} moved back ${e.detail === "sell" ? "below the sell" : "above the buy"} threshold of ${money(e.targetPrice)}. It is no longer in the ${e.detail === "sell" ? "sell" : "buy"} zone.`;
-    case "fv_change":
-      return `Fair value moved from ${money(e.targetPrice)} to ${money(e.triggerPrice)}` +
-        (e.marginOfSafety != null ? ` (${e.marginOfSafety >= 0 ? "+" : ""}${e.marginOfSafety.toFixed(1)}%).` : ".");
-    case "verdict_change":
-      return (e.detail ?? "The report verdict changed") + (e.triggerPrice != null ? `. Fair value is now ${money(e.triggerPrice)}.` : ".");
-    default:
-      return e.detail ?? "Alert recorded.";
-  }
-}
+const describe = describeAlert;
 
 export default function InboxPage() {
   const [entries, setEntries] = useState<AlertLogEntry[]>([]);

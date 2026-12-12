@@ -1,7 +1,7 @@
 import { getDb } from "@/db";
 import { alertLog } from "@/db/schema";
 import { eq, and, gte, desc, inArray, or, isNull, sql } from "drizzle-orm";
-import { getResearchAlerts, type ResearchAlert } from "./research-alerts";
+import { getResearchAlerts, isMonetaryMetal, type ResearchAlert } from "./research-alerts";
 import { marginOfSafetyPct } from "./mos";
 import type { MaterialChange } from "./report-history";
 
@@ -90,11 +90,17 @@ export async function checkAlerts(snapshot?: ResearchAlert[]): Promise<Alert[]> 
       const last = lastZoneEvent(tx, r.ticker);
       const state = last === "buy_zone" ? "buy" : last === "sell_zone" ? "sell" : "hold";
       const base = { ticker: r.ticker, triggerPrice: r.currentPrice, confidence: r.thresholdConfidence, triggeredAt: sqliteTimestamp() };
+      // Gold and silver have no sell level (monetary thesis): never log entering or
+      // leaving a sell zone for them, including one recorded before the level was withdrawn.
+      const noSellSignal = isMonetaryMetal(r.ticker);
       if (r.zone === "hold") {
-        if (state !== "hold") tx.insert(alertLog).values({ ...base, alertType: "zone_exit", detail: state,
-          targetPrice: state === "buy" ? r.buyBelow : r.sellAbove }).run();
+        if (state === "buy" || (state === "sell" && !noSellSignal)) {
+          tx.insert(alertLog).values({ ...base, alertType: "zone_exit", detail: state,
+            targetPrice: state === "buy" ? r.buyBelow : r.sellAbove }).run();
+        }
         continue;
       }
+      if (r.zone === "sell" && noSellSignal) continue;
       const targetPrice = r.zone === "buy" ? r.buyBelow : r.sellAbove;
       if (targetPrice == null) continue;
       const alert: Alert = {

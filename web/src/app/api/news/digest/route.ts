@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
-import { getPortfolioNewsDigest, buildNewsDigest } from "@/lib/news-intel";
+import { getPortfolioNewsDigest, buildNewsDigest, getNewsHealth } from "@/lib/news-intel";
 import { classifierAvailable } from "@/lib/ai/classifier";
+
+/** Unrated headlines and the last classifier error, for the dashboard warning. */
+function health() {
+  try {
+    const { unclassified, classifierError } = getNewsHealth(0);
+    return { unclassified, classifierError };
+  } catch {
+    return null;
+  }
+}
 
 export const dynamic = "force-dynamic";
 // Refresh fans out across every holding (Firecrawl) + one batched CLI classify call.
@@ -11,6 +21,7 @@ export async function GET() {
   return NextResponse.json({
     groups: getPortfolioNewsDigest(),
     classifierAvailable: classifierAvailable(),
+    health: health(),
   });
 }
 
@@ -24,5 +35,6 @@ export async function POST() {
     results: run.results,
     groups: getPortfolioNewsDigest(),
     classifierAvailable: classifierAvailable(),
+    health: health(),
   });
 }

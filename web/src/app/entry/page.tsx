@@ -5,6 +5,8 @@ import { listReports, readReport } from "@/lib/report-store";
 import { getResearchAlerts, type ResearchAlert } from "@/lib/research-alerts";
 import { buildEntryRows, morningstarView, type ReportRef } from "@/lib/screener/entry";
 import { getObservedQuote } from "@/lib/yahoo-finance";
+import { getDb } from "@/db";
+import { reportThresholdLookup } from "@/lib/screener/report-thresholds";
 import EntryTable from "./EntryTable";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +36,10 @@ export default async function EntryPage() {
   try { alerts = await getResearchAlerts(); }
   catch (err) { alertsError = err instanceof Error ? err.message : String(err); }
 
-  const rows = await buildEntryRows({ reports, alerts, amounts: reportAmounts, livePrice, today: now });
+  const rows = await buildEntryRows({
+    reports, alerts, amounts: reportAmounts, livePrice, today: now,
+    threshold: reportThresholdLookup(getDb()),
+  });
   const morningstar = morningstarView(getAllLatestMorningstar(), now);
   const atEntry = rows.filter(r => r.fallToEntryPct != null && r.fallToEntryPct <= 0).length;
 

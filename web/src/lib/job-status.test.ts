@@ -96,6 +96,35 @@ describe("evaluateJob", () => {
     expect(late.expectedBy).toBe(local(9, 7).toISOString());
   });
 
+  it("calls a days-old run overdue even while the latest slot is inside its grace period", () => {
+    // 13:30 slot was 30 minutes ago (inside 90-minute grace), but the last run finished days earlier.
+    const old = evaluateJob(research, finished(local(5, 7, 40)), local(9, 14, 0));
+    expect(old.state).toBe("overdue");
+    expect(old.problem).toMatch(/last ran 4 days ago/);
+    expect(evaluateJob(news, finished(local(6, 7, 5)), local(9, 7, 30)).state).toBe("overdue");
+    // A run that finished after the previous slot's deadline is still fine.
+    expect(evaluateJob(research, finished(local(9, 7, 50)), local(9, 14, 0)).state).toBe("ok");
+  });
+
+  it("judges by the last finished run, not the latest write", () => {
+    const abandoned: JobStatusFile = { startedAt: local(5, 7, 0).toISOString(), updatedAt: local(9, 6, 0).toISOString(), finishedAt: local(5, 7, 20).toISOString(), running: null };
+    expect(evaluateJob(news, abandoned, local(9, 12)).state).toBe("overdue");
+  });
+
+  it("says a hand-run job is not scheduled when launchd does not have it", () => {
+    const health = evaluateJob(news, finished(local(6, 7, 5)), local(9, 12), false);
+    expect(health.state).toBe("unscheduled");
+    expect(health.problem).toBe("News is not scheduled and last ran 3 days ago, so news for holdings and the watchlist only change when you refresh by hand");
+    // A recent hand run with no schedule is not a problem yet.
+    expect(evaluateJob(news, finished(local(9, 7, 5)), local(9, 12), false).state).toBe("ok");
+  });
+
+  it("words the never-run message for every job", () => {
+    for (const job of JOBS) {
+      expect(evaluateJob(job, null, local(9, 12)).problem).toBe(`${job.title} has never run, so nothing refreshes ${job.covers} unless you run it by hand`);
+    }
+  });
+
   it("says how long ago an abandoned schedule last ran", () => {
     expect(evaluateJob(data, finished(local(1, 6, 35)), local(9, 12)).problem).toMatch(/last ran 8 days ago/);
   });
@@ -189,5 +218,22 @@ describe("status files", () => {
     expect(getJobHealth(local(9, 12), root).every((job) => job.state === "never")).toBe(true);
     writeFileSync(path.join(root, "scripts", "screen-universe.ts"), "");
     expect(getJobHealth(local(9, 12), root).map((job) => job.key)).toEqual(["research", "app", "news", "screen"]);
+  });
+
+  it("checks whether each job's plist is installed", () => {
+    const agents = path.join(root, "LaunchAgents");
+    expect(getJobHealth(local(9, 12), root, agents).every((job) => job.scheduleInstalled === null)).toBe(true);
+    mkdirSync(agents);
+    writeFileSync(path.join(agents, "com.stockpicker.news.plist"), "");
+    const byKey = Object.fromEntries(getJobHealth(local(9, 12), root, agents).map((job) => [job.key, job.scheduleInstalled]));
+    expect(byKey).toEqual({ research: false, app: false, news: true });
+  });
+
+  it("shows a hand-run universe screen once its script writes status", () => {
+    writeFileSync(path.join(root, "scripts", "screen-universe.ts"), "");
+    writeJobStatus("screen", { startedAt: local(9, 10).toISOString(), finishedAt: local(9, 10, 5).toISOString(), running: null, fatal: null, results: {} }, root);
+    const screen = getJobHealth(local(9, 12), root).find((job) => job.key === "screen")!;
+    expect(screen.state).not.toBe("never");
+    expect(screen.lastFinished).toBe(local(9, 10, 5).toISOString());
   });
 });

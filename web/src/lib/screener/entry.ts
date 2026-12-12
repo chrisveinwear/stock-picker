@@ -11,9 +11,17 @@ import { trackedSymbol } from "../tracked-symbol";
 
 export const HOUSE_MARGIN = 0.3;
 
-export type EntryConfidence = "model threshold" | "provisional" | "legacy range" | "unchecked" | "no fair value";
+/**
+ * verified / provisional: the model's buy threshold, with or without every eligibility check passed.
+ * manual: the owner's own target. withheld: the model published no threshold, so entry is fair value less 30%.
+ */
+export type EntryConfidence = "verified" | "provisional" | "manual" | "withheld" | "legacy range" | "unchecked" | "no fair value";
+export type ThresholdConfidence = "verified" | "provisional" | "manual";
+export type EntryThreshold = { buyBelow: number | null; confidence: ThresholdConfidence | null; note: string | null; withheldReason: string | null };
 export type EntryRow = {
+  /** Shown in full, so OIL (crude oil) and OIL.AX (Optiscan) stay distinct. */
   ticker: string;
+  kind: "equity" | "commodity";
   companyName: string | null;
   verdict: string | null;
   reportDate: string | null;
@@ -23,7 +31,7 @@ export type EntryRow = {
   fairValue: number | null;
   marginOfSafetyPct: number | null;
   entryPrice: number | null;
-  entryBasis: "model threshold" | "fair value less 30%" | null;
+  entryBasis: "model threshold" | "manual target" | "fair value less 30%" | null;
   /** % the price must fall to reach entry. Zero or negative means it is already there. */
   fallToEntryPct: number | null;
   confidence: EntryConfidence;
@@ -40,10 +48,15 @@ export function daysBetween(isoDate: string | null | undefined, today: Date): nu
 
 export function entryRow(input: {
   ticker: string; companyName?: string | null; verdict?: string | null; reportDate?: string | null;
+  kind?: "equity" | "commodity";
   price: number | null; priceBasis: "live" | "report" | null;
   fairValue: number | null; fairValueBasis?: string | null;
   /** Buy threshold decided by the alerts code, if it returned one. */
   buyBelow?: number | null;
+  /** How far that threshold can be trusted; ResearchAlert.thresholdConfidence. */
+  thresholdConfidence?: ThresholdConfidence | null;
+  /** Failed eligibility checks for a provisional threshold; ResearchAlert.thresholdNote. */
+  thresholdNote?: string | null;
   thresholdWithheldReason?: string | null;
   onWatchlist: boolean; today: Date;
 }): EntryRow {
@@ -52,18 +65,26 @@ export function entryRow(input: {
   const threshold = positive(input.buyBelow) ? input.buyBelow : null;
   const entryPrice = threshold ?? (fairValue != null ? fairValue * (1 - HOUSE_MARGIN) : null);
   const withheld = input.thresholdWithheldReason?.trim() || null;
+  const kind = input.kind ?? (input.ticker.includes(".") ? "equity" : "commodity");
   const [confidence, confidenceNote]: [EntryConfidence, string | null] =
-    fairValue == null ? ["no fair value", "The report publishes no fair value in AUD."]
-    : threshold != null ? ["model threshold", "The valuation model published a buy threshold."]
-    : withheld ? ["provisional", withheld]
+    threshold != null
+      ? input.thresholdConfidence === "manual" ? ["manual", "Your own target price on the watch list."]
+      : input.thresholdConfidence === "verified" ? ["verified", "The valuation model passed every eligibility check."]
+      : ["provisional", input.thresholdNote?.trim() || "The model did not pass every eligibility check."]
+    : fairValue == null ? ["no fair value", "The report publishes no fair value in AUD."]
+    : withheld ? ["withheld", withheld]
     : input.fairValueBasis === "legacy range" ? ["legacy range", "Midpoint of an older narrative report's range, not a model value."]
-    : ["unchecked", input.onWatchlist ? "No buy threshold was returned for this report." : "Not on the watch list, so no buy threshold has been evaluated."];
+    : ["unchecked", "No buy threshold was returned for this report."];
   return {
-    ticker: input.ticker, companyName: input.companyName ?? null, verdict: input.verdict ?? null,
+    ticker: input.ticker, kind,
+    companyName: input.companyName ?? null, verdict: input.verdict ?? null,
     reportDate: input.reportDate ?? null, reportAgeDays: daysBetween(input.reportDate, input.today),
     price, priceBasis: price == null ? null : input.priceBasis,
     fairValue, marginOfSafetyPct: marginOfSafetyPct(fairValue, price),
-    entryPrice, entryBasis: entryPrice == null ? null : threshold != null ? "model threshold" : "fair value less 30%",
+    entryPrice,
+    entryBasis: entryPrice == null ? null
+      : threshold == null ? "fair value less 30%"
+      : input.thresholdConfidence === "manual" ? "manual target" : "model threshold",
     fallToEntryPct: entryPrice != null && price != null ? (1 - entryPrice / price) * 100 : null,
     confidence, confidenceNote, onWatchlist: input.onWatchlist,
   };
@@ -82,6 +103,11 @@ export async function buildEntryRows(args: {
   amounts: (fm: ReportFrontmatter, date: string) => Promise<Amounts>;
   /** Live AUD price for an equity, or null. */
   livePrice: (ticker: string) => Promise<number | null>;
+  /**
+   * Threshold decision for a report the alerts code does not cover (not on the
+   * watch list and not held). Without it such rows fall back to fair value less 30%.
+   */
+  threshold?: (ticker: string, fm: ReportFrontmatter) => EntryThreshold | null;
   today: Date;
 }): Promise<EntryRow[]> {
   const alerts = new Map(args.alerts.map(a => [a.ticker, a]));
@@ -90,23 +116,37 @@ export async function buildEntryRows(args: {
     if (trackedSymbol(ticker) !== ticker) return null;
     if (!ticker.includes(".") && !fm.commodity && tickers.has(`${ticker}.AX`)) return null;
     const alert = alerts.get(ticker);
+    const kind = fm.commodity ? "commodity" as const : "equity" as const;
+    const decided: EntryThreshold | null = alert
+      ? { buyBelow: alert.buyBelow, confidence: alert.thresholdConfidence, note: alert.thresholdNote, withheldReason: alert.thresholdWithheldReason }
+      : args.threshold?.(ticker, fm) ?? null;
     const base = {
-      ticker, companyName: alert?.companyName ?? fm.companyName ?? fm.company ?? null,
+      ticker, kind,
+      companyName: alert?.companyName ?? fm.companyName ?? fm.company ?? (fm.commodity ? commodityName(String(fm.commodity)) : null),
       verdict: fm.verdict ?? alert?.verdict ?? null, reportDate: fm.reportDate ?? fm.date ?? date,
-      thresholdWithheldReason: alert?.thresholdWithheldReason ??
+      buyBelow: decided?.buyBelow ?? null,
+      thresholdConfidence: decided?.confidence ?? null,
+      thresholdNote: decided?.note ?? null,
+      thresholdWithheldReason: decided?.withheldReason ??
         (typeof fm.thresholdWithheldReason === "string" ? fm.thresholdWithheldReason : null),
       onWatchlist: !!alert, today: args.today,
     };
     if (alert?.source === "research" && alert.fairValue != null) {
       return entryRow({ ...base, price: alert.currentPrice, priceBasis: "live", fairValue: alert.fairValue,
-        fairValueBasis: alert.fairValueBasis, buyBelow: alert.buyBelow });
+        fairValueBasis: alert.fairValueBasis });
     }
     const amounts = await args.amounts(fm, date);
     const live = alert?.currentPrice ?? (fm.commodity ? null : await args.livePrice(ticker));
     return entryRow({ ...base, price: live ?? amounts.spot, priceBasis: live != null ? "live" : "report",
-      fairValue: amounts.fairValue, fairValueBasis: amounts.fairValueBasis, buyBelow: alert?.buyBelow ?? null });
+      fairValue: amounts.fairValue, fairValueBasis: amounts.fairValueBasis });
   }));
   return rows.filter((r): r is EntryRow => r != null).sort(byNearestEntry);
+}
+
+/** "oil" → "Oil (physical commodity)". */
+export function commodityName(commodity: string): string {
+  const name = commodity.trim().replace(/[-_]/g, " ");
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} (physical commodity)`;
 }
 
 /** Nearest to entry first; rows with no distance last. */
