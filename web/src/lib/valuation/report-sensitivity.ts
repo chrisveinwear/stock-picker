@@ -1,6 +1,7 @@
 import type { ValuationResult } from "./index";
 import { MODEL_TEMPLATE } from "./model-template";
 import { fmtPct } from "../report-format";
+import { SECTOR_MODEL_VERSION_LIST } from "./sector-versions";
 
 // The archived v2 policy belongs to that model version, even if the live policy changes.
 export const ARCHIVED_V2_SWING_LIMIT = 15;
@@ -11,15 +12,31 @@ export const sensitivityNumber = new Intl.NumberFormat("en-AU", { minimumFractio
 type Sensitivity = Pick<ValuationResult["sensitivity"], "central" | "ivLow" | "ivHigh" | "swingPct" | "lowConfidence"> &
   Partial<Pick<ValuationResult["sensitivity"], "gridLow" | "gridHigh" | "scenarioLow" | "scenarioHigh" | "scenarioSwingPct">>;
 
-export function equitySensitivityText(model: Pick<ValuationResult, "ok" | "modelVersion"> & { sensitivity: Sensitivity }, rate: number) {
+/** Model versions whose saved runs carry a sensitivity block this module can describe. */
+export const SENSITIVITY_VERSIONS: readonly string[] = ["dcf-v2", "dcf-v3", "dcf-v4", "dcf-v5", MODEL_TEMPLATE.version, ...SECTOR_MODEL_VERSION_LIST];
+
+export function equitySensitivityText(model: Pick<ValuationResult, "ok" | "modelVersion"> & { sensitivity: Sensitivity; sectorModel?: ValuationResult["sectorModel"] }, rate: number) {
   const version: string = model.modelVersion;
-  if (!["dcf-v2", "dcf-v3", "dcf-v4", "dcf-v5", MODEL_TEMPLATE.version].includes(version)) return "";
+  if (!SENSITIVITY_VERSIONS.includes(version)) return "";
   const s = model.sensitivity;
-  const heading = "### DCF sensitivity";
+  const sector = SECTOR_MODEL_VERSION_LIST.includes(version);
+  const heading = sector ? "### Valuation sensitivity" : "### DCF sensitivity";
+  const label = sector ? "value" : "DCF";
   if (!model.ok || !Number.isFinite(rate) || rate <= 0 || !s || ![s.central, s.ivLow, s.ivHigh, s.swingPct].every(Number.isFinite) || s.central <= 0) {
-    return heading + "\n\nA supported DCF sensitivity range is unavailable for this run.";
+    return heading + `\n\nA supported ${sector ? "valuation" : "DCF"} sensitivity range is unavailable for this run.`;
   }
   const price = (value: number) => `A$${sensitivityNumber.format(value * rate)}`;
+  if (sector) {
+    const method = model.sectorModel?.method ?? "sector model";
+    const lines = [
+      heading,
+      `Base ${method.charAt(0).toLowerCase() + method.slice(1)} **${price(s.central)} per share**. Across nine cost-of-equity and long-run growth combinations (±1 point and ±0.5 point) the value runs from **${price(s.ivLow)} to ${price(s.ivHigh)} per share**.`,
+      `That range is **${fmtPct(s.swingPct)}** of the base ${label}. The sensitivity limit for alerts is **${fmtPct(MODEL_TEMPLATE.sensitivity.lowConfidenceSwingPct)}**.`,
+    ];
+    if ([s.scenarioLow, s.scenarioHigh, s.scenarioSwingPct].every(Number.isFinite) && s.scenarioHigh! > 0) lines.push(
+      `Separately, the bear and bull cases at the base cost of equity run from **${price(s.scenarioLow!)} to ${price(s.scenarioHigh!)} per share** (${fmtPct(s.scenarioSwingPct!)} of the base ${label}). ${model.sectorModel?.scenarios.basis ?? ""}. They do not count toward the limit.`);
+    return lines.join("\n\n");
+  }
   if (version === MODEL_TEMPLATE.version) {
     // From dcf-v6 the limit applies to the rate grid alone. Operating scenarios are a separate line.
     const lines = [

@@ -306,9 +306,13 @@ describe("valueEquitySnapshot", () => {
     expect(losses.ok).toBe(false);
     expect(losses.codeFairValue).toBe(0);
     expect(losses.eligibility.eligible).toBe(false);
-    const bank = value(steady(), { fundamentals: { ...snapshot(steady()).fundamentals!, sector: "Financial Services", industry: "Banks - Diversified" } });
-    expect(bank.eligibility.reasons).toContain("Financial institutions require distributable-capital or residual-income valuation.");
-    expect(bank.ok).toBe(false);
+    // Banks and insurers now have a sector model; other financials still abstain.
+    const broker = value(steady(), { fundamentals: { ...snapshot(steady()).fundamentals!, sector: "Financial Services", industry: "Capital Markets" } });
+    expect(broker.eligibility.reasons).toContain("Financial institutions require distributable-capital or residual-income valuation.");
+    expect(broker.ok).toBe(false);
+    const miner = value(steady(), { fundamentals: { ...snapshot(steady()).fundamentals!, sector: "Basic Materials", industry: "Gold" } });
+    expect(miner.ok).toBe(false);
+    expect(miner.eligibility.notes.join(" ")).toMatch(/incentive price/);
     const unknown = value(steady(), { fundamentals: { ...snapshot(steady()).fundamentals!, sector: null, industry: null } });
     expect(unknown.eligibility.reasons).toContain("Sector classification unavailable for this snapshot.");
   });

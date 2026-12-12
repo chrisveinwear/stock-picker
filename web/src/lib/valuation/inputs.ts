@@ -43,6 +43,8 @@ export type ValuationInputs = {
   history: FinancialYear[]; cashFlowBridge: CashFlowYear[]; eligibilityReasons: string[];
   /** Confidence notes that do not withhold a result. */
   advisoryNotes: string[];
+  /** The eligibility reasons that concern only the equity cash-flow base (a subset of eligibilityReasons). */
+  cashBasisReasons: string[];
   /** True when the cash base is net of lease payments, so cash above earnings may be credited. */
   cashLeaseAdjusted: boolean;
   betaBasis: { raw: number | null; adjusted: number | null; weight: number | null; basis: "regression" | "provider" | "fallback" };
@@ -379,29 +381,35 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
   const baseBasis = `Median signed ${basis ?? "unavailable cash flow"}${leaseText} across ${cashBaseDates.join(", ") || "no usable years"}`;
   const advisory = new Set<string>();
   const cashLeaseAdjusted = !!leaseBasis;
-  if (basis === "filed consolidated cash flow") reasons.add("Consolidated cash flow includes other owners. Common-holder cash attribution requires reconciliation.");
+  // Blockers that concern only the equity cash-flow base. Sector models that value a bank on book
+  // and earnings, or a trust on its own cash measure, set these aside; the operating DCF does not.
+  const cashReasons = new Set<string>();
+  const cashReason = (reason: string) => { reasons.add(reason); cashReasons.add(reason); };
+  if (basis === "filed consolidated cash flow") cashReason("Consolidated cash flow includes other owners. Common-holder cash attribution requires reconciliation.");
   // Advisory: only issuers with a hand-entered eight-field bridge have one, so it cannot be a gate.
   if (basis != null && basis !== "filed equity cash flow" && basis !== "filed consolidated cash flow") advisory.add(cashLeaseAdjusted
     ? "No full filed equity cash-flow bridge for the latest annual period. The cash base is operating cash less capex and lease payments; acquisitions, disposals and financing-classified interest are not reconciled."
     : "No filed lease or equity cash-flow bridge for the latest annual period. Operating cash less capex excludes lease principal, so cash above reported earnings is not credited.");
-  if (chosen.length < 2) reasons.add("Fewer than two comparable annual cash-flow observations.");
+  if (chosen.length < 2) cashReason("Fewer than two comparable annual cash-flow observations.");
   for (let i=1; i<chosen.length; i++) {
     const interval = (Date.parse(chosen[i].date)-Date.parse(chosen[i-1].date))/DAY;
-    if (interval < 300 || interval > 430) reasons.add("Historical cash-flow periods are nonconsecutive or have different lengths.");
+    if (interval < 300 || interval > 430) cashReason("Historical cash-flow periods are nonconsecutive or have different lengths.");
   }
   if (chosen.some(y => (y.cashFlow ?? 0) < 0) && chosen.some(y => (y.cashFlow ?? 0) > 0)) {
-    reasons.add("Cash available to equity changes sign across the selected periods. A recovery or financing scenario requires review.");
+    cashReason("Cash available to equity changes sign across the selected periods. A recovery or financing scenario requires review.");
   }
-  if (!(baseOwnerEarnings>0)) reasons.add("Signed historical cash-flow base is zero, negative or unavailable.");
+  if (!(baseOwnerEarnings>0)) cashReason("Signed historical cash-flow base is zero, negative or unavailable.");
   const freshPrice = isRecentMarketPrice(price,f?.priceAsOf,Date.parse(s.asOf));
   if (!freshPrice) reasons.add("Recent, timestamped market price unavailable.");
-  if (!recent || latestBridge?.cashFlow == null) reasons.add("Recent annual statements with a usable historical cash basis are unavailable.");
+  const staleStatements = "Recent annual statements with a usable historical cash basis are unavailable.";
+  if (!recent) reasons.add(staleStatements);
+  else if (latestBridge?.cashFlow == null) cashReason(staleStatements);
   if (shares == null || shares<=0) reasons.add("Positive ordinary share count unavailable.");
   const conflictingShares = !!(price && shares && finite(f?.marketCap) && f.marketCap>0 && Math.abs(price*shares/f.marketCap-1)>0.05);
   if (conflictingShares) {
     reasons.add("Reported market capitalisation differs from price times outstanding shares by more than 5%.");
   }
-  if (revenueTTM != null && baseOwnerEarnings>revenueTTM) reasons.add("Normalised cash exceeds reported revenue.");
+  if (revenueTTM != null && baseOwnerEarnings>revenueTTM) cashReason("Normalised cash exceeds reported revenue.");
   if (netDebt != null && finite(f?.marketCap) && netDebt > 0.6*f.marketCap) warnings.push("High net debt relative to equity market capitalisation.");
   record("returnOnEquityPct",num(f?.returnOnEquityPct),"Yahoo Finance financial data",s.asOf);
   record("profitMarginsPct",num(f?.profitMarginsPct),"Yahoo Finance financial data",s.asOf);
@@ -418,7 +426,7 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
     epsTrailing:trailing.value,epsForward:forward.value,analystTargetMean:num(f?.targetMeanPrice),
     returnOnEquityPct:num(f?.returnOnEquityPct),profitMarginsPct:num(f?.profitMarginsPct),marketCap:num(f?.marketCap),
     history,cashFlowBridge,provenance,warnings:[...new Set([...warnings,...reasons,...advisory])], eligibilityReasons:[...reasons],
-    advisoryNotes:[...advisory],cashLeaseAdjusted,betaBasis,
+    advisoryNotes:[...advisory],cashBasisReasons:[...cashReasons],cashLeaseAdjusted,betaBasis,
     ok: !!(freshPrice && recent && shares && shares>0 && !conflictingShares && baseOwnerEarnings>0),
   };
 }
