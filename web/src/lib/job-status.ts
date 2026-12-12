@@ -69,6 +69,15 @@ export const JOBS: JobDef[] = [
     script: "scripts/screen-universe.ts", log: "scripts/screen-universe.log",
     schedule: [at(3, 0)], graceMinutes: 120, stallMinutes: 60, optional: true,
   },
+  // Company reports from investor centres. Runs daily; the script itself only checks tickers
+  // that are due (daily in reporting season, weekly otherwise). A page that cannot be read or
+  // lists no reports fails that ticker here.
+  {
+    key: "filings", label: "com.stockpicker.filings", title: "Company reports",
+    covers: "figures read from company reports",
+    script: "scripts/refresh-filings.ts", log: "scripts/refresh-filings.log",
+    schedule: [at(4, 15)], graceMinutes: 180, stallMinutes: 90, optional: true,
+  },
 ];
 
 export type JobStatusFile = {

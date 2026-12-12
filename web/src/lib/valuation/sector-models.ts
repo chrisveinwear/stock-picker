@@ -23,6 +23,7 @@ import type { SectorModelKind } from "./sector-route";
 import type { ValuationResult } from "./index";
 
 import { SECTOR_MODEL_VERSIONS } from "./sector-versions";
+import { sectorFilingChecks } from "../filings/sector-checks";
 export { SECTOR_MODEL_VERSIONS, SECTOR_MODEL_VERSION_LIST } from "./sector-versions";
 
 /** Sustainable return on equity is capped here: few banks or insurers hold more than this through a cycle. */
@@ -359,6 +360,11 @@ export function valueSectorSnapshot(route: { model: SectorModelKind; basis: stri
   const built = MODELS[route.model](ctx);
   for (const r of built.reasons) reasons.add(r);
   for (const n of built.notes) notes.add(n);
+  // Confirmed figures from the company's own reports: notes and cross-checks only, never inputs.
+  const filed = sectorFilingChecks(route.model, snapshot.filingFacts, { priceCurrency: inputs.priceCurrency, asOf: snapshot.asOf,
+    book, cashDriver: route.model === "reit" ? built.detail.driver.value : null, fair: built.fair });
+  for (const n of filed.notes) notes.add(n);
+  built.detail.crossChecks.push(...filed.crossChecks);
   const g = built.detail.growth;
   if (g !== a.terminalGrowth.value) a.terminalGrowth = derived(g, "Growth limited to what retained earnings can fund at the sustainable return on equity");
   if (route.model === "bank" || route.model === "insurer") {

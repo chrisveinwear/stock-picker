@@ -25,6 +25,7 @@ Next.js server does not need to be running.
 | `com.stockpicker.screen` | 03:00 | Nightly universe screen. **Slot:** skipped by the installer until `scripts/screen-universe.ts` exists; re-run the installer once it does |
 | `com.stockpicker.data` | 06:30, 18:30 | Both Sharesight portfolios, quote caches and price alerts |
 | `com.stockpicker.news` | 07:00 | News for holdings, the watchlist and open picks |
+| `com.stockpicker.filings` | 04:15 | Company reports from investor centres (`data/filings-sources.json`): downloads new PDFs, reads figures with quotes, flags disagreements with Yahoo. Only tickers that are due are checked (daily in reporting season, weekly otherwise). Review on `/filings`. Installed by the next installer run |
 
 The schedule lives in two places that a test keeps in step: the plist templates
 here (what launchd runs) and `JOBS` in `src/lib/job-status.ts` (what the app

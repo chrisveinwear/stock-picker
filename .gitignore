@@ -30,6 +30,8 @@ web/data/sharesight-tokens.json
 web/data/sharesight-tokens.json.*.tmp
 web/data/*-refresh-status.json*
 web/data/refresh-jobs.lock
+# Downloaded company reports and the page cache (re-downloadable; owner data)
+web/data/filings/
 .asx-mcp
 CommSec*.csv
 *.csv

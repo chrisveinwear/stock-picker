@@ -15,7 +15,7 @@
  */
 
 export type Transport = "claude-cli" | "openrouter" | "opencode-cli" | "opencode-http" | "ollama";
-export type Role = "reportWriter" | "commentary" | "goldThesis" | "newsClassifier";
+export type Role = "reportWriter" | "commentary" | "goldThesis" | "newsClassifier" | "filingsExtractor";
 
 export type ModelProfile = {
   id: string;
@@ -51,6 +51,8 @@ export const PROFILES: Record<string, ModelProfile> = {
 export const LADDERS: Record<Role, string[]> = {
   reportWriter: ["claude-cli-default", "nemotron-ultra-free"],
   newsClassifier: ["claude-haiku"],
+  // Reading figures out of reports: every value is checked against its quoted line afterwards.
+  filingsExtractor: ["claude-cli-default"],
   commentary: [],
   goldThesis: [],
 };

@@ -213,7 +213,7 @@ describe("status files", () => {
 
   it("watches the screen job only once its script exists", () => {
     const optional = JOBS.filter((job: JobDef) => job.optional).map((job) => job.key);
-    expect(optional).toEqual(["screen"]);
+    expect(optional).toEqual(["screen", "filings"]);
     expect(getJobHealth(local(9, 12), root).map((job) => job.key)).toEqual(["research", "app", "news"]);
     expect(getJobHealth(local(9, 12), root).every((job) => job.state === "never")).toBe(true);
     writeFileSync(path.join(root, "scripts", "screen-universe.ts"), "");

@@ -75,7 +75,7 @@ function savedYear(snapshot: SavedHistory, date: string): FilledYear | undefined
     snapshot.history.find(y => y.filing && apart(y.date, date) <= FISCAL_DATE_TOLERANCE_DAYS);
 }
 /** A value the snapshot took from a filing is not provider data. */
-const filed = (old: FilledYear, key: StatementMetric) => !!old.filing?.fields.includes(key);
+const filed = (old: FilledYear, key: StatementMetric) => !!old.filing?.fields.includes(key) || !!old.filingFacts?.[key];
 
 export function fillClosedYears(history: FinancialYear[], saved: SavedHistory[]): { history: FilledYear[]; notes: string[] } {
   const filled = new Map<string, { fields: Set<string>; dates: Set<string> }>();

@@ -243,6 +243,8 @@ export type FinancialYear = {
   // Monetary field currencies as actually reported. Shares are unit counts.
   fieldCurrencies?: Partial<Record<ProviderStatementMetric, string>>;
   filing?: { issuer: string; url: string; reference: string; publishedAt: string; start: string; fields: string[] };
+  /** Fields filled from confirmed filings-pipeline figures (document and page), not provider data. */
+  filingFacts?: Partial<Record<StatementMetric, string>>;
 };
 
 // Preserve the observation date, exact field currency and reported zeros before
