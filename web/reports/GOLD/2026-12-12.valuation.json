@@ -1,0 +1,78 @@
+{
+  "model": {
+    "kind": "commodity",
+    "modelVersion": "incentive-v3",
+    "ticker": "GOLD",
+    "runAt": "2026-12-12T00:35:38.888Z",
+    "ok": true,
+    "currency": "USD/oz",
+    "price": 3753.4,
+    "codeFairValue": 2550,
+    "codeIvLow": 1560,
+    "codeIvHigh": 2550,
+    "buyBelow": 2075,
+    "sellAbove": 3315,
+    "verdictZone": "hold",
+    "houseMosPrice": 1785,
+    "sellSignalWithheld": true,
+    "spotVsIncentivePct": 47.1921568627451,
+    "costCurve": {
+      "aisc50": 1560,
+      "aisc90": 2075,
+      "incentivePrice": 2550,
+      "thesis": "monetary",
+      "asOf": "2026-07",
+      "source": "S&P Global Mine Cost Outlook Jan-2026 (2025 wtd-avg AISC $1,521); WisdomTree/Bloomberg Aug-2025 median $1,600; 90th & incentive derived (~1.33x / ~1.6x median); new-mine FS decks $2,500+ (Kinross Apr-2026)"
+    },
+    "assumptions": {
+      "aisc50": {
+        "value": 1560,
+        "source": "default"
+      },
+      "aisc90": {
+        "value": 2075,
+        "source": "default"
+      },
+      "incentivePrice": {
+        "value": 2550,
+        "source": "default"
+      },
+      "overvaluedBand": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "mos": {
+        "value": 0.15,
+        "source": "default"
+      }
+    },
+    "warnings": [
+      "The buy price is the 90th-percentile cost, a 19% discount to the incentive price. The 30% house margin of safety would require 1785.00.",
+      "Gold and silver are monetary metals: real yields, central-bank buying and the US dollar set the price, and most silver is a by-product, so the mining cost curve gives a floor but not a ceiling. This model has no calibrated real-yield anchor, so it issues no sell verdict on a monetary metal. Above the incentive price the zone is hold, and the sell level is a cost-curve reference only. Judge the holding on the monetary thesis (real yields, the US dollar, official demand)."
+    ]
+  },
+  "market": {
+    "price": 3753.4,
+    "asOf": "2026-12-11T21:59:55.000Z",
+    "symbol": "GC=F",
+    "yearLow": 3425.2,
+    "yearHigh": 5586.2,
+    "currency": "USD",
+    "changePercent": 0.20289,
+    "instrument": "futures proxy"
+  },
+  "fx": {
+    "date": "2026-12-11",
+    "base": "USD",
+    "quote": "AUD",
+    "rate": 1.5306
+  },
+  "dbThresholds": {
+    "buyBelow": 3175.995,
+    "sellAbove": 5073.939,
+    "source": "incentive-v3"
+  },
+  "divergencePct": null,
+  "savedAt": "2026-12-12T00:35:38.888Z",
+  "valuationRunId": "e777aca6-7868-4df2-adbf-4e83fec2a149"
+}

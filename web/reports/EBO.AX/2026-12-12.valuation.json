@@ -1,0 +1,1460 @@
+{
+  "model": {
+    "kind": "equity",
+    "modelVersion": "dcf-v6",
+    "ticker": "EBO.AX",
+    "runAt": "2026-12-12T00:34:29.747Z",
+    "ok": true,
+    "currency": "AUD",
+    "price": 17.97,
+    "codeIvLow": 11.199634787211544,
+    "codeIvHigh": 17.655399180648764,
+    "codeFairValue": 13.75750220890774,
+    "discountRate": 0.081888221546828,
+    "qualityTier": "average",
+    "ownerEarningsMultiple": 12.5,
+    "exitMultiple": 12.5,
+    "stage1Growth": 0.05981240027701653,
+    "startingNetMargin": 0.016907264241387845,
+    "marginHistory": [
+      {
+        "date": "2025-06-30",
+        "statutory": 0.017538093167482113,
+        "margin": 0.017538093167482113,
+        "adjusted": false
+      },
+      {
+        "date": "2026-06-30",
+        "statutory": 0.016696987932689755,
+        "margin": 0.016696987932689755,
+        "adjusted": false
+      }
+    ],
+    "netDebt": 1643232000,
+    "methods": {
+      "dcf": 13.75750220890774,
+      "ownerEarningsMultiple": 0.10776812030333976,
+      "graham": 19.60880241289501,
+      "impliedGrowth": 0.1142047741050547
+    },
+    "analystTargetMean": 22.80607,
+    "baseOwnerEarnings": 1802500,
+    "baseBasis": "Median signed filed consolidated cash flow across 2025-06-30, 2026-06-30",
+    "assumptions": {
+      "riskFreeRate": {
+        "value": 0.047619999999999996,
+        "source": "derived",
+        "benchmark": {
+          "series": "FCMYGBAG10D",
+          "currency": "AUD",
+          "observed": "2026-12-09",
+          "released": "2026-12-11",
+          "rate": 0.047619999999999996,
+          "url": "https://www.rba.gov.au/statistics/tables/csv/f2-data.csv"
+        },
+        "note": "RBA FCMYGBAG10D, observed 2026-12-09, published 2026-12-11"
+      },
+      "equityRiskPremium": {
+        "value": 0.055,
+        "source": "default",
+        "note": "Long-run model policy assumption, frozen at capture"
+      },
+      "requiredReturn": {
+        "value": 0.1,
+        "source": "default"
+      },
+      "terminalRoe": {
+        "value": 0.08206659403426697,
+        "source": "derived",
+        "note": "Median observed return on equity, bounded to 8–20% for the terminal period"
+      },
+      "roeFallback": {
+        "value": 0.12,
+        "source": "default"
+      },
+      "targetNetMargin": {
+        "value": 0.017117540550085936,
+        "source": "derived",
+        "note": "Median net profit margin of the last 2 annual periods, impairment years on tax-implied earnings"
+      },
+      "terminalGrowth": {
+        "value": 0.025,
+        "source": "default"
+      },
+      "taxRate": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "costOfDebtFallback": {
+        "value": 0.06,
+        "source": "default"
+      },
+      "stage1Growth": {
+        "value": 0.05981240027701653,
+        "source": "derived",
+        "note": "Median of 1 annual revenue growth observation, weighted 1/3 against the 4.0% default, subject to growth policy bounds"
+      },
+      "exitMultiple": {
+        "value": 12.5,
+        "source": "derived",
+        "note": "Diagnostic cash multiple for the average quality tier"
+      },
+      "marginOfSafety": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "discountRateFloor": {
+        "value": 0.08,
+        "source": "default"
+      },
+      "discountRateCeiling": {
+        "value": 0.16,
+        "source": "default"
+      },
+      "betaFloor": {
+        "value": 0.6,
+        "source": "default"
+      },
+      "betaCap": {
+        "value": 2.5,
+        "source": "default"
+      },
+      "stage1GrowthMin": {
+        "value": -0.05,
+        "source": "default"
+      },
+      "stage1GrowthMax": {
+        "value": 0.12,
+        "source": "default"
+      },
+      "exitMultipleMin": {
+        "value": 7,
+        "source": "default"
+      },
+      "exitMultipleMax": {
+        "value": 22,
+        "source": "default"
+      }
+    },
+    "inputsProvenance": {
+      "price": {
+        "value": 17.97,
+        "source": "Yahoo Finance market quote",
+        "asOf": "2026-12-11T05:10:14.000Z"
+      },
+      "sharesOutstanding": {
+        "value": 209071569,
+        "source": "Quote shares outstanding",
+        "asOf": "2026-12-12T00:34:29.747Z"
+      },
+      "fxFinToPrice": {
+        "value": 1,
+        "source": "Same reporting and listing currency",
+        "asOf": "2026-12-11"
+      },
+      "beta": {
+        "value": 0.6230585735786909,
+        "source": "60-month regression beta 0.419 against STW.AX, weighted 65% by its precision and the rest toward 1 (Yahoo Finance raw beta 0.142)",
+        "asOf": "2026-12-12T00:34:29.747Z"
+      },
+      "taxRate": {
+        "value": 0.3,
+        "source": "Resolved fallback"
+      },
+      "costOfDebt": {
+        "value": 0.06,
+        "source": "Resolved fallback"
+      },
+      "netDebt": {
+        "value": 1643232000,
+        "source": "Quote fundamentals",
+        "asOf": "2026-06-30"
+      },
+      "epsTrailing": {
+        "value": 1.3,
+        "source": "verified against same-provider P/E",
+        "asOf": "2026-12-12T00:34:29.747Z"
+      },
+      "epsForward": {
+        "value": 1.3458,
+        "source": "verified against same-provider P/E",
+        "asOf": "2026-12-12T00:34:29.747Z"
+      },
+      "returnOnEquityPct": {
+        "value": 8.327,
+        "source": "Yahoo Finance financial data",
+        "asOf": "2026-12-12T00:34:29.747Z"
+      },
+      "profitMarginsPct": {
+        "value": 1.67,
+        "source": "Yahoo Finance financial data",
+        "asOf": "2026-12-12T00:34:29.747Z"
+      },
+      "revenueTTM": {
+        "value": 13486684160,
+        "source": "Trailing revenue converted to quote currency",
+        "asOf": "2026-12-12T00:34:29.747Z"
+      },
+      "baseOwnerEarnings": {
+        "value": 1802500,
+        "source": "Median signed filed consolidated cash flow across 2025-06-30, 2026-06-30",
+        "asOf": "2026-06-30"
+      },
+      "filing_2025-06-30": {
+        "value": "EBOS Group Limited",
+        "source": "FY26 audited accounts pp. 38–43, note E5. Capex includes purchases of PPE, capital work in progress and intangible assets. Operating cash includes interest. Business investment includes acquisitions, associates and other financial assets. https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf",
+        "asOf": "2026-08-19"
+      },
+      "filing_2026-06-30": {
+        "value": "EBOS Group Limited",
+        "source": "FY26 audited accounts pp. 38–43, note E5. Capex includes purchases of PPE, capital work in progress and intangible assets. Operating cash includes interest. Business investment includes acquisitions, associates and other financial assets. https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf",
+        "asOf": "2026-08-19"
+      }
+    },
+    "history": [
+      {
+        "date": "2023-06-30",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": null,
+        "interestExpense": null,
+        "taxProvision": null,
+        "pretaxIncome": null,
+        "netIncome": null,
+        "operatingCashFlow": null,
+        "capitalExpenditure": null,
+        "freeCashFlow": null,
+        "totalDebt": null,
+        "cashAndCashEquivalents": null,
+        "stockholdersEquity": null,
+        "ordinarySharesNumber": 191603879
+      },
+      {
+        "date": "2024-06-30",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": null,
+        "interestExpense": null,
+        "taxProvision": null,
+        "pretaxIncome": null,
+        "netIncome": null,
+        "operatingCashFlow": null,
+        "capitalExpenditure": null,
+        "freeCashFlow": null,
+        "totalDebt": null,
+        "cashAndCashEquivalents": null,
+        "stockholdersEquity": null,
+        "ordinarySharesNumber": 193243000
+      },
+      {
+        "date": "2025-06-30",
+        "totalRevenue": 12266898000,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": 146902000,
+        "interestExpense": null,
+        "taxProvision": null,
+        "pretaxIncome": null,
+        "netIncome": 215138000,
+        "operatingCashFlow": 418503000,
+        "capitalExpenditure": -145979000,
+        "freeCashFlow": 272524000,
+        "totalDebt": null,
+        "cashAndCashEquivalents": null,
+        "stockholdersEquity": 2739564000,
+        "ordinarySharesNumber": 203230000,
+        "fieldCurrencies": {
+          "totalRevenue": "AUD",
+          "depreciationAndAmortization": "AUD",
+          "netIncome": "AUD",
+          "operatingCashFlow": "AUD",
+          "capitalExpenditure": "AUD",
+          "stockholdersEquity": "AUD"
+        },
+        "operatingCashFlowSource": "EBOS Group Limited filed operating cash flow",
+        "filing": {
+          "issuer": "EBOS Group Limited",
+          "url": "https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf",
+          "reference": "FY26 audited accounts pp. 38–43, note E5. Capex includes purchases of PPE, capital work in progress and intangible assets. Operating cash includes interest. Business investment includes acquisitions, associates and other financial assets.",
+          "publishedAt": "2026-08-19",
+          "start": "2024-07-01",
+          "fields": [
+            "totalRevenue",
+            "netIncome",
+            "stockholdersEquity",
+            "depreciationAndAmortization",
+            "operatingCashFlow",
+            "capitalExpenditure",
+            "borrowingProceeds",
+            "borrowingsRepaid",
+            "leasePrincipal",
+            "financingInterest",
+            "netBusinessInvestment",
+            "assetDisposalProceeds"
+          ]
+        }
+      },
+      {
+        "date": "2026-06-30",
+        "totalRevenue": 13486684000,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": 180078000,
+        "interestExpense": null,
+        "taxProvision": null,
+        "pretaxIncome": null,
+        "netIncome": 225187000,
+        "operatingCashFlow": 348918000,
+        "capitalExpenditure": -146310000,
+        "freeCashFlow": 202608000,
+        "totalDebt": null,
+        "cashAndCashEquivalents": null,
+        "stockholdersEquity": 2748345000,
+        "ordinarySharesNumber": 206949000,
+        "fieldCurrencies": {
+          "totalRevenue": "AUD",
+          "depreciationAndAmortization": "AUD",
+          "netIncome": "AUD",
+          "operatingCashFlow": "AUD",
+          "capitalExpenditure": "AUD",
+          "stockholdersEquity": "AUD"
+        },
+        "operatingCashFlowSource": "EBOS Group Limited filed operating cash flow",
+        "filing": {
+          "issuer": "EBOS Group Limited",
+          "url": "https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf",
+          "reference": "FY26 audited accounts pp. 38–43, note E5. Capex includes purchases of PPE, capital work in progress and intangible assets. Operating cash includes interest. Business investment includes acquisitions, associates and other financial assets.",
+          "publishedAt": "2026-08-19",
+          "start": "2025-07-01",
+          "fields": [
+            "totalRevenue",
+            "netIncome",
+            "stockholdersEquity",
+            "depreciationAndAmortization",
+            "operatingCashFlow",
+            "capitalExpenditure",
+            "borrowingProceeds",
+            "borrowingsRepaid",
+            "leasePrincipal",
+            "financingInterest",
+            "netBusinessInvestment",
+            "assetDisposalProceeds"
+          ]
+        }
+      }
+    ],
+    "cashFlowBridge": [
+      {
+        "date": "2023-06-30",
+        "currency": "AUD",
+        "operatingCashFlow": null,
+        "capitalExpenditure": null,
+        "financingAdjustments": null,
+        "netBusinessInvestment": null,
+        "assetDisposalProceeds": null,
+        "cashFlow": null,
+        "basis": "unavailable"
+      },
+      {
+        "date": "2024-06-30",
+        "currency": "AUD",
+        "operatingCashFlow": null,
+        "capitalExpenditure": null,
+        "financingAdjustments": null,
+        "netBusinessInvestment": null,
+        "assetDisposalProceeds": null,
+        "cashFlow": null,
+        "basis": "unavailable"
+      },
+      {
+        "date": "2025-06-30",
+        "currency": "AUD",
+        "operatingCashFlow": 418503000,
+        "capitalExpenditure": -145979000,
+        "financingAdjustments": -56613000,
+        "netBusinessInvestment": -223099000,
+        "assetDisposalProceeds": 228000,
+        "cashFlow": -6960000,
+        "basis": "filed consolidated cash flow",
+        "sourceUrl": "https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf",
+        "nonCommonEquityAdjustment": null,
+        "leaseAdjustment": "filed bridge"
+      },
+      {
+        "date": "2026-06-30",
+        "currency": "AUD",
+        "operatingCashFlow": 348918000,
+        "capitalExpenditure": -146310000,
+        "financingAdjustments": -66456000,
+        "netBusinessInvestment": -126899000,
+        "assetDisposalProceeds": 1312000,
+        "cashFlow": 10565000,
+        "basis": "filed consolidated cash flow",
+        "sourceUrl": "https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf",
+        "nonCommonEquityAdjustment": null,
+        "leaseAdjustment": "filed bridge"
+      }
+    ],
+    "sensitivity": {
+      "ivLow": 11.199634787211544,
+      "ivHigh": 17.655399180648764,
+      "central": 13.75750220890774,
+      "swingPct": 46.92541055350315,
+      "lowConfidence": false,
+      "gridLow": 11.199634787211544,
+      "gridHigh": 17.655399180648764,
+      "scenarioLow": 13.599020312632838,
+      "scenarioHigh": 13.937283410958441,
+      "scenarioSwingPct": 2.458753727159744
+    },
+    "grid": [
+      {
+        "discountRate": 0.071888221546828,
+        "terminalGrowth": 0.02,
+        "perShare": 16.907757743983943
+      },
+      {
+        "discountRate": 0.071888221546828,
+        "terminalGrowth": 0.025,
+        "perShare": 17.245103964444873
+      },
+      {
+        "discountRate": 0.071888221546828,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 17.655399180648764
+      },
+      {
+        "discountRate": 0.081888221546828,
+        "terminalGrowth": 0.02,
+        "perShare": 13.723330695638218
+      },
+      {
+        "discountRate": 0.081888221546828,
+        "terminalGrowth": 0.025,
+        "perShare": 13.75750220890774
+      },
+      {
+        "discountRate": 0.081888221546828,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 13.792583586033635
+      },
+      {
+        "discountRate": 0.09188822154682799,
+        "terminalGrowth": 0.02,
+        "perShare": 11.446358750445313
+      },
+      {
+        "discountRate": 0.09188822154682799,
+        "terminalGrowth": 0.025,
+        "perShare": 11.334258374084325
+      },
+      {
+        "discountRate": 0.09188822154682799,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 11.199634787211544
+      }
+    ],
+    "forecast": {
+      "schedule": [
+        {
+          "year": 1,
+          "periodEnd": "2027-06-30",
+          "revenue": 14293354941.817636,
+          "netMargin": 0.016907264241387845,
+          "netIncome": 241661528.89725757,
+          "growth": 0.05981240027701653,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 239683013.45599347,
+          "cashFlow": 1978515.441264093,
+          "remainingFraction": 0.547945205479452,
+          "discountFactor": 0.9786670371022872,
+          "presentValue": 1060990.5998701665
+        },
+        {
+          "year": 2,
+          "periodEnd": "2028-06-30",
+          "revenue": 15092987476.28399,
+          "netMargin": 0.01697735634428721,
+          "netIncome": 256239026.6847374,
+          "growth": 0.055944355801792474,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 233262082.64714113,
+          "cashFlow": 22976944.037596285,
+          "remainingFraction": 1,
+          "discountFactor": 0.9208284428912628,
+          "presentValue": 21157823.600539472
+        },
+        {
+          "year": 3,
+          "periodEnd": "2029-06-30",
+          "revenue": 15878974590.946953,
+          "netMargin": 0.017047448447186572,
+          "netIncome": 270696000.7333537,
+          "growth": 0.05207631132656841,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 224366083.69932377,
+          "cashFlow": 46329917.0340299,
+          "remainingFraction": 1,
+          "discountFactor": 0.8511308511841544,
+          "presentValue": 39432821.72046512
+        },
+        {
+          "year": 4,
+          "periodEnd": "2030-06-30",
+          "revenue": 16644472435.35304,
+          "netMargin": 0.017117540550085936,
+          "netIncome": 284912431.84694326,
+          "growth": 0.048208266851344356,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 212304513.00787058,
+          "cashFlow": 72607918.83907267,
+          "remainingFraction": 1,
+          "discountFactor": 0.7867086767681521,
+          "presentValue": 57121279.75277625
+        },
+        {
+          "year": 5,
+          "periodEnd": "2031-06-30",
+          "revenue": 17382492044.4698,
+          "netMargin": 0.017117540550085936,
+          "netIncome": 297545512.432758,
+          "growth": 0.04434022237612029,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 197534663.8939122,
+          "cashFlow": 100010848.53884578,
+          "remainingFraction": 1,
+          "discountFactor": 0.7271626228108452,
+          "presentValue": 72724150.93304528
+        },
+        {
+          "year": 6,
+          "periodEnd": "2032-06-30",
+          "revenue": 18085999354.854496,
+          "netMargin": 0.017117540550085936,
+          "netIncome": 309587827.3455499,
+          "growth": 0.04047217790089623,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 180367085.47906935,
+          "cashFlow": 129220741.86648053,
+          "remainingFraction": 1,
+          "discountFactor": 0.672123615294735,
+          "presentValue": 86852312.19436662
+        },
+        {
+          "year": 7,
+          "periodEnd": "2033-06-30",
+          "revenue": 18748021688.37621,
+          "netMargin": 0.017117540550085936,
+          "netIncome": 320920021.48467034,
+          "growth": 0.036604133425672175,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 160885988.00682768,
+          "cashFlow": 160034033.47784266,
+          "remainingFraction": 1,
+          "discountFactor": 0.6212505154495233,
+          "presentValue": 99421225.78757602
+        },
+        {
+          "year": 8,
+          "periodEnd": "2034-06-30",
+          "revenue": 19361758594.011826,
+          "netMargin": 0.017117540550085936,
+          "netIncome": 331425687.85397226,
+          "growth": 0.03273608895044812,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 139215623.16669813,
+          "cashFlow": 192210064.68727413,
+          "remainingFraction": 1,
+          "discountFactor": 0.5742280053306167,
+          "presentValue": 110372402.04984222
+        },
+        {
+          "year": 9,
+          "periodEnd": "2035-06-30",
+          "revenue": 19920694702.22231,
+          "netMargin": 0.017117540550085936,
+          "netIncome": 340993299.35117245,
+          "growth": 0.02886804447522406,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 115519740.47556229,
+          "cashFlow": 225473558.87561017,
+          "remainingFraction": 1,
+          "discountFactor": 0.5307646334383926,
+          "presentValue": 119673390.82666308
+        },
+        {
+          "year": 10,
+          "periodEnd": "2036-06-30",
+          "revenue": 20418712069.777866,
+          "netMargin": 0.017117540550085936,
+          "netIncome": 349518131.83495176,
+          "growth": 0.025,
+          "returnOnEquity": 0.08206659403426697,
+          "reinvestment": 106473936.18194091,
+          "cashFlow": 243044195.65301085,
+          "remainingFraction": 1,
+          "discountFactor": 0.49059100826472885,
+          "presentValue": 119235296.99830061
+        }
+      ],
+      "perShare": 13.75750220890774,
+      "equityValue": 2876302572.337307,
+      "pvExplicit": 727946091.8547013,
+      "pvStub": 894397.3912563707,
+      "pvTerminal": 2148356480.4826055,
+      "excessCash": 0,
+      "terminalShare": 0.7469160237675668,
+      "terminalValue": 4379119152.7981,
+      "terminalCashFlow": 249120300.54433608,
+      "terminalReturnOnEquity": 0.08206659403426697,
+      "terminalRetention": 0.304630651414158,
+      "conversionGap": 0.30729215587680014,
+      "exitMultipleImplied": 12.52901853705831
+    },
+    "scenarios": {
+      "bear": {
+        "schedule": [
+          {
+            "year": 1,
+            "periodEnd": "2027-06-30",
+            "revenue": 14293354941.817636,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 241661528.89725757,
+            "growth": 0.05981240027701653,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 239000056.8090527,
+            "cashFlow": 2661472.0882048607,
+            "remainingFraction": 0.547945205479452,
+            "discountFactor": 0.9786670371022872,
+            "presentValue": 1427230.1385719934
+          },
+          {
+            "year": 2,
+            "periodEnd": "2028-06-30",
+            "revenue": 15092987476.28399,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 255181127.4534909,
+            "growth": 0.055944355801792474,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 231630514.45914108,
+            "cashFlow": 23550612.994349837,
+            "remainingFraction": 1,
+            "discountFactor": 0.9208284428912628,
+            "presentValue": 21686074.2927219
+          },
+          {
+            "year": 3,
+            "periodEnd": "2029-06-30",
+            "revenue": 15878974590.946953,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 268470019.2914236,
+            "growth": 0.05207631132656841,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 221872655.14107034,
+            "cashFlow": 46597364.15035328,
+            "remainingFraction": 1,
+            "discountFactor": 0.8511308511841544,
+            "presentValue": 39660454.212228194
+          },
+          {
+            "year": 4,
+            "periodEnd": "2030-06-30",
+            "revenue": 16644472435.35304,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 281412493.62301016,
+            "growth": 0.048208266851344356,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 209696509.29468432,
+            "cashFlow": 71715984.32832584,
+            "remainingFraction": 1,
+            "discountFactor": 0.7867086767681521,
+            "presentValue": 56419587.13406276
+          },
+          {
+            "year": 5,
+            "periodEnd": "2031-06-30",
+            "revenue": 17382492044.4698,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 293890386.1696729,
+            "growth": 0.04434022237612029,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 195108096.83879158,
+            "cashFlow": 98782289.33088133,
+            "remainingFraction": 1,
+            "discountFactor": 0.7271626228108452,
+            "presentValue": 71830788.59710343
+          },
+          {
+            "year": 6,
+            "periodEnd": "2032-06-30",
+            "revenue": 18085999354.854496,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 305784770.16209507,
+            "growth": 0.04047217790089623,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 178151409.4107582,
+            "cashFlow": 127633360.75133687,
+            "remainingFraction": 1,
+            "discountFactor": 0.672123615294735,
+            "presentValue": 85785395.86040567
+          },
+          {
+            "year": 7,
+            "periodEnd": "2033-06-30",
+            "revenue": 18748021688.37621,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 316977756.68864685,
+            "growth": 0.036604133425672175,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 158909622.79359317,
+            "cashFlow": 158068133.89505368,
+            "remainingFraction": 1,
+            "discountFactor": 0.6212505154495233,
+            "presentValue": 98199909.65844636
+          },
+          {
+            "year": 8,
+            "periodEnd": "2034-06-30",
+            "revenue": 19361758594.011826,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 327354368.72691995,
+            "growth": 0.03273608895044812,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 137505462.3368206,
+            "cashFlow": 189848906.39009935,
+            "remainingFraction": 1,
+            "discountFactor": 0.5742280053306167,
+            "presentValue": 109016558.83058572
+          },
+          {
+            "year": 9,
+            "periodEnd": "2035-06-30",
+            "revenue": 19920694702.22231,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 336804449.2024875,
+            "growth": 0.02886804447522406,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 114100666.01577722,
+            "cashFlow": 222703783.1867103,
+            "remainingFraction": 1,
+            "discountFactor": 0.5307646334383926,
+            "presentValue": 118203291.84843756
+          },
+          {
+            "year": 10,
+            "periodEnd": "2036-06-30",
+            "revenue": 20418712069.777866,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 345224560.4325497,
+            "growth": 0.025,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 105165982.72873397,
+            "cashFlow": 240058577.70381576,
+            "remainingFraction": 1,
+            "discountFactor": 0.49059100826472885,
+            "presentValue": 117770579.67831174
+          }
+        ],
+        "perShare": 13.599020312632838,
+        "equityValue": 2843168513.625018,
+        "pvExplicit": 721203001.468831,
+        "pvStub": 1203131.217955622,
+        "pvTerminal": 2121965512.156187,
+        "excessCash": 0,
+        "terminalShare": 0.7463382849054899,
+        "terminalValue": 4325324917.107223,
+        "terminalCashFlow": 246060042.14641112,
+        "terminalReturnOnEquity": 0.08206659403426697,
+        "terminalRetention": 0.304630651414158,
+        "conversionGap": 0.30729215587680014,
+        "exitMultipleImplied": 12.529018537058311
+      },
+      "base": {
+        "schedule": [
+          {
+            "year": 1,
+            "periodEnd": "2027-06-30",
+            "revenue": 14293354941.817636,
+            "netMargin": 0.016907264241387845,
+            "netIncome": 241661528.89725757,
+            "growth": 0.05981240027701653,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 239683013.45599347,
+            "cashFlow": 1978515.441264093,
+            "remainingFraction": 0.547945205479452,
+            "discountFactor": 0.9786670371022872,
+            "presentValue": 1060990.5998701665
+          },
+          {
+            "year": 2,
+            "periodEnd": "2028-06-30",
+            "revenue": 15092987476.28399,
+            "netMargin": 0.01697735634428721,
+            "netIncome": 256239026.6847374,
+            "growth": 0.055944355801792474,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 233262082.64714113,
+            "cashFlow": 22976944.037596285,
+            "remainingFraction": 1,
+            "discountFactor": 0.9208284428912628,
+            "presentValue": 21157823.600539472
+          },
+          {
+            "year": 3,
+            "periodEnd": "2029-06-30",
+            "revenue": 15878974590.946953,
+            "netMargin": 0.017047448447186572,
+            "netIncome": 270696000.7333537,
+            "growth": 0.05207631132656841,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 224366083.69932377,
+            "cashFlow": 46329917.0340299,
+            "remainingFraction": 1,
+            "discountFactor": 0.8511308511841544,
+            "presentValue": 39432821.72046512
+          },
+          {
+            "year": 4,
+            "periodEnd": "2030-06-30",
+            "revenue": 16644472435.35304,
+            "netMargin": 0.017117540550085936,
+            "netIncome": 284912431.84694326,
+            "growth": 0.048208266851344356,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 212304513.00787058,
+            "cashFlow": 72607918.83907267,
+            "remainingFraction": 1,
+            "discountFactor": 0.7867086767681521,
+            "presentValue": 57121279.75277625
+          },
+          {
+            "year": 5,
+            "periodEnd": "2031-06-30",
+            "revenue": 17382492044.4698,
+            "netMargin": 0.017117540550085936,
+            "netIncome": 297545512.432758,
+            "growth": 0.04434022237612029,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 197534663.8939122,
+            "cashFlow": 100010848.53884578,
+            "remainingFraction": 1,
+            "discountFactor": 0.7271626228108452,
+            "presentValue": 72724150.93304528
+          },
+          {
+            "year": 6,
+            "periodEnd": "2032-06-30",
+            "revenue": 18085999354.854496,
+            "netMargin": 0.017117540550085936,
+            "netIncome": 309587827.3455499,
+            "growth": 0.04047217790089623,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 180367085.47906935,
+            "cashFlow": 129220741.86648053,
+            "remainingFraction": 1,
+            "discountFactor": 0.672123615294735,
+            "presentValue": 86852312.19436662
+          },
+          {
+            "year": 7,
+            "periodEnd": "2033-06-30",
+            "revenue": 18748021688.37621,
+            "netMargin": 0.017117540550085936,
+            "netIncome": 320920021.48467034,
+            "growth": 0.036604133425672175,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 160885988.00682768,
+            "cashFlow": 160034033.47784266,
+            "remainingFraction": 1,
+            "discountFactor": 0.6212505154495233,
+            "presentValue": 99421225.78757602
+          },
+          {
+            "year": 8,
+            "periodEnd": "2034-06-30",
+            "revenue": 19361758594.011826,
+            "netMargin": 0.017117540550085936,
+            "netIncome": 331425687.85397226,
+            "growth": 0.03273608895044812,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 139215623.16669813,
+            "cashFlow": 192210064.68727413,
+            "remainingFraction": 1,
+            "discountFactor": 0.5742280053306167,
+            "presentValue": 110372402.04984222
+          },
+          {
+            "year": 9,
+            "periodEnd": "2035-06-30",
+            "revenue": 19920694702.22231,
+            "netMargin": 0.017117540550085936,
+            "netIncome": 340993299.35117245,
+            "growth": 0.02886804447522406,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 115519740.47556229,
+            "cashFlow": 225473558.87561017,
+            "remainingFraction": 1,
+            "discountFactor": 0.5307646334383926,
+            "presentValue": 119673390.82666308
+          },
+          {
+            "year": 10,
+            "periodEnd": "2036-06-30",
+            "revenue": 20418712069.777866,
+            "netMargin": 0.017117540550085936,
+            "netIncome": 349518131.83495176,
+            "growth": 0.025,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 106473936.18194091,
+            "cashFlow": 243044195.65301085,
+            "remainingFraction": 1,
+            "discountFactor": 0.49059100826472885,
+            "presentValue": 119235296.99830061
+          }
+        ],
+        "perShare": 13.75750220890774,
+        "equityValue": 2876302572.337307,
+        "pvExplicit": 727946091.8547013,
+        "pvStub": 894397.3912563707,
+        "pvTerminal": 2148356480.4826055,
+        "excessCash": 0,
+        "terminalShare": 0.7469160237675668,
+        "terminalValue": 4379119152.7981,
+        "terminalCashFlow": 249120300.54433608,
+        "terminalReturnOnEquity": 0.08206659403426697,
+        "terminalRetention": 0.304630651414158,
+        "conversionGap": 0.30729215587680014,
+        "exitMultipleImplied": 12.52901853705831
+      },
+      "bull": {
+        "schedule": [
+          {
+            "year": 1,
+            "periodEnd": "2027-06-30",
+            "revenue": 14293354941.817636,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 247672636.72941157,
+            "growth": 0.05981240027701653,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 244944962.97564796,
+            "cashFlow": 2727673.753763616,
+            "remainingFraction": 0.547945205479452,
+            "discountFactor": 0.9786670371022872,
+            "presentValue": 1462731.1730287734
+          },
+          {
+            "year": 2,
+            "periodEnd": "2028-06-30",
+            "revenue": 15092987476.28399,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 261528522.84096986,
+            "growth": 0.055944355801792474,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 237392110.05106157,
+            "cashFlow": 24136412.78990829,
+            "remainingFraction": 1,
+            "discountFactor": 0.9208284428912628,
+            "presentValue": 22225495.40631201
+          },
+          {
+            "year": 3,
+            "periodEnd": "2029-06-30",
+            "revenue": 15878974590.946953,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 275147963.6172137,
+            "growth": 0.05207631132656841,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 227391532.97464687,
+            "cashFlow": 47756430.64256686,
+            "remainingFraction": 1,
+            "discountFactor": 0.8511308511841544,
+            "presentValue": 40646971.46232497
+          },
+          {
+            "year": 4,
+            "periodEnd": "2030-06-30",
+            "revenue": 16644472435.35304,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 288412370.07087636,
+            "growth": 0.048208266851344356,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 214912516.72105682,
+            "cashFlow": 73499853.34981954,
+            "remainingFraction": 1,
+            "discountFactor": 0.7867086767681521,
+            "presentValue": 57822972.37148976
+          },
+          {
+            "year": 5,
+            "periodEnd": "2031-06-30",
+            "revenue": 17382492044.4698,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 301200638.6958429,
+            "growth": 0.04434022237612029,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 199961230.94903275,
+            "cashFlow": 101239407.74681017,
+            "remainingFraction": 1,
+            "discountFactor": 0.7271626228108452,
+            "presentValue": 73617513.26898709
+          },
+          {
+            "year": 6,
+            "periodEnd": "2032-06-30",
+            "revenue": 18085999354.854496,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 313390884.5290047,
+            "growth": 0.04047217790089623,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 182582761.5473805,
+            "cashFlow": 130808122.98162419,
+            "remainingFraction": 1,
+            "discountFactor": 0.672123615294735,
+            "presentValue": 87919228.52832755
+          },
+          {
+            "year": 7,
+            "periodEnd": "2033-06-30",
+            "revenue": 18748021688.37621,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 324862286.28069377,
+            "growth": 0.036604133425672175,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 162862353.22006217,
+            "cashFlow": 161999933.0606316,
+            "remainingFraction": 1,
+            "discountFactor": 0.6212505154495233,
+            "presentValue": 100642541.91670565
+          },
+          {
+            "year": 8,
+            "periodEnd": "2034-06-30",
+            "revenue": 19361758594.011826,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 335497006.98102456,
+            "growth": 0.03273608895044812,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 140925783.99657568,
+            "cashFlow": 194571222.98444888,
+            "remainingFraction": 1,
+            "discountFactor": 0.5742280053306167,
+            "presentValue": 111728245.26909871
+          },
+          {
+            "year": 9,
+            "periodEnd": "2035-06-30",
+            "revenue": 19920694702.22231,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 345182149.4998573,
+            "growth": 0.02886804447522406,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 116938814.93534736,
+            "cashFlow": 228243334.56450993,
+            "remainingFraction": 1,
+            "discountFactor": 0.5307646334383926,
+            "presentValue": 121143489.80488853
+          },
+          {
+            "year": 10,
+            "periodEnd": "2036-06-30",
+            "revenue": 20418712069.777866,
+            "netMargin": 0.017327816858784022,
+            "netIncome": 353811703.23735374,
+            "growth": 0.025,
+            "returnOnEquity": 0.08206659403426697,
+            "reinvestment": 107781889.63514781,
+            "cashFlow": 246029813.60220593,
+            "remainingFraction": 1,
+            "discountFactor": 0.49059100826472885,
+            "presentValue": 120700014.3182895
+          }
+        ],
+        "perShare": 13.937283410958441,
+        "equityValue": 2913889710.326753,
+        "pvExplicit": 739142261.5177293,
+        "pvStub": 1233057.998276703,
+        "pvTerminal": 2174747448.809024,
+        "excessCash": 0,
+        "terminalShare": 0.7463382849054899,
+        "terminalValue": 4432913388.488979,
+        "terminalCashFlow": 252180558.94226104,
+        "terminalReturnOnEquity": 0.08206659403426697,
+        "terminalRetention": 0.304630651414158,
+        "conversionGap": 0.30729215587680014,
+        "exitMultipleImplied": 12.529018537058311
+      }
+    },
+    "reverseGrowth": {
+      "status": "solved",
+      "growth": 0.1142047741050547,
+      "lower": -0.2,
+      "upper": 0.4
+    },
+    "eligibility": {
+      "eligible": false,
+      "reasons": [
+        "Consolidated cash flow includes other owners. Common-holder cash attribution requires reconciliation.",
+        "Cash available to equity changes sign across the selected periods. A recovery or financing scenario requires review."
+      ],
+      "notes": [
+        "Stage-1 growth rests on 1 annual observation and is weighted toward the default.",
+        "Cash generated since the balance date is counted at face value. Dividends paid since that date are not deducted."
+      ]
+    },
+    "warnings": [
+      "The provider omitted totalRevenue for 2023-06-30, 2024-06-30, 2025-06-30, 2026-06-30; filled from the saved 2026-11-30 valuation snapshot (closed fiscal years).",
+      "2023-06-30 totalRevenue excluded: reported in NZD, expected AUD.",
+      "2023-06-30 operatingIncome excluded: reported in NZD, expected AUD.",
+      "2023-06-30 ebit excluded: reported in NZD, expected AUD.",
+      "2023-06-30 ebitda excluded: reported in NZD, expected AUD.",
+      "2023-06-30 depreciationAndAmortization excluded: reported in NZD, expected AUD.",
+      "2023-06-30 interestExpense excluded: reported in NZD, expected AUD.",
+      "2023-06-30 taxProvision excluded: reported in NZD, expected AUD.",
+      "2023-06-30 pretaxIncome excluded: reported in NZD, expected AUD.",
+      "2023-06-30 netIncome excluded: reported in NZD, expected AUD.",
+      "2023-06-30 capitalExpenditure excluded: reported in NZD, expected AUD.",
+      "2023-06-30 freeCashFlow excluded: reported in NZD, expected AUD.",
+      "2023-06-30 totalDebt excluded: reported in NZD, expected AUD.",
+      "2023-06-30 cashAndCashEquivalents excluded: reported in NZD, expected AUD.",
+      "2023-06-30 stockholdersEquity excluded: reported in NZD, expected AUD.",
+      "2023-06-30 operatingCashFlowDirect excluded because the reported currency does not match AUD.",
+      "2024-06-30 totalRevenue excluded: reported in NZD, expected AUD.",
+      "2024-06-30 operatingIncome excluded: reported in NZD, expected AUD.",
+      "2024-06-30 ebit excluded: reported in NZD, expected AUD.",
+      "2024-06-30 ebitda excluded: reported in NZD, expected AUD.",
+      "2024-06-30 depreciationAndAmortization excluded: reported in NZD, expected AUD.",
+      "2024-06-30 interestExpense excluded: reported in NZD, expected AUD.",
+      "2024-06-30 taxProvision excluded: reported in NZD, expected AUD.",
+      "2024-06-30 pretaxIncome excluded: reported in NZD, expected AUD.",
+      "2024-06-30 netIncome excluded: reported in NZD, expected AUD.",
+      "2024-06-30 capitalExpenditure excluded: reported in NZD, expected AUD.",
+      "2024-06-30 freeCashFlow excluded: reported in NZD, expected AUD.",
+      "2024-06-30 totalDebt excluded: reported in NZD, expected AUD.",
+      "2024-06-30 cashAndCashEquivalents excluded: reported in NZD, expected AUD.",
+      "2024-06-30 stockholdersEquity excluded: reported in NZD, expected AUD.",
+      "2024-06-30 operatingCashFlowDirect excluded because the reported currency does not match AUD.",
+      "2025-06-30 totalRevenue excluded: reported in NZD, expected AUD.",
+      "2025-06-30 operatingIncome excluded: reported in NZD, expected AUD.",
+      "2025-06-30 ebit excluded: reported in NZD, expected AUD.",
+      "2025-06-30 ebitda excluded: reported in NZD, expected AUD.",
+      "2025-06-30 depreciationAndAmortization excluded: reported in NZD, expected AUD.",
+      "2025-06-30 interestExpense excluded: reported in NZD, expected AUD.",
+      "2025-06-30 taxProvision excluded: reported in NZD, expected AUD.",
+      "2025-06-30 pretaxIncome excluded: reported in NZD, expected AUD.",
+      "2025-06-30 netIncome excluded: reported in NZD, expected AUD.",
+      "2025-06-30 capitalExpenditure excluded: reported in NZD, expected AUD.",
+      "2025-06-30 freeCashFlow excluded: reported in NZD, expected AUD.",
+      "2025-06-30 totalDebt excluded: reported in NZD, expected AUD.",
+      "2025-06-30 cashAndCashEquivalents excluded: reported in NZD, expected AUD.",
+      "2025-06-30 stockholdersEquity excluded: reported in NZD, expected AUD.",
+      "2025-06-30 operatingCashFlowDirect excluded because the reported currency does not match AUD.",
+      "2026-06-30 totalRevenue excluded: reported in NZD, expected AUD.",
+      "2026-06-30 operatingIncome excluded: reported in NZD, expected AUD.",
+      "2026-06-30 ebit excluded: reported in NZD, expected AUD.",
+      "2026-06-30 ebitda excluded: reported in NZD, expected AUD.",
+      "2026-06-30 depreciationAndAmortization excluded: reported in NZD, expected AUD.",
+      "2026-06-30 interestExpense excluded: reported in NZD, expected AUD.",
+      "2026-06-30 taxProvision excluded: reported in NZD, expected AUD.",
+      "2026-06-30 pretaxIncome excluded: reported in NZD, expected AUD.",
+      "2026-06-30 netIncome excluded: reported in NZD, expected AUD.",
+      "2026-06-30 capitalExpenditure excluded: reported in NZD, expected AUD.",
+      "2026-06-30 freeCashFlow excluded: reported in NZD, expected AUD.",
+      "2026-06-30 totalDebt excluded: reported in NZD, expected AUD.",
+      "2026-06-30 cashAndCashEquivalents excluded: reported in NZD, expected AUD.",
+      "2026-06-30 stockholdersEquity excluded: reported in NZD, expected AUD.",
+      "2026-06-30 operatingCashFlowDirect excluded because the reported currency does not match AUD.",
+      "Consolidated cash flow includes other owners. Common-holder cash attribution requires reconciliation.",
+      "Cash available to equity changes sign across the selected periods. A recovery or financing scenario requires review.",
+      "Latest-year net margin 1.7% is below the 1.7% target; the projection starts at 1.7% and reaches the target in 3 years.",
+      "Thresholds are advisory: this model version has no approved out-of-sample calibration.",
+      "Stage-1 growth rests on 1 annual observation and is weighted toward the default.",
+      "Cash generated since the balance date is counted at face value. Dividends paid since that date are not deducted."
+    ],
+    "driverDiagnostics": {
+      "beta": {
+        "raw": 0.142,
+        "beforeBounds": 0.6230585735786909,
+        "lower": 0.6,
+        "upper": 2.5,
+        "applied": 0.6230585735786909,
+        "isFallback": false,
+        "clamped": false,
+        "regression": 0.4191684434701255,
+        "basis": "regression",
+        "reason": "Uses the 60-month regression beta of 0.42, weighted 65% by its precision and the rest toward 1."
+      },
+      "discountRate": {
+        "riskFreeRate": 0.047619999999999996,
+        "equityRiskPremium": 0.055,
+        "riskFreeSource": "RBA FCMYGBAG10D, observed 2026-12-09, published 2026-12-11",
+        "premiumSource": "Long-run model policy assumption, frozen at capture",
+        "rawCapm": 0.05542999999999999,
+        "capmAfterBetaPolicy": 0.081888221546828,
+        "lower": 0.08,
+        "upper": 0.16,
+        "applied": 0.081888221546828,
+        "clamped": false,
+        "reason": "Uses CAPM with the applied beta, risk-free rate and equity risk premium."
+      },
+      "growth": {
+        "rawRevenueGrowth": 0.09943720083104957,
+        "lower": -0.05,
+        "upper": 0.12,
+        "configured": 0.04,
+        "applied": 0.05981240027701653,
+        "source": "derived",
+        "reason": "Only 1 annual growth observation(s) exist, so the median is averaged with the configured rate."
+      },
+      "analystEps": {
+        "rawTrailing": 1.3,
+        "rawForward": 1.3458,
+        "reconciledTrailing": 1.3,
+        "reconciledForward": 1.3458,
+        "reconciledCurrency": "AUD",
+        "trailingSource": "verified against same-provider P/E",
+        "forwardSource": "verified against same-provider P/E",
+        "impliedGrowth": 0.03523076923076918,
+        "usedForForecast": false,
+        "reason": "Forward versus trailing EPS growth is a diagnostic. The operating DCF projects revenue growth."
+      },
+      "cashBase": {
+        "currency": "AUD",
+        "amount": 1802500,
+        "statementCurrency": "AUD",
+        "fxFinToPrice": 1,
+        "period": "2026-06-30",
+        "basis": "Median signed filed consolidated cash flow across 2025-06-30, 2026-06-30",
+        "periods": [
+          {
+            "date": "2023-06-30",
+            "providerPeriodEnd": "2023-06-30",
+            "basis": "unavailable",
+            "selected": false,
+            "reason": "No usable cash-flow bridge or earnings proxy for this period.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "operatingIncome": "NZD",
+              "ebit": "NZD",
+              "ebitda": "NZD",
+              "depreciationAndAmortization": "NZD",
+              "interestExpense": "NZD",
+              "taxProvision": "NZD",
+              "pretaxIncome": "NZD",
+              "netIncome": "NZD",
+              "capitalExpenditure": "NZD",
+              "freeCashFlow": "NZD",
+              "totalDebt": "NZD",
+              "cashAndCashEquivalents": "NZD",
+              "stockholdersEquity": "NZD",
+              "operatingCashFlowDirect": "NZD",
+              "totalRevenue": "NZD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": 425917945.3695,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": null,
+            "providerCapex": -107032321.2537,
+            "providerFreeCashFlow": 318885624.1158,
+            "providerNetIncome": 275735118.076,
+            "providerRevenue": 13317445859.1794,
+            "providerDepreciationAndAmortization": 135797148.7649,
+            "revenue": null,
+            "netIncome": null,
+            "depreciationAndAmortization": null,
+            "operatingCashFlow": null,
+            "capex": null,
+            "financingAdjustments": null,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": null,
+            "sourceUrl": null
+          },
+          {
+            "date": "2024-06-30",
+            "providerPeriodEnd": "2024-06-30",
+            "basis": "unavailable",
+            "selected": false,
+            "reason": "No usable cash-flow bridge or earnings proxy for this period.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "operatingIncome": "NZD",
+              "ebit": "NZD",
+              "ebitda": "NZD",
+              "depreciationAndAmortization": "NZD",
+              "interestExpense": "NZD",
+              "taxProvision": "NZD",
+              "pretaxIncome": "NZD",
+              "netIncome": "NZD",
+              "capitalExpenditure": "NZD",
+              "freeCashFlow": "NZD",
+              "totalDebt": "NZD",
+              "cashAndCashEquivalents": "NZD",
+              "stockholdersEquity": "NZD",
+              "operatingCashFlowDirect": "NZD",
+              "totalRevenue": "NZD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": 380502622.3776,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": null,
+            "providerCapex": -92327360.1398,
+            "providerFreeCashFlow": 288175262.2378,
+            "providerNetIncome": 296710008.7413,
+            "providerRevenue": 14411116695.8042,
+            "providerDepreciationAndAmortization": 140811844.4056,
+            "revenue": null,
+            "netIncome": null,
+            "depreciationAndAmortization": null,
+            "operatingCashFlow": null,
+            "capex": null,
+            "financingAdjustments": null,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": null,
+            "sourceUrl": null
+          },
+          {
+            "date": "2025-06-30",
+            "providerPeriodEnd": "2025-06-30",
+            "basis": "filed consolidated cash flow",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "operatingIncome": "NZD",
+              "ebit": "NZD",
+              "ebitda": "NZD",
+              "depreciationAndAmortization": "NZD",
+              "interestExpense": "NZD",
+              "taxProvision": "NZD",
+              "pretaxIncome": "NZD",
+              "netIncome": "NZD",
+              "capitalExpenditure": "NZD",
+              "freeCashFlow": "NZD",
+              "totalDebt": "NZD",
+              "cashAndCashEquivalents": "NZD",
+              "stockholdersEquity": "NZD",
+              "operatingCashFlowDirect": "NZD",
+              "totalRevenue": "NZD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": 450633143.1033,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "EBOS Group Limited filed operating cash flow",
+            "providerCapex": -54253257.2413,
+            "providerFreeCashFlow": 396379885.862,
+            "providerNetIncome": 231655001.6151,
+            "providerRevenue": 13208676644.7723,
+            "providerDepreciationAndAmortization": 158180251.9651,
+            "revenue": 12266898000,
+            "netIncome": 215138000,
+            "depreciationAndAmortization": 146902000,
+            "operatingCashFlow": 418503000,
+            "capex": -145979000,
+            "financingAdjustments": -56613000,
+            "netBusinessInvestment": -223099000,
+            "assetDisposalProceeds": 228000,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": -6960000,
+            "sourceUrl": "https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf"
+          },
+          {
+            "date": "2026-06-30",
+            "providerPeriodEnd": "2026-06-30",
+            "basis": "filed consolidated cash flow",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "operatingIncome": "NZD",
+              "ebit": "NZD",
+              "ebitda": "NZD",
+              "depreciationAndAmortization": "NZD",
+              "interestExpense": "NZD",
+              "taxProvision": "NZD",
+              "pretaxIncome": "NZD",
+              "netIncome": "NZD",
+              "capitalExpenditure": "NZD",
+              "freeCashFlow": "NZD",
+              "totalDebt": "NZD",
+              "cashAndCashEquivalents": "NZD",
+              "stockholdersEquity": "NZD",
+              "operatingCashFlowDirect": "NZD",
+              "totalRevenue": "NZD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": 424474452.5547,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "EBOS Group Limited filed operating cash flow",
+            "providerCapex": -88384428.2238,
+            "providerFreeCashFlow": 336090024.3309,
+            "providerNetIncome": 273950121.6545,
+            "providerRevenue": 16407158150.8515,
+            "providerDepreciationAndAmortization": 219072992.7007,
+            "revenue": 13486684000,
+            "netIncome": 225187000,
+            "depreciationAndAmortization": 180078000,
+            "operatingCashFlow": 348918000,
+            "capex": -146310000,
+            "financingAdjustments": -66456000,
+            "netBusinessInvestment": -126899000,
+            "assetDisposalProceeds": 1312000,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": 10565000,
+            "sourceUrl": "https://announcements.asx.com.au/asxpdf/20260819/pdf/072x0szmtg5cm1.pdf"
+          }
+        ],
+        "reason": "The model takes the median of 2 signed observations on the latest comparable basis and converts at valuation-date FX."
+      }
+    },
+    "marketBetaCheck": {
+      "benchmark": "STW.AX",
+      "observations": 60,
+      "from": "2021-12",
+      "through": "2026-11",
+      "currency": "AUD",
+      "beta": 0.4191684434701255,
+      "rSquared": 0.05858233357879965,
+      "standardError": 0.22063907158058246
+    },
+    "requiredReturnCheck": {
+      "rate": 0.1,
+      "maximumEntryPrice": 9.856470208955304,
+      "valueAtRequiredReturn": 9.856470208955304,
+      "cappedAtFairValue": false
+    }
+  },
+  "market": {
+    "symbol": "EBO.AX",
+    "instrument": "equity",
+    "price": 17.97,
+    "currency": "AUD",
+    "asOf": "2026-12-11T05:10:14.000Z"
+  },
+  "fx": {
+    "base": "AUD",
+    "quote": "AUD",
+    "rate": 1,
+    "date": "2026-12-11"
+  },
+  "dbThresholds": {
+    "buyBelow": 9.630251546235417,
+    "sellAbove": 17.884752871580062,
+    "source": "dcf-v6"
+  },
+  "divergencePct": null,
+  "savedAt": "2026-12-12T00:34:30.136Z",
+  "valuationRunId": "5234de9d-6a1a-4c18-9d95-263a92faddbb"
+}

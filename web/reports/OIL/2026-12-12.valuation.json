@@ -1,0 +1,76 @@
+{
+  "model": {
+    "kind": "commodity",
+    "modelVersion": "incentive-v3",
+    "ticker": "OIL",
+    "runAt": "2026-12-12T00:39:14.593Z",
+    "ok": true,
+    "currency": "AUD/bbl",
+    "price": 117.77966532897949,
+    "codeFairValue": 114.795,
+    "codeIvLow": 101.0196,
+    "codeIvHigh": 114.795,
+    "buyBelow": 107.142,
+    "sellAbove": 154.97325,
+    "verdictZone": "hold",
+    "houseMosPrice": 52.5,
+    "sellSignalWithheld": false,
+    "spotVsIncentivePct": 2.5999959309895835,
+    "costCurve": {
+      "aisc50": 101.0196,
+      "aisc90": 107.142,
+      "incentivePrice": 114.795,
+      "thesis": "energy",
+      "asOf": "2026-07",
+      "source": "Dallas Fed Energy Survey Q1-2026: avg new-well breakeven $66 (range $62–70, opex breakeven $43); incentive mid of breakeven→5yr WTI expectation $79"
+    },
+    "assumptions": {
+      "aisc50": {
+        "value": 101.0196,
+        "source": "default"
+      },
+      "aisc90": {
+        "value": 107.142,
+        "source": "default"
+      },
+      "incentivePrice": {
+        "value": 114.795,
+        "source": "default"
+      },
+      "overvaluedBand": {
+        "value": 0.35,
+        "source": "default"
+      },
+      "mos": {
+        "value": 0.15,
+        "source": "default"
+      }
+    },
+    "warnings": [
+      "The buy price is the 90th-percentile cost, a 7% discount to the incentive price. The 30% house margin of safety would require 52.50."
+    ]
+  },
+  "fx": {
+    "date": "2026-12-11",
+    "base": "USD",
+    "quote": "AUD",
+    "rate": 1.5306
+  },
+  "llm": {
+    "intrinsicValueLow": 101.02,
+    "intrinsicValueHigh": 114.8,
+    "fairValue": 107.91,
+    "consensusBuyBelow": 107.14,
+    "consensusSellAbove": 154.97
+  },
+  "dbThresholds": {
+    "buyBelow": 107.142,
+    "sellAbove": 154.97325,
+    "source": "incentive-v3 incentive zones",
+    "kind": "commodity",
+    "fairValue": 114.795,
+    "lowConfidence": false
+  },
+  "divergencePct": -5.997647981183854,
+  "savedAt": "2026-12-12T00:41:10.364Z"
+}

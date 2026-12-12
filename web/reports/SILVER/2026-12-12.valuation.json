@@ -1,0 +1,77 @@
+{
+  "model": {
+    "kind": "commodity",
+    "modelVersion": "incentive-v3",
+    "ticker": "SILVER",
+    "runAt": "2026-12-12T00:42:15.827Z",
+    "ok": true,
+    "currency": "AUD/oz",
+    "price": 67.17037843093873,
+    "codeFairValue": 53.571,
+    "codeIvLow": 35.2038,
+    "codeIvHigh": 53.571,
+    "buyBelow": 45.918,
+    "sellAbove": 69.64229999999999,
+    "verdictZone": "hold",
+    "houseMosPrice": 24.5,
+    "sellSignalWithheld": true,
+    "spotVsIncentivePct": 25.385709490094865,
+    "costCurve": {
+      "aisc50": 35.2038,
+      "aisc90": 45.918,
+      "incentivePrice": 53.571,
+      "thesis": "monetary",
+      "asOf": "2026-07",
+      "source": "Co-product basis: S&P Global Jan-2026 AISC $22.6 (2025) → $23.4 (2026F); World Silver Survey 2026. Incentive notional — ~72% of supply is by-product, so the cost curve barely disciplines price"
+    },
+    "assumptions": {
+      "aisc50": {
+        "value": 35.2038,
+        "source": "default"
+      },
+      "aisc90": {
+        "value": 45.918,
+        "source": "default"
+      },
+      "incentivePrice": {
+        "value": 53.571,
+        "source": "default"
+      },
+      "overvaluedBand": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "mos": {
+        "value": 0.15,
+        "source": "default"
+      }
+    },
+    "warnings": [
+      "The buy price is the 90th-percentile cost, a 14% discount to the incentive price. The 30% house margin of safety would require 24.50.",
+      "Gold and silver are monetary metals: real yields, central-bank buying and the US dollar set the price, and most silver is a by-product, so the mining cost curve gives a floor but not a ceiling. This model has no calibrated real-yield anchor, so it issues no sell verdict on a monetary metal. Above the incentive price the zone is hold, and the sell level is a cost-curve reference only. Judge the holding on the monetary thesis (real yields, the US dollar, official demand)."
+    ]
+  },
+  "fx": {
+    "date": "2026-12-11",
+    "base": "USD",
+    "quote": "AUD",
+    "rate": 1.5306
+  },
+  "llm": {
+    "intrinsicValueLow": 48.21,
+    "intrinsicValueHigh": 58.93,
+    "fairValue": 53.57,
+    "consensusBuyBelow": 45.92,
+    "consensusSellAbove": 69.64
+  },
+  "dbThresholds": {
+    "buyBelow": 45.918,
+    "sellAbove": 69.64229999999999,
+    "source": "incentive-v3 incentive zones",
+    "kind": "commodity",
+    "fairValue": 53.571,
+    "lowConfidence": false
+  },
+  "divergencePct": -0.0018666816001151171,
+  "savedAt": "2026-12-12T00:43:57.791Z"
+}
