@@ -14,6 +14,9 @@
  *   node --import tsx scripts/refresh-filings.ts --add-file ~/Downloads/report.pdf --ticker BHP.AX \
  *       --type quarterly-report --title "BHP Operational Review Sep 2026" [--url https://…]
  *                                                               # register a PDF saved by hand
+ *   node --import tsx scripts/refresh-filings.ts --add-url https://…/report.pdf --ticker NEM.AX \
+ *       --type annual-report --title "Newmont 2025 Annual Report" --no-discover
+ *                                                               # download one known PDF address
  *
  * Progress and failures go to data/filings-refresh-status.json; a page that cannot be read or
  * lists no reports fails that ticker, which shows on Refresh Status and the banner.
@@ -50,26 +53,41 @@ function args() {
   return {
     all: argv.includes("--all"), discover: !argv.includes("--no-discover"),
     tickers: values("--ticker").map(t => t.toUpperCase().endsWith(".AX") ? t.toUpperCase() : `${t.toUpperCase()}.AX`),
-    addFile: values("--add-file")[0], type: values("--type")[0], title: values("--title")[0], url: values("--url")[0],
+    addFile: values("--add-file")[0], addUrl: values("--add-url")[0],
+    type: values("--type")[0], title: values("--title")[0], url: values("--url")[0],
   };
+}
+
+/** Store a PDF's bytes under data/filings and register it for extraction. */
+function register(db: ReturnType<typeof getDb>["$client"], ticker: string, bytes: Buffer, name: string, type: string, title: string,
+  address: string | undefined, sourcePage: string) {
+  if (!DOCUMENT_TYPES.includes(type as DocumentType)) throw new Error(`--type must be one of ${DOCUMENT_TYPES.join(", ")}`);
+  if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") throw new Error(`${name} is not a PDF`);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  if (documentBySha(db, ticker, sha256)) { log(`${name} is already registered for ${ticker}`); return; }
+  const url = address ?? `file:${path.basename(name)}#${sha256.slice(0, 12)}`;
+  if (documentByUrl(db, url)) { log(`${url} is already registered`); return; }
+  const fetchedAt = new Date().toISOString();
+  const rel = path.join("data", "filings", ticker.replace(/\.AX$/, ""), documentFileName(fetchedAt.slice(0, 10), title, name));
+  fs.mkdirSync(path.dirname(rel), { recursive: true });
+  fs.writeFileSync(rel, bytes);
+  insertDocument(db, { ticker, url, title, documentType: type, period: null, sourcePage, fetchedAt, sha256,
+    filePath: rel, bytes: bytes.length, status: "downloaded" });
+  log(`registered ${rel}`);
 }
 
 /** Register a PDF the owner saved by hand (for sites that refuse automated downloads). */
 function addFile(db: ReturnType<typeof getDb>["$client"], ticker: string, file: string, type: string, title: string, url?: string) {
-  if (!DOCUMENT_TYPES.includes(type as DocumentType)) throw new Error(`--type must be one of ${DOCUMENT_TYPES.join(", ")}`);
-  const bytes = fs.readFileSync(file);
-  if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") throw new Error(`${file} is not a PDF`);
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  if (documentBySha(db, ticker, sha256)) { log(`${file} is already registered for ${ticker}`); return; }
-  const address = url ?? `file:${path.basename(file)}#${sha256.slice(0, 12)}`;
-  if (documentByUrl(db, address)) { log(`${address} is already registered`); return; }
-  const fetchedAt = new Date().toISOString();
-  const rel = path.join("data", "filings", ticker.replace(/\.AX$/, ""), documentFileName(fetchedAt.slice(0, 10), title, file));
-  fs.mkdirSync(path.dirname(rel), { recursive: true });
-  fs.copyFileSync(file, rel);
-  insertDocument(db, { ticker, url: address, title, documentType: type, period: null, sourcePage: "added by hand", fetchedAt, sha256,
-    filePath: rel, bytes: bytes.length, status: "downloaded" });
-  log(`registered ${rel}`);
+  register(db, ticker, fs.readFileSync(file), file, type, title, url, "added by hand");
+}
+
+/**
+ * Download one known PDF address through the polite client (robots.txt, rate limit, PDF check),
+ * for companies whose investor pages refuse automated reads but whose file host does not.
+ */
+async function addUrl(db: ReturnType<typeof getDb>["$client"], client: PoliteClient, ticker: string, href: string, type: string, title: string) {
+  const { bytes, finalUrl } = await client.pdf(href);
+  register(db, ticker, bytes, new URL(finalUrl).pathname, type, title, href, "added by address");
 }
 
 async function main() {
@@ -86,6 +104,12 @@ async function main() {
       addFile(db, opts.tickers[0], opts.addFile, opts.type, opts.title, opts.url);
     }
 
+    const client = new PoliteClient(path.join("data", "filings", "http-cache.json"));
+    if (opts.addUrl) {
+      if (opts.tickers.length !== 1 || !opts.type || !opts.title) throw new Error("--add-url needs one --ticker, --type and --title");
+      await addUrl(db, client, opts.tickers[0], opts.addUrl, opts.type, opts.title);
+    }
+
     const checks = sourceChecks(db);
     const now = new Date();
     const sources = registry.sources.filter(s => opts.tickers.length ? opts.tickers.includes(s.ticker)
@@ -94,7 +118,6 @@ async function main() {
     for (const t of unknown) results[t] = { error: "Not in data/filings-sources.json" };
     log(`${sources.length} of ${registry.sources.length} source(s) to check${opts.discover ? "" : " (extraction only)"}`);
 
-    const client = new PoliteClient(path.join("data", "filings", "http-cache.json"));
     const outcomes: TickerOutcome[] = [];
     for (const source of sources) {
       saveStatus(`${source.ticker}: ${opts.discover ? "checking reports" : "extracting"}`);
