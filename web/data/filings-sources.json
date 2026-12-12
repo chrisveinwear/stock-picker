@@ -12,8 +12,9 @@
     },
     {
       "ticker": "NHF.AX", "issuer": "nib holdings limited", "schema": "insurer",
-      "pages": [{ "url": "https://www.nib.com.au/shareholders", "follow": true }],
-      "notes": "Unverified address."
+      "pages": [{ "url": "https://www.nib.com.au/shareholders/company-reporting/financial-results", "follow": false }],
+      "pdfLinkPattern": "nib\\.com\\.au/docs/",
+      "notes": "Address checked in a browser on 2026-12-12. Report links are /docs/<slug> and serve the PDF directly, with no .pdf ending."
     },
     {
       "ticker": "DXS.AX", "issuer": "Dexus", "schema": "reit",
@@ -56,9 +57,9 @@
     },
     {
       "ticker": "A2M.AX", "issuer": "The a2 Milk Company Limited", "schema": "general",
-      "pages": [{ "url": "https://thea2milkcompany.com/investors/", "follow": true }],
+      "pages": [{ "url": "https://thea2milkcompany.com/results", "follow": false }],
       "pdfHosts": ["assets-au-01.kc-usercontent.com"],
-      "notes": "Unverified address. The FY26 annual report used in filings/operating-statements.json is served from assets-au-01.kc-usercontent.com."
+      "notes": "Address checked in a browser on 2026-12-12. PDFs are served from assets-au-01.kc-usercontent.com (the FY26 annual report used in filings/operating-statements.json is one)."
     },
     {
       "ticker": "AMC.AX", "issuer": "Amcor plc", "schema": "general",
@@ -67,18 +68,18 @@
     },
     {
       "ticker": "BXB.AX", "issuer": "Brambles Limited", "schema": "general",
-      "pages": [{ "url": "https://www.brambles.com/investors", "follow": true }],
-      "notes": "Unverified address. PDFs live under /Content/cms/… (see filings/annual.json). Reports in USD."
+      "pages": [{ "url": "https://www.brambles.com/results-centre", "follow": false }],
+      "notes": "Address checked in a browser on 2026-12-12. PDFs live under /Content/cms/<period>-Results/pdf/. Reports in USD."
     },
     {
       "ticker": "CKF.AX", "issuer": "Collins Foods Limited", "schema": "general", "fiscalYearEndMonth": 4,
-      "pages": [{ "url": "https://www.collinsfoods.com/investor-centre/", "follow": true }],
-      "notes": "Unverified address. Fiscal year ends late April / early May (52/53 weeks)."
+      "pages": [{ "url": "https://www.collinsfoods.com/investors/news-and-announcements/", "follow": false }],
+      "notes": "Address checked in a browser on 2026-12-12. Announcements are drawn by a YourIR script with no links in the page, so discovery finds nothing; add reports with --add-file. Fiscal year ends late April / early May (52/53 weeks)."
     },
     {
       "ticker": "CSL.AX", "issuer": "CSL Limited", "schema": "general",
-      "pages": [{ "url": "https://investors.csl.com/investors/financial-results-and-information/", "follow": true }],
-      "notes": "Unverified address. Reports in USD."
+      "pages": [{ "url": "https://investors.csl.com/investors/financial-results-and-information", "follow": false }, { "url": "https://investors.csl.com/investors/annual-reports", "follow": false }],
+      "notes": "Address checked in a browser on 2026-12-12. No trailing slash: the address with one returns 404. Reports in USD."
     },
     {
       "ticker": "DMP.AX", "issuer": "Domino's Pizza Enterprises Ltd", "schema": "general",
@@ -88,17 +89,18 @@
     {
       "ticker": "EBO.AX", "issuer": "EBOS Group Limited", "schema": "general",
       "pages": [{ "url": "https://www.ebosgroup.com/investors/", "follow": true }],
-      "notes": "Unverified address."
+      "notes": "Address checked in a browser on 2026-12-12. The page links to investor.ebosgroup.com, which returned an SSL error (HTTP 525) on 2026-12-12. Retry later or add reports with --add-file."
     },
     {
       "ticker": "EDV.AX", "issuer": "Endeavour Group Limited", "schema": "general",
-      "pages": [{ "url": "https://www.endeavourgroup.com.au/investors/results-and-reports", "follow": true }],
-      "notes": "Unverified address."
+      "pages": [{ "url": "https://www.endeavourgroup.com.au/investor-relations/results-and-presentations", "follow": false }],
+      "pdfHosts": ["cdn.prod.website-files.com"],
+      "notes": "Address checked in a browser on 2026-12-12. The results page redirects to /investor-relations; most PDFs are on cdn.prod.website-files.com."
     },
     {
       "ticker": "GNG.AX", "issuer": "GR Engineering Services Limited", "schema": "general",
-      "pages": [{ "url": "https://www.gres.com.au/investors/", "follow": true }],
-      "notes": "Unverified address."
+      "pages": [{ "url": "https://www.gres.com.au/news/category/annual-reports/default.aspx", "follow": true }],
+      "notes": "Address checked in a browser on 2026-12-12. Each annual report has its own article page (/news/article/...) that links the PDF; follow reads them."
     },
     {
       "ticker": "ING.AX", "issuer": "Inghams Group Limited", "schema": "general",
@@ -118,8 +120,10 @@
     },
     {
       "ticker": "RDX.AX", "issuer": "Redox Limited", "schema": "general",
-      "pages": [{ "url": "https://www.redox.com/investors/", "follow": true }],
-      "notes": "Unverified address."
+      "pages": [{ "url": "https://redox.com/investor-centre/", "follow": false }],
+      "pdfHosts": ["wcsecure.weblink.com.au"],
+      "pdfLinkPattern": "wcsecure\\.weblink\\.com\\.au/clients/redox/headline\\.aspx",
+      "notes": "Address checked in a browser on 2026-12-12. Report links are Weblink headline pages that redirect to wcsecure.weblink.com.au/pdf/RDX/<id>.pdf. Only the current year is in the page; older years load by script."
     },
     {
       "ticker": "SKC.AX", "issuer": "SkyCity Entertainment Group Limited", "schema": "general",

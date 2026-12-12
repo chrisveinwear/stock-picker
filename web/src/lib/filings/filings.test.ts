@@ -75,6 +75,15 @@ describe("discovery", () => {
     expect(links[0]).toMatchObject({ documentType: "results-presentation", period: "FY2026" });
   });
 
+  it("treats links matching a source's pdfLinkPattern as PDFs", () => {
+    const html = `<a href="/docs/2026-annual-report">2026 Annual Report</a><a href="/docs/privacy">Privacy</a>
+      <a href="https://wcsecure.weblink.com.au/clients/redox/headline.aspx?headlineid=1">Annual Report to shareholders</a>`;
+    const page = { url: "https://www.nib.com.au/shareholders/company-reporting/financial-results" };
+    expect(discoverLinks(html, page, {})).toHaveLength(0);
+    expect(discoverLinks(html, page, { pdfLinkPattern: "nib\\.com\\.au/docs/" }).map(l => l.documentType)).toEqual(["annual-report"]);
+    expect(discoverLinks(html, page, { pdfLinkPattern: "weblink\\.com\\.au/clients/redox/headline\\.aspx" })).toHaveLength(1);
+  });
+
   it("follows same-site results pages only", () => {
     const html = `<a href="/investors/results-and-reports">Results and reports</a><a href="https://other.com/results">Results</a><a href="/careers">Careers</a>`;
     expect(followLinks(html, { url: "https://www.example.com/investors" })).toEqual(["https://www.example.com/investors/results-and-reports"]);

@@ -43,6 +43,12 @@ export type FilingSource = {
   linkRules?: { documentType: DocumentType; pattern: string }[];
   /** Hosts this company serves its PDFs from besides the page's own host (CDNs, IR platforms). */
   pdfHosts?: string[];
+  /**
+   * Case-insensitive regex for links that serve a PDF without ending in .pdf (nib's
+   * /docs/<slug>, or an IR platform's headline page that redirects to the PDF). The
+   * download still checks that the bytes are a PDF.
+   */
+  pdfLinkPattern?: string;
   /** Days between checks outside reporting season. Default 7. */
   checkEveryDays?: number;
   /** Fiscal year end month (1–12) for period inference. Default 6 (June). */

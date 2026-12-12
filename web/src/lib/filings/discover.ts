@@ -82,13 +82,13 @@ export function classify(text: string, url: string, source?: Pick<FilingSource, 
   return null;
 }
 
-function isPdf(url: URL, text: string, pdfHosts: string[]): boolean {
-  return /\.pdf$/i.test(url.pathname) || /\(pdf\)|\bpdf\b\s*[\d.]+\s*[km]b/i.test(text) ||
+function isPdf(url: URL, text: string, pdfHosts: string[], pdfLinkPattern?: string): boolean {
+  return /\.pdf$/i.test(url.pathname) || (!!pdfLinkPattern && new RegExp(pdfLinkPattern, "i").test(url.toString())) || /\(pdf\)|\bpdf\b\s*[\d.]+\s*[km]b/i.test(text) ||
     (pdfHosts.includes(url.hostname) && /\/(pdf|download|file|document)s?\//i.test(url.pathname));
 }
 
 /** Report PDFs linked from one page, deduplicated by URL, in page order. */
-export function discoverLinks(html: string, page: SourcePage, source: Pick<FilingSource, "linkRules" | "pdfHosts">): LinkCandidate[] {
+export function discoverLinks(html: string, page: SourcePage, source: Pick<FilingSource, "linkRules" | "pdfHosts" | "pdfLinkPattern">): LinkCandidate[] {
   const base = new URL(page.url);
   const out = new Map<string, LinkCandidate>();
   for (const a of parseAnchors(html)) {
@@ -97,7 +97,7 @@ export function discoverLinks(html: string, page: SourcePage, source: Pick<Filin
     try { url = new URL(a.href, base); } catch { continue; }
     if (url.protocol !== "https:" && url.protocol !== "http:") continue;
     if (/(^|\.)asx\.com\.au$/i.test(url.hostname)) continue;
-    if (!isPdf(url, a.text, source.pdfHosts ?? [])) continue;
+    if (!isPdf(url, a.text, source.pdfHosts ?? [], source.pdfLinkPattern)) continue;
     url.hash = "";
     if (url.protocol === "http:") url.protocol = "https:";
     const documentType = classify(a.text, url.toString(), source);
