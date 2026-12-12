@@ -6,8 +6,13 @@ import * as schema from "@/db/schema";
 import { emptyFinancialYear, type EquityFundamentals, type FinancialYear } from "../yahoo-finance";
 import type { ResearchAlert } from "../research-alerts";
 import { buildEntryRows, entryRow, morningstarView } from "./entry";
+import { entryThresholdFor } from "./report-thresholds";
+import { readReport } from "../report-store";
+import path from "node:path";
+
+const reportsDir = path.join(__dirname, "..", "..", "..", "reports");
 import { financialKind, screenCompany } from "./screen";
-import { ensureScreenTables, getScreenState, parseMetrics, runScreen, type ScreenDeps } from "./store";
+import { ensureScreenTables, getScreenState, parseMetrics, passesScreen, runPassingTickers, runScreen, type ScreenDeps } from "./store";
 import { getUniverse, holdingsDate, parseHoldingsCsv, toUniverse, universeAgeDays, type Universe } from "./universe";
 
 const fundamentals = (over: Partial<EquityFundamentals> = {}): EquityFundamentals => ({
@@ -190,6 +195,30 @@ describe("runScreen", () => {
     expect(parseMetrics(state.rows.find(r => r.ticker === "AAA.AX")!).roe).toMatchObject({ status: "pass" });
   });
 
+  it("records which tickers passed when a run completes, for the weekly digest", async () => {
+    const db = memoryDb();
+    const paused = await runScreen(db, universe, deps().d, { limit: 2 });
+    expect(db.select().from(schema.screenRuns).all()[0].passingTickers).toBeNull();
+    await runScreen(db, universe, deps().d);
+    const run = db.select().from(schema.screenRuns).all().find(r => r.id === paused.runId)!;
+    const passing = runPassingTickers(run)!;
+    expect(passing).toEqual(getScreenState(db).rows.filter(passesScreen).map(r => r.ticker).sort());
+    expect(passing.length).toBeGreaterThan(0);
+    expect(runPassingTickers({ passingTickers: "not json" })).toBeNull();
+    expect(passesScreen({ status: "ok", passes: 7, fails: 0, gaps: 0 })).toBe(true);
+    expect(passesScreen({ status: "ok", passes: 6, fails: 0, gaps: 1 })).toBe(false);
+    expect(passesScreen({ status: "error", passes: 0, fails: 0, gaps: 7 })).toBe(false);
+  });
+
+  it("adds the pass-list column to a screen_runs table created before it", () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec("CREATE TABLE screen_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL, finished_at TEXT, universe_as_of TEXT, universe_size INTEGER NOT NULL)");
+    sqlite.exec("INSERT INTO screen_runs (started_at, finished_at, universe_size) VALUES ('2026-12-01', '2026-12-01', 200)");
+    ensureScreenTables(sqlite);
+    const db = drizzle(sqlite, { schema });
+    expect(db.select().from(schema.screenRuns).all()).toMatchObject([{ universeSize: 200, passingTickers: null }]);
+  });
+
   it("resumes an interrupted run without refetching finished tickers", async () => {
     const db = memoryDb();
     const first = deps();
@@ -269,8 +298,8 @@ const alert = (over: Partial<ResearchAlert>): ResearchAlert => ({
 
 describe("distance to entry", () => {
   it("uses the returned buy threshold and measures the fall needed to reach it", () => {
-    const row = entryRow({ ticker: "AAA.AX", price: 100, priceBasis: "live", fairValue: 120, buyBelow: 90, reportDate: "2026-12-01", onWatchlist: true, today });
-    expect(row).toMatchObject({ entryPrice: 90, entryBasis: "model threshold", confidence: "model threshold", reportAgeDays: 8 });
+    const row = entryRow({ ticker: "AAA.AX", price: 100, priceBasis: "live", fairValue: 120, buyBelow: 90, thresholdConfidence: "verified", reportDate: "2026-12-01", onWatchlist: true, today });
+    expect(row).toMatchObject({ entryPrice: 90, entryBasis: "model threshold", confidence: "verified", reportAgeDays: 8, kind: "equity" });
     expect(row.fallToEntryPct).toBeCloseTo(10);
     expect(row.marginOfSafetyPct).toBeCloseTo(16.667, 2);
   });
@@ -279,9 +308,19 @@ describe("distance to entry", () => {
     const row = entryRow({ ticker: "CSL.AX", price: 200.48, priceBasis: "live", fairValue: 141.98, buyBelow: null,
       thresholdWithheldReason: "Scenario values span 101% of the base value.", onWatchlist: true, today });
     expect(row.entryPrice).toBeCloseTo(99.386);
-    expect(row).toMatchObject({ entryBasis: "fair value less 30%", confidence: "provisional" });
+    expect(row).toMatchObject({ entryBasis: "fair value less 30%", confidence: "withheld", confidenceNote: "Scenario values span 101% of the base value." });
     expect(row.fallToEntryPct).toBeCloseTo(50.43, 1);
     expect(row.marginOfSafetyPct).toBeCloseTo(-41.2, 1);
+  });
+
+  it("labels a provisional model threshold and a manual target from the alert's confidence", () => {
+    const provisional = entryRow({ ticker: "AAA.AX", price: 100, priceBasis: "live", fairValue: 120, buyBelow: 84,
+      thresholdConfidence: "provisional", thresholdNote: "Scenario values span 80% of the base value.", onWatchlist: true, today });
+    expect(provisional).toMatchObject({ confidence: "provisional", entryBasis: "model threshold", confidenceNote: "Scenario values span 80% of the base value." });
+    const manual = entryRow({ ticker: "AAA.AX", price: 100, priceBasis: "live", fairValue: 120, buyBelow: 80, thresholdConfidence: "manual", onWatchlist: true, today });
+    expect(manual).toMatchObject({ confidence: "manual", entryBasis: "manual target" });
+    // A threshold with no recorded confidence is never shown as verified.
+    expect(entryRow({ ticker: "AAA.AX", price: 100, priceBasis: "live", fairValue: 120, buyBelow: 80, onWatchlist: true, today }).confidence).toBe("provisional");
   });
 
   it("shows a price already below entry as a negative distance and handles missing values", () => {
@@ -313,12 +352,34 @@ describe("distance to entry", () => {
     });
     expect(rows.map(r => r.ticker)).toEqual(["CCC.AX", "AAA.AX", "BBB.AX", "GOLD", "DDD.AX"]);
     expect(rows[0]).toMatchObject({ price: 13, priceBasis: "live", entryPrice: 14, confidence: "unchecked", onWatchlist: false, companyName: "Sea Co" });
-    expect(rows[1]).toMatchObject({ entryPrice: 90, confidence: "model threshold", onWatchlist: true });
-    expect(rows[2]).toMatchObject({ entryPrice: 35, confidence: "provisional", verdict: "avoid", reportDate: "2026-11-01" });
+    expect(rows[1]).toMatchObject({ entryPrice: 90, confidence: "verified", onWatchlist: true });
+    expect(rows[2]).toMatchObject({ entryPrice: 35, confidence: "withheld", verdict: "avoid", reportDate: "2026-11-01" });
     expect(rows[3]).toMatchObject({ price: 6000, priceBasis: "report", entryPrice: 3500 });
     expect(rows[4]).toMatchObject({ price: 9, priceBasis: "report", confidence: "no fair value" });
     // Watch-list rows reuse the alert's price; commodities are never sent to the equity quote.
     expect(quoted.sort()).toEqual(["CCC.AX", "DDD.AX"]);
+  });
+
+  it("keeps crude oil and Optiscan apart and uses a report's own threshold when the name is not tracked", async () => {
+    const copper = readReport(path.join(reportsDir, "COPPER", "2026-12-12.md"))!.frontmatter;
+    const rows = await buildEntryRows({
+      today: new Date("2026-12-12T02:00:00Z"), alerts: [],
+      reports: [
+        { ticker: "OIL", date: "2026-12-12", frontmatter: { ticker: "OIL", commodity: "oil" } },
+        { ticker: "OIL.AX", date: "2026-12-12", frontmatter: { ticker: "OIL.AX", companyName: "Optiscan Imaging Limited" } },
+        { ticker: "COPPER", date: "2026-12-12", frontmatter: copper },
+      ],
+      amounts: async fm => fm.ticker === "COPPER" ? { fairValue: 7.65, fairValueBasis: "model", spot: 8.4007 } : { fairValue: 10, fairValueBasis: "model", spot: 9 },
+      livePrice: async () => null,
+      threshold: (ticker, fm) => entryThresholdFor(
+        [{ ticker: "COPPER", reportDate: "2026-12-12", generatedBy: String(copper.generatedBy), buyBelow: 5.43, sellAbove: 9.95, fairValue: null }],
+        ticker, fm, "2026-12-12"),
+    });
+    const byTicker = Object.fromEntries(rows.map(r => [r.ticker, r]));
+    expect(byTicker.OIL).toMatchObject({ kind: "commodity", companyName: "Oil (physical commodity)" });
+    expect(byTicker["OIL.AX"]).toMatchObject({ kind: "equity", companyName: "Optiscan Imaging Limited" });
+    expect(byTicker.COPPER).toMatchObject({ entryPrice: 5.43, entryBasis: "model threshold", kind: "commodity" });
+    expect(["verified", "provisional"]).toContain(byTicker.COPPER.confidence);
   });
 });
 

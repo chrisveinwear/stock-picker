@@ -8,8 +8,12 @@ const verdictStyles: Record<string, string> = {
   avoid: "bg-red-900 text-red-300", hold: "bg-blue-900 text-blue-300",
 };
 const confidenceStyles: Record<EntryRow["confidence"], string> = {
-  "model threshold": "text-emerald-400", provisional: "text-amber-400", "legacy range": "text-amber-400",
-  unchecked: "text-zinc-400", "no fair value": "text-zinc-600",
+  verified: "text-emerald-400", provisional: "text-amber-400", manual: "text-sky-300", withheld: "text-amber-400",
+  "legacy range": "text-amber-400", unchecked: "text-zinc-400", "no fair value": "text-zinc-600",
+};
+const confidenceLabel: Record<EntryRow["confidence"], string> = {
+  verified: "Verified", provisional: "Provisional", manual: "Manual target", withheld: "Threshold withheld",
+  "legacy range": "Legacy range", unchecked: "Unchecked", "no fair value": "No fair value",
 };
 
 type SortKey = "ticker" | "price" | "fairValue" | "mos" | "entry" | "fall" | "verdict" | "confidence" | "age" | "pfv" | "stars";
@@ -100,7 +104,8 @@ export default function EntryTable({ rows, morningstar }: { rows: EntryRow[]; mo
               return (
                 <tr key={r.ticker} className="border-b border-zinc-800/60 hover:bg-zinc-900/60">
                   <td className="px-2 py-2">
-                    <Link href={`/research/${r.ticker}`} className="font-medium text-zinc-100 hover:underline">{r.ticker.replace(/\.AX$/, "")}</Link>
+                    <Link href={`/research/${r.ticker}`} className="font-medium text-zinc-100 hover:underline">{r.ticker}</Link>
+                    {r.kind === "commodity" && <span className="ml-1.5 rounded bg-zinc-800 px-1 py-0.5 text-[10px] text-zinc-400">commodity</span>}
                     <div className="max-w-56 truncate text-xs text-zinc-500" title={r.companyName ?? ""}>{r.companyName}</div>
                   </td>
                   <td className="px-2 py-2 text-right tabular-nums" title={r.priceBasis === "report" ? "Price recorded in the report; no live quote was available" : undefined}>
@@ -121,8 +126,8 @@ export default function EntryTable({ rows, morningstar }: { rows: EntryRow[]; mo
                     {r.verdict ? <span className={`rounded px-1.5 py-0.5 capitalize ${verdictStyles[r.verdict] ?? "bg-zinc-800 text-zinc-300"}`}>{r.verdict}</span> : <span className="text-zinc-600">—</span>}
                   </td>
                   <td className={`max-w-56 px-2 py-2 text-xs ${confidenceStyles[r.confidence]}`} title={r.confidenceNote ?? undefined}>
-                    <span className="capitalize">{r.confidence}</span>
-                    {r.confidence === "provisional" && r.confidenceNote && <div className="truncate text-[11px] text-zinc-500">{r.confidenceNote}</div>}
+                    <span>{confidenceLabel[r.confidence]}</span>
+                    {(r.confidence === "provisional" || r.confidence === "withheld") && r.confidenceNote && <div className="truncate text-[11px] text-zinc-500">{r.confidenceNote}</div>}
                   </td>
                   <td className={`px-2 py-2 text-right tabular-nums ${r.reportAgeDays != null && r.reportAgeDays > 30 ? "text-amber-400" : "text-zinc-300"}`} title={r.reportDate ?? undefined}>
                     {r.reportAgeDays == null ? "—" : `${r.reportAgeDays}d`}

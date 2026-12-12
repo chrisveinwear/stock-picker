@@ -6,6 +6,7 @@ const stateLabel: Record<JobState, { text: string; className: string }> = {
   ok: { text: "On schedule", className: "border-emerald-500/40 text-emerald-300" },
   running: { text: "Running now", className: "border-sky-500/40 text-sky-300" },
   never: { text: "Never run", className: "border-amber-500/40 text-amber-300" },
+  unscheduled: { text: "Not scheduled", className: "border-amber-500/40 text-amber-300" },
   overdue: { text: "Overdue", className: "border-amber-500/40 text-amber-300" },
   stalled: { text: "Stopped part-way", className: "border-red-500/40 text-red-300" },
   failed: { text: "Last run had failures", className: "border-red-500/40 text-red-300" },
@@ -77,6 +78,7 @@ function JobCard({ job }: { job: JobHealth }) {
 export default function RefreshStatusPage() {
   const jobs = getJobHealth();
   const neverRun = jobs.length > 0 && jobs.every((job) => job.state === "never");
+  const notInstalled = jobs.filter((job) => job.scheduleInstalled === false);
   return (
     <div className="max-w-3xl space-y-5">
       <div>
@@ -85,9 +87,13 @@ export default function RefreshStatusPage() {
           Jobs macOS runs in the background while you are logged in. A run missed while the Mac was asleep starts when it wakes.
         </p>
       </div>
-      {neverRun && (
+      {(neverRun || notInstalled.length > 0) && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
-          <p className="font-medium">No scheduled job has run yet.</p>
+          <p className="font-medium">
+            {neverRun
+              ? "No scheduled job has run yet."
+              : `Not installed in launchd: ${notInstalled.map((job) => job.title).join(", ")}. These only run when you start them by hand.`}
+          </p>
           <p className="mt-1">
             Turn the schedule on by running this once in Terminal from the project folder:
           </p>

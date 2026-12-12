@@ -15,6 +15,7 @@
  * Files written before startedAt/finishedAt existed still read correctly.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export type Slot = { hour: number; minute: number };
@@ -64,7 +65,7 @@ export const JOBS: JobDef[] = [
   // (writeJobStatus below does it).
   {
     key: "screen", label: "com.stockpicker.screen", title: "Universe screen",
-    covers: "the nightly universe screen",
+    covers: "the universe screen results",
     script: "scripts/screen-universe.ts", log: "scripts/screen-universe.log",
     schedule: [at(3, 0)], graceMinutes: 120, stallMinutes: 60, optional: true,
   },
@@ -124,7 +125,7 @@ export function describeSchedule(schedule: Slot[]): string {
   return `Daily at ${times.join(", ")}`;
 }
 
-export type JobState = "ok" | "running" | "never" | "overdue" | "stalled" | "failed";
+export type JobState = "ok" | "running" | "never" | "unscheduled" | "overdue" | "stalled" | "failed";
 
 export type JobHealth = {
   key: string;
@@ -132,6 +133,8 @@ export type JobHealth = {
   label: string;
   log: string;
   schedule: string;
+  /** Whether launchd has this job's plist; null when that could not be checked. */
+  scheduleInstalled: boolean | null;
   state: JobState;
   /** One sentence for the banner; null when nothing is wrong. */
   problem: string | null;
@@ -176,18 +179,26 @@ const ago = (from: Date, now: Date) => {
   return `${Math.round(hours / 24)} days ago`;
 };
 
-export function evaluateJob(job: JobDef, status: JobStatusFile | null, now: Date): JobHealth {
+/** The latest scheduled time whose grace period has run out: a run must have finished after it. */
+export function lastDeadline(job: JobDef, now: Date): Date {
+  return previousRun(job.schedule, new Date(now.getTime() - job.graceMinutes * 60_000));
+}
+
+export function evaluateJob(
+  job: JobDef, status: JobStatusFile | null, now: Date, scheduleInstalled: boolean | null = null,
+): JobHealth {
   const expected = previousRun(job.schedule, now);
   const base = {
     key: job.key, title: job.title, label: job.label, log: job.log,
     schedule: describeSchedule(job.schedule),
+    scheduleInstalled,
     expectedBy: expected.toISOString(),
     nextRun: nextRun(job.schedule, now).toISOString(),
   };
   if (!status) {
     return {
       ...base, state: "never",
-      problem: `This job has never run on a schedule, so ${job.covers} only change when you refresh by hand`,
+      problem: `${job.title} has never run, so nothing refreshes ${job.covers} unless you run it by hand`,
       lastStarted: null, lastFinished: null, lastUpdate: null, runningStep: null,
       errors: [], warnings: [], overdueReports: [],
     };
@@ -197,19 +208,27 @@ export function evaluateJob(job: JobDef, status: JobStatusFile | null, now: Date
   const { errors, warnings } = splitErrors(job.key, status);
   const isRunning = !!status.running;
   const minutesSinceUpdate = (now.getTime() - updated.getTime()) / 60_000;
-  const missedSlot = updated.getTime() < expected.getTime() &&
-    now.getTime() - expected.getTime() > job.graceMinutes * 60_000;
+  // Older files have no finishedAt; a finished run's last write is its end.
+  const lastFinished = status.finishedAt ?? (isRunning ? null : status.updatedAt);
+  // Freshness is judged by when a run last finished. Comparing only against the
+  // latest slot let a run days old pass while that slot was inside its grace period.
+  const finished = lastFinished ? new Date(lastFinished) : null;
+  const missedSlot = !finished || finished.getTime() < lastDeadline(job, now).getTime();
+  const lastRanAgo = ago(finished ?? updated, now);
 
   let state: JobState = "ok";
   let problem: string | null = null;
   if (isRunning && minutesSinceUpdate > job.stallMinutes) {
     state = "stalled";
     problem = `${job.title} stopped part-way through (${status.running}) ${ago(updated, now)}`;
-  } else if (missedSlot) {
-    state = "overdue";
-    problem = `${job.title} last ran ${ago(updated, now)} and missed its scheduled run, so ${job.covers} may be out of date`;
   } else if (isRunning) {
     state = "running";
+  } else if (missedSlot && scheduleInstalled === false) {
+    state = "unscheduled";
+    problem = `${job.title} is not scheduled and last ran ${lastRanAgo}, so ${job.covers} only change when you refresh by hand`;
+  } else if (missedSlot) {
+    state = "overdue";
+    problem = `${job.title} last ran ${lastRanAgo} and missed its scheduled run, so ${job.covers} may be out of date`;
   } else if (errors.length) {
     state = "failed";
     problem = errors.length === 1
@@ -220,8 +239,7 @@ export function evaluateJob(job: JobDef, status: JobStatusFile | null, now: Date
   return {
     ...base, state, problem,
     lastStarted: status.startedAt ?? null,
-    // Older files have no finishedAt; a finished run's last write is its end.
-    lastFinished: status.finishedAt ?? (isRunning ? null : status.updatedAt),
+    lastFinished,
     lastUpdate: status.updatedAt,
     runningStep: status.running ?? null,
     errors, warnings,
@@ -230,8 +248,16 @@ export function evaluateJob(job: JobDef, status: JobStatusFile | null, now: Date
 }
 
 /** Health of every monitored job. Optional jobs appear once their script exists. */
-export function getJobHealth(now = new Date(), root = process.cwd()): JobHealth[] {
+export function getJobHealth(now = new Date(), root = process.cwd(), launchAgentsDir?: string): JobHealth[] {
   return JOBS
     .filter((job) => !job.optional || existsSync(path.join(root, job.script)))
-    .map((job) => evaluateJob(job, readJobStatus(job.key, root), now));
+    .map((job) => evaluateJob(job, readJobStatus(job.key, root), now, isScheduleInstalled(job, launchAgentsDir)));
+}
+
+/** Whether install-launchd.sh has put this job's plist in place; null when the folder cannot be read. */
+export function isScheduleInstalled(
+  job: JobDef, launchAgentsDir = path.join(os.homedir(), "Library", "LaunchAgents"),
+): boolean | null {
+  if (!existsSync(launchAgentsDir)) return null;
+  return existsSync(path.join(launchAgentsDir, `${job.label}.plist`));
 }

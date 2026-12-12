@@ -31,7 +31,7 @@ export default function StaleDataBanner() {
   }, [pathname]);
 
   if (!problems.length || pathname.startsWith("/refresh-status")) return null;
-  const neverInstalled = problems.every((p) => p.state === "never");
+  const neverInstalled = problems.every((p) => p.state === "never" || p.state === "unscheduled");
 
   return (
     <div role="alert" className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
@@ -40,7 +40,7 @@ export default function StaleDataBanner() {
           ? "Automatic refresh is not set up — the figures here only change when you refresh by hand."
           : "Some data may be out of date."}
       </p>
-      {!neverInstalled && (
+      {problems.some((p) => p.state !== "never") && (
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-amber-200/90">
           {problems.map((p) => <li key={p.key}>{p.problem}.</li>)}
         </ul>

@@ -25,7 +25,8 @@ export function ensureScreenTables(sqlite: Database.Database) {
     started_at TEXT NOT NULL,
     finished_at TEXT,
     universe_as_of TEXT,
-    universe_size INTEGER NOT NULL
+    universe_size INTEGER NOT NULL,
+    passing_tickers TEXT
   );
   CREATE TABLE IF NOT EXISTS screen_results (
     ticker TEXT PRIMARY KEY NOT NULL,
@@ -39,7 +40,25 @@ export function ensureScreenTables(sqlite: Database.Database) {
     gaps INTEGER NOT NULL DEFAULT 0, not_applicable INTEGER NOT NULL DEFAULT 0,
     metrics_json TEXT, latest_statement_date TEXT, screened_at TEXT NOT NULL
   );`);
+  const runColumns = new Set((sqlite.prepare("PRAGMA table_info(screen_runs)").all() as { name: string }[]).map(c => c.name));
+  if (!runColumns.has("passing_tickers")) sqlite.exec("ALTER TABLE screen_runs ADD COLUMN passing_tickers TEXT");
   ready.add(sqlite);
+}
+
+/** A ticker passes the screen when it has data and every applicable metric passed (no fails, no gaps). */
+export function passesScreen(row: Pick<ScreenRow, "status" | "fails" | "gaps" | "passes">): boolean {
+  return row.status === "ok" && row.fails === 0 && row.gaps === 0 && row.passes > 0;
+}
+
+/** The passing tickers recorded for a completed run, or null if none were recorded. */
+export function runPassingTickers(run: Pick<ScreenRun, "passingTickers">): string[] | null {
+  if (!run.passingTickers) return null;
+  try {
+    const parsed = JSON.parse(run.passingTickers);
+    return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === "string") : null;
+  } catch {
+    return null;
+  }
 }
 
 export type ScreenDeps = {
@@ -130,7 +149,10 @@ export async function runScreen(db: Db, universe: Universe, deps: ScreenDeps, op
     for (const r of db.select({ ticker: screenResults.ticker }).from(screenResults).all()) {
       if (!current.has(r.ticker)) db.delete(screenResults).where(eq(screenResults.ticker, r.ticker)).run();
     }
-    db.update(screenRuns).set({ finishedAt: deps.now().toISOString() }).where(eq(screenRuns.id, runId)).run();
+    // Record what passed, so the weekly digest can list names that newly pass.
+    const passing = db.select().from(screenResults).all().filter(passesScreen).map(r => r.ticker).sort();
+    db.update(screenRuns).set({ finishedAt: deps.now().toISOString(), passingTickers: JSON.stringify(passing) })
+      .where(eq(screenRuns.id, runId)).run();
   }
   return { runId, resumed, screened, errors, remaining: pending.length - screened, complete };
 }

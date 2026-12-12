@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { ThesisNote } from "@/components/thesis-note";
+import Link from "next/link";
+import { unratedNewsWarning, type NewsHealthSummary } from "@/lib/news-health-message";
 
 type DigestItem = {
   id: number;
@@ -27,7 +29,7 @@ type DigestGroup = {
   thesisFlagged: boolean;
 };
 
-type DigestResponse = { groups: DigestGroup[]; classifierAvailable: boolean };
+type DigestResponse = { groups: DigestGroup[]; classifierAvailable: boolean; health?: NewsHealthSummary | null };
 
 const sentimentDot: Record<string, string> = {
   positive: "bg-emerald-500",
@@ -104,6 +106,19 @@ export default function NewsDigestPanel() {
             Claude CLI unavailable — showing headlines without AI classification.
           </p>
         )}
+
+        {(() => {
+          const warning = unratedNewsWarning(data?.health);
+          if (!warning) return null;
+          return (
+            <div role="alert" className="mb-3 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+              <p className="font-medium">{warning.headline}</p>
+              <p className="mt-0.5 text-amber-200/90">{warning.detail}</p>
+              {warning.signIn && <p className="mt-0.5 text-amber-200/90">Open Terminal, run <code>claude</code> and sign in, then refresh.</p>}
+              <Link href="/news" className="mt-0.5 inline-block underline underline-offset-2">See the unrated headlines</Link>
+            </div>
+          );
+        })()}
 
         {loading ? (
           <p className="text-sm text-zinc-500">Loading…</p>

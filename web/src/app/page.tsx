@@ -1,9 +1,8 @@
-import { positionTotals } from "@/lib/portfolio-totals";
 import { getDb } from "@/db";
-import { watchlist, portfolioHoldings, stockPicks, researchReports } from "@/db/schema";
+import { watchlist, stockPicks, researchReports } from "@/db/schema";
 import { desc } from "drizzle-orm";
-import { getQuotes, getMetalPrices } from "@/lib/yahoo-finance";
-import { getMetalPositions } from "@/lib/metals";
+import { loadPortfolioReport } from "@/lib/portfolio-report-loader";
+import { dashboardPortfolio, type DashboardPortfolio, type Tile } from "@/lib/dashboard-portfolio";
 import { alertCoverage, getResearchAlerts } from "@/lib/research-alerts";
 import { checkAlerts } from "@/lib/alerts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,10 +27,56 @@ function pnlColour(pnl: number) {
   return pnl >= 0 ? "text-emerald-400" : "text-red-400";
 }
 
+/** "9 Dec 2026" for a date or ISO time. */
+function asOfDate(iso: string) {
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+}
+
+async function loadPortfolioTiles(): Promise<{ portfolio: DashboardPortfolio | null; portfolioError: string | null }> {
+  try {
+    return { portfolio: dashboardPortfolio(await loadPortfolioReport()), portfolioError: null };
+  } catch (error) {
+    return { portfolio: null, portfolioError: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function PortfolioTile({ href, title, titleClass = "text-zinc-200", tile, sub, subWarn = false }: {
+  href: string; title: string; titleClass?: string; tile: Tile; sub: string; subWarn?: boolean;
+}) {
+  return (
+    <Link href={href} className="block">
+      <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 transition-colors">
+        <div className="min-w-0">
+          <p className={`text-sm font-medium ${titleClass}`}>{title}</p>
+          <p className={`text-xs ${subWarn ? "text-amber-400" : "text-zinc-500"}`}>{sub}</p>
+          {tile.unpriced.length > 0 && (
+            <p className="text-xs text-amber-400">
+              No price: {tile.unpriced.map(u => u.ticker).join(", ")} (not in the total)
+            </p>
+          )}
+          {tile.stale.length > 0 && (
+            <p className="text-xs text-amber-400">
+              Old price: {tile.stale.map(s => `${s.ticker}${s.since ? ` since ${asOfDate(s.since)}` : ""}`).join(", ")}
+            </p>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          <p className={`text-sm font-semibold ${tile.staleValue > 0 ? "text-amber-300" : ""}`}>{tile.priced > 0 ? `$${fmt(tile.value)}` : "—"}</p>
+          {tile.priced < tile.count && <p className="text-[11px] text-amber-400">{tile.priced} of {tile.count} priced</p>}
+          {tile.pnlPct != null && (
+            <p className={`text-xs ${pnlColour(tile.pnl)}`}>
+              {tile.pnl >= 0 ? "+" : ""}{tile.pnlPct.toFixed(1)}%
+            </p>
+          )}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
 export default async function DashboardPage() {
   const db = getDb();
-  const allHoldings  = db.select().from(portfolioHoldings).all();
-  const allMetals    = getMetalPositions(db);
   const allWatchItems = db.select().from(watchlist).all();
   const recentReports = db.select().from(researchReports).orderBy(desc(researchReports.createdAt)).limit(5).all();
   // Headline count = tickers covered (matches the /research page badge), not
@@ -42,64 +87,16 @@ export default async function DashboardPage() {
   const allPicks     = db.select().from(stockPicks).all();
   const activePicks  = allPicks.filter(p => p.status === "bought");
 
-  // ── Live equity quotes ────────────────────────────────────────────────────
-  const liveHoldings = allHoldings.filter(h => h.priceType !== "manual");
-  const qMap: Record<string, number> = {};
-  if (liveHoldings.length) {
-    try {
-      const quotes = await getQuotes(liveHoldings.map(h => h.ticker), true);
-      for (const q of quotes) qMap[q.ticker] = q.lastPrice;
-    } catch {}
-  }
-
-  function priceFor(h: typeof allHoldings[0]): number {
-    if (h.priceType === "manual") return h.manualPrice ?? 0;
-    return qMap[h.ticker] ?? 0;
-  }
-
-  // ── Metal spot prices ─────────────────────────────────────────────────────
-  const spotMap: Record<string, number> = {};
-  if (allMetals.length) {
-    try {
-      const mp = await getMetalPrices();
-      spotMap.gold   = mp.goldAud;
-      spotMap.silver = mp.silverAud;
-    } catch {}
-  }
-
-  // ── Per-account totals ────────────────────────────────────────────────────
-  function equityTotals(account: string) {
-    const group = allHoldings.filter(h => (h.account ?? "personal") === account);
-    return { ...positionTotals(group.map(h => ({ units: h.shares, price: priceFor(h), unitCost: h.avgCost }))), holdings: group };
-  }
-
-  function metalTotals(account: string) {
-    const group = allMetals.filter(m => (m.account ?? "personal") === account);
-    const totals = positionTotals(group.map(m => ({ units: m.ounces, price: spotMap[m.metal] ?? null, unitCost: m.avgCostAud })));
-    return { ...totals, oz: group.reduce((sum, m) => sum + m.ounces, 0), holdings: group };
-  }
-
-  const personal = equityTotals("personal");
-  const superAcc = equityTotals("super");
-  const maxwell  = equityTotals("maxwell");
-  const myMetals = metalTotals("personal");
-  const mxMetals = metalTotals("maxwell");
-
-  // My total = personal equities + super + my metals
-  const myTotal  = personal.value + superAcc.value + myMetals.value;
-  const myCost   = personal.cost  + superAcc.cost  + myMetals.cost;
-  const myPnl    = personal.pnl + superAcc.pnl + myMetals.pnl;
-
-  // Maxwell total = maxwell equities + maxwell metals
-  const mxTotal  = maxwell.value + mxMetals.value;
-  const mxCost   = maxwell.cost  + mxMetals.cost;
-  const mxPnl    = maxwell.pnl + mxMetals.pnl;
-
-  // Grand total
-  const grandTotal = myTotal + mxTotal;
-  const grandCost  = myCost  + mxCost;
-  const grandPnl   = myPnl + mxPnl;
-  const grandPnlPct = grandCost > 0 ? (grandPnl / grandCost) * 100 : 0;
+  // ── Portfolio totals: the same report the Portfolio page uses ────────────
+  // A position with no price is listed, not counted as zero; old prices are flagged.
+  const { portfolio, portfolioError } = await loadPortfolioTiles();
+  const household = portfolio?.household;
+  const unpriced = portfolio ? [...portfolio.owner.total.unpriced, ...portfolio.maxwell.total.unpriced] : [];
+  const stalePositions = portfolio ? [...portfolio.owner.total.stale, ...portfolio.maxwell.total.stale] : [];
+  const superAsOf = portfolio?.superPrice.map(p => p.asOf).filter((d): d is string => !!d).sort()[0] ?? null;
+  const superAge = !portfolio?.superPrice.length ? null
+    : superAsOf ? `as of ${asOfDate(superAsOf)}${portfolio.superPrice.some(p => p.stale) ? " (stale)" : ""}`
+    : "has no date (stale)";
 
   // Buy/sell zones from the same source as the Action Alerts page: the latest
   // research report's thresholds with commodity-aware pricing (lib/research-alerts).
@@ -134,8 +131,29 @@ export default async function DashboardPage() {
     <div className="space-y-8 max-w-5xl">
       <div>
         <h1 className="text-2xl font-bold">Dashboard</h1>
-        <p className="text-zinc-400 text-sm mt-1">All portfolios · AUD · {personal.priced + superAcc.priced + maxwell.priced + myMetals.priced + mxMetals.priced} of {allHoldings.length + allMetals.length} positions priced</p>
+        <p className="text-zinc-400 text-sm mt-1">
+          All portfolios · AUD
+          {household && ` · ${household.priced} of ${household.count} positions priced`}
+          {portfolio?.pricesAsOf.newest && ` · prices as of ${asOfDate(portfolio.pricesAsOf.newest)}`}
+        </p>
       </div>
+
+      {(unpriced.length > 0 || stalePositions.length > 0) && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
+          {unpriced.length > 0 && (
+            <p>
+              {unpriced.length} position{unpriced.length === 1 ? " has" : "s have"} no price and {unpriced.length === 1 ? "is" : "are"} left out of the totals:{" "}
+              {unpriced.map(u => `${u.ticker}${u.costBase ? ` (cost $${fmt(u.costBase)})` : ""}`).join(", ")}.
+            </p>
+          )}
+          {stalePositions.length > 0 && household && (
+            <p>
+              ${fmt(household.staleValue)} of the total is valued at old prices:{" "}
+              {stalePositions.map(s => `${s.ticker}${s.since ? ` since ${asOfDate(s.since)}` : ""}`).join(", ")}.
+            </p>
+          )}
+        </div>
+      )}
 
       {buyZoneCount > 0 && (
         <Link href="/watchlist">
@@ -174,11 +192,17 @@ export default async function DashboardPage() {
             <CardTitle className="text-xs text-zinc-400 font-medium uppercase tracking-wide">Total Value — All Portfolios</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-3xl font-bold">{grandTotal > 0 ? `$${fmt(grandTotal)}` : "—"}</p>
-            {grandPnl !== 0 && (
-              <p className={`text-sm mt-1 ${pnlColour(grandPnl)}`}>
-                {grandPnl >= 0 ? "+" : "−"}${fmt(Math.abs(grandPnl))} ({grandPnlPct >= 0 ? "+" : ""}{grandPnlPct.toFixed(1)}%) unrealised
+            <p className="text-3xl font-bold">{household && household.priced > 0 ? `$${fmt(household.value)}` : "—"}</p>
+            {household && household.pnlPct != null && household.pnl !== 0 && (
+              <p className={`text-sm mt-1 ${pnlColour(household.pnl)}`}>
+                {household.pnl >= 0 ? "+" : "−"}${fmt(Math.abs(household.pnl))} ({household.pnlPct >= 0 ? "+" : ""}{household.pnlPct.toFixed(1)}%) unrealised
               </p>
+            )}
+            {household && household.priced < household.count && (
+              <p className="text-xs mt-1 text-amber-400">{household.priced} of {household.count} positions priced</p>
+            )}
+            {household && household.staleValue > 0 && (
+              <p className="text-xs mt-1 text-amber-400">${fmt(household.staleValue)} on old prices</p>
             )}
           </CardContent>
         </Card>
@@ -209,150 +233,54 @@ export default async function DashboardPage() {
       </div>
 
       {/* ── Per-portfolio breakdown ──────────────────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-        {/* MY PORTFOLIO */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
-            <h2 className="font-semibold text-zinc-100">My Portfolio</h2>
-            {myTotal > 0 && (
-              <span className="text-sm text-zinc-400">
-                <span className="font-medium text-zinc-100">${fmt(myTotal)}</span>
-                {myCost > 0 && (
-                  <span className={`ml-2 text-xs ${pnlColour(myPnl)}`}>
-                    {myPnl >= 0 ? "+" : ""}{((myPnl / myCost) * 100).toFixed(1)}%
-                  </span>
+      {!portfolio ? (
+        <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
+          Portfolio figures could not be loaded{portfolioError ? ` (${portfolioError})` : ""}. <Link href="/portfolio" className="underline">Open the portfolio page</Link>.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {([["owner", "My Portfolio"], ["maxwell", "Maxwell's Portfolio"]] as const).map(([scope, heading]) => {
+            const s = portfolio[scope];
+            return (
+              <div key={scope} className="space-y-3">
+                <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+                  <h2 className="font-semibold text-zinc-100">{heading}</h2>
+                  {s.total.priced > 0 && (
+                    <span className="text-sm text-zinc-400">
+                      <span className="font-medium text-zinc-100">${fmt(s.total.value)}</span>
+                      {s.total.pnlPct != null && (
+                        <span className={`ml-2 text-xs ${pnlColour(s.total.pnl)}`}>
+                          {s.total.pnl >= 0 ? "+" : ""}{s.total.pnlPct.toFixed(1)}%
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </div>
+                {s.total.count > 0 && (
+                  <p className="text-xs text-zinc-500 px-1">
+                    {s.total.priced} of {s.total.count} positions priced
+                    {s.total.staleValue > 0 && <span className="text-amber-400"> · ${fmt(s.total.staleValue)} on old prices</span>}
+                  </p>
                 )}
-              </span>
-            )}
-          </div>
-
-          {/* Personal equities */}
-          {personal.count > 0 && (
-            <Link href="/portfolio" className="block">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 transition-colors">
-                <div>
-                  <p className="text-sm font-medium text-zinc-200">Equities</p>
-                  <p className="text-xs text-zinc-500">{personal.count} holdings · {activePicks.length} active picks</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold">{personal.value > 0 ? `$${fmt(personal.value)}` : "—"}</p>
-                  {personal.cost > 0 && personal.value > 0 && (
-                    <p className={`text-xs ${pnlColour(personal.pnl)}`}>
-                      {personal.pnl >= 0 ? "+" : ""}{((personal.pnl / personal.cost) * 100).toFixed(1)}%
-                    </p>
-                  )}
-                </div>
-              </div>
-            </Link>
-          )}
-
-          {/* Super */}
-          {superAcc.count > 0 && (
-            <Link href="/portfolio" className="block">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 transition-colors">
-                <div>
-                  <p className="text-sm font-medium text-zinc-200">Superannuation</p>
-                  <p className="text-xs text-zinc-500">{superAcc.count} fund{superAcc.count !== 1 ? "s" : ""}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold">{superAcc.value > 0 ? `$${fmt(superAcc.value)}` : "—"}</p>
-                  {superAcc.cost > 0 && superAcc.value > 0 && (
-                    <p className={`text-xs ${pnlColour(superAcc.pnl)}`}>
-                      {superAcc.pnl >= 0 ? "+" : ""}{((superAcc.pnl / superAcc.cost) * 100).toFixed(1)}%
-                    </p>
-                  )}
-                </div>
-              </div>
-            </Link>
-          )}
-
-          {/* My metals */}
-          {myMetals.holdings.length > 0 && (
-            <Link href="/metals" className="block">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 transition-colors">
-                <div>
-                  <p className="text-sm font-medium text-amber-400">◆ Metals</p>
-                  <p className="text-xs text-zinc-500">{myMetals.oz.toFixed(4)} oz · {myMetals.holdings.map(m => m.metal).join(", ")}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold">{myMetals.value > 0 ? `$${fmt(myMetals.value)}` : "—"}</p>
-                  {myMetals.cost > 0 && myMetals.value > 0 && (
-                    <p className={`text-xs ${pnlColour(myMetals.pnl)}`}>
-                      {myMetals.pnl >= 0 ? "+" : ""}{((myMetals.pnl / myMetals.cost) * 100).toFixed(1)}%
-                    </p>
-                  )}
-                </div>
-              </div>
-            </Link>
-          )}
-
-          {personal.count === 0 && superAcc.count === 0 && myMetals.holdings.length === 0 && (
-            <p className="text-zinc-500 text-sm px-1">No holdings yet.</p>
-          )}
-        </div>
-
-        {/* MAXWELL'S PORTFOLIO */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
-            <h2 className="font-semibold text-zinc-100">Maxwell&apos;s Portfolio</h2>
-            {mxTotal > 0 && (
-              <span className="text-sm text-zinc-400">
-                <span className="font-medium text-zinc-100">${fmt(mxTotal)}</span>
-                {mxCost > 0 && (
-                  <span className={`ml-2 text-xs ${pnlColour(mxPnl)}`}>
-                    {mxPnl >= 0 ? "+" : ""}{((mxPnl / mxCost) * 100).toFixed(1)}%
-                  </span>
+                {s.byClass.shares.count > 0 && (
+                  <PortfolioTile href="/portfolio" title="Equities" tile={s.byClass.shares}
+                    sub={`${s.byClass.shares.count} holding${s.byClass.shares.count !== 1 ? "s" : ""}${scope === "owner" ? ` · ${activePicks.length} active picks` : ""}`} />
                 )}
-              </span>
-            )}
-          </div>
-
-          {/* Maxwell equities */}
-          {maxwell.count > 0 && (
-            <Link href="/portfolio" className="block">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 transition-colors">
-                <div>
-                  <p className="text-sm font-medium text-zinc-200">Equities</p>
-                  <p className="text-xs text-zinc-500">{maxwell.count} holding{maxwell.count !== 1 ? "s" : ""}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold">{maxwell.value > 0 ? `$${fmt(maxwell.value)}` : "—"}</p>
-                  {maxwell.cost > 0 && maxwell.value > 0 && (
-                    <p className={`text-xs ${pnlColour(maxwell.pnl)}`}>
-                      {maxwell.pnl >= 0 ? "+" : ""}{((maxwell.pnl / maxwell.cost) * 100).toFixed(1)}%
-                    </p>
-                  )}
-                </div>
+                {s.byClass.super.count > 0 && (
+                  <PortfolioTile href="/portfolio" title="Superannuation" tile={s.byClass.super}
+                    sub={`${s.byClass.super.count} fund${s.byClass.super.count !== 1 ? "s" : ""}${superAge ? ` · unit price ${superAge}` : ""}`}
+                    subWarn={portfolio.superPrice.some(p => p.stale)} />
+                )}
+                {s.byClass.metals.count > 0 && (
+                  <PortfolioTile href="/metals" title="◆ Metals" titleClass="text-amber-400" tile={s.byClass.metals}
+                    sub={`${s.byClass.metals.units.toFixed(4)} oz · ${s.byClass.metals.names.join(", ")}`} />
+                )}
+                {s.total.count === 0 && <p className="text-zinc-500 text-sm px-1">No holdings yet.</p>}
               </div>
-            </Link>
-          )}
-
-          {/* Maxwell metals */}
-          {mxMetals.holdings.length > 0 && (
-            <Link href="/metals" className="block">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 transition-colors">
-                <div>
-                  <p className="text-sm font-medium text-amber-400">◆ Metals</p>
-                  <p className="text-xs text-zinc-500">{mxMetals.oz.toFixed(4)} oz · {mxMetals.holdings.map(m => m.metal).join(", ")}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold">{mxMetals.value > 0 ? `$${fmt(mxMetals.value)}` : "—"}</p>
-                  {mxMetals.cost > 0 && mxMetals.value > 0 && (
-                    <p className={`text-xs ${pnlColour(mxMetals.pnl)}`}>
-                      {mxMetals.pnl >= 0 ? "+" : ""}{((mxMetals.pnl / mxMetals.cost) * 100).toFixed(1)}%
-                    </p>
-                  )}
-                </div>
-              </div>
-            </Link>
-          )}
-
-          {maxwell.count === 0 && mxMetals.holdings.length === 0 && (
-            <p className="text-zinc-500 text-sm px-1">No holdings yet.</p>
-          )}
+            );
+          })}
         </div>
-      </div>
+      )}
 
       {/* ── Investment Pipeline ──────────────────────────────────────────── */}
       <div>
