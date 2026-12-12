@@ -1,0 +1,875 @@
+{
+  "model": {
+    "kind": "equity",
+    "modelVersion": "bank-ri-v1",
+    "ticker": "CBA.AX",
+    "runAt": "2026-12-12T01:32:29.769Z",
+    "ok": true,
+    "currency": "AUD",
+    "price": 167.19,
+    "codeIvLow": 49.78234760669327,
+    "codeIvHigh": 63.05640177940814,
+    "codeFairValue": 55.337857692280735,
+    "discountRate": 0.11705163323783477,
+    "qualityTier": "solid",
+    "ownerEarningsMultiple": 0,
+    "exitMultiple": 8.742157613314491,
+    "stage1Growth": 0.025,
+    "startingNetMargin": 0,
+    "marginHistory": [],
+    "netDebt": null,
+    "methods": {
+      "dcf": 55.337857692280735,
+      "ownerEarningsMultiple": 0,
+      "graham": 81.87613107705032,
+      "impliedGrowth": null
+    },
+    "analystTargetMean": 125.99332,
+    "baseOwnerEarnings": 10485298214.191645,
+    "baseBasis": "Normalised earnings: sustainable return on equity 13.3% × latest common equity",
+    "assumptions": {
+      "riskFreeRate": {
+        "value": 0.047619999999999996,
+        "source": "derived",
+        "benchmark": {
+          "series": "FCMYGBAG10D",
+          "currency": "AUD",
+          "observed": "2026-12-09",
+          "released": "2026-12-11",
+          "rate": 0.047619999999999996,
+          "url": "https://www.rba.gov.au/statistics/tables/csv/f2-data.csv"
+        },
+        "note": "RBA FCMYGBAG10D, observed 2026-12-09, published 2026-12-11"
+      },
+      "equityRiskPremium": {
+        "value": 0.055,
+        "source": "default",
+        "note": "Long-run model policy assumption, frozen at capture"
+      },
+      "requiredReturn": {
+        "value": 0.1,
+        "source": "default"
+      },
+      "terminalRoe": {
+        "value": 0.13322446399409998,
+        "source": "derived",
+        "note": "Median return on average common equity, capped at 20%"
+      },
+      "roeFallback": {
+        "value": 0.12,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "targetNetMargin": {
+        "value": 0.1,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "terminalGrowth": {
+        "value": 0.025,
+        "source": "default"
+      },
+      "taxRate": {
+        "value": 0.3,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "costOfDebtFallback": {
+        "value": 0.06,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "stage1Growth": {
+        "value": 0.04,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "exitMultiple": {
+        "value": 12,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "marginOfSafety": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "discountRateFloor": {
+        "value": 0.08,
+        "source": "default"
+      },
+      "discountRateCeiling": {
+        "value": 0.16,
+        "source": "default"
+      },
+      "betaFloor": {
+        "value": 0.6,
+        "source": "default"
+      },
+      "betaCap": {
+        "value": 2.5,
+        "source": "default"
+      },
+      "stage1GrowthMin": {
+        "value": -0.05,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "stage1GrowthMax": {
+        "value": 0.12,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "exitMultipleMin": {
+        "value": 7,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      },
+      "exitMultipleMax": {
+        "value": 22,
+        "source": "default",
+        "note": "Not used by bank-ri-v1"
+      }
+    },
+    "history": [
+      {
+        "date": "2022-06-30",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": 1518000000,
+        "interestExpense": null,
+        "taxProvision": null,
+        "pretaxIncome": null,
+        "netIncome": null,
+        "operatingCashFlow": null,
+        "capitalExpenditure": null,
+        "freeCashFlow": null,
+        "totalDebt": null,
+        "cashAndCashEquivalents": null,
+        "stockholdersEquity": null,
+        "ordinarySharesNumber": null,
+        "fieldCurrencies": {
+          "depreciationAndAmortization": "AUD"
+        }
+      },
+      {
+        "date": "2023-06-30",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": 1110000000,
+        "interestExpense": 21419000000,
+        "taxProvision": 4145000000,
+        "pretaxIncome": 14241000000,
+        "netIncome": 9998000000,
+        "operatingCashFlow": -8390000000,
+        "capitalExpenditure": -1568000000,
+        "freeCashFlow": -9958000000,
+        "totalDebt": 161553000000,
+        "cashAndCashEquivalents": 108008000000,
+        "stockholdersEquity": 71628000000,
+        "ordinarySharesNumber": 1674519391,
+        "fieldCurrencies": {
+          "depreciationAndAmortization": "AUD",
+          "interestExpense": "AUD",
+          "taxProvision": "AUD",
+          "pretaxIncome": "AUD",
+          "netIncome": "AUD",
+          "operatingCashFlow": "AUD",
+          "capitalExpenditure": "AUD",
+          "freeCashFlow": "AUD",
+          "totalDebt": "AUD",
+          "cashAndCashEquivalents": "AUD",
+          "stockholdersEquity": "AUD"
+        },
+        "operatingCashFlowSource": "Yahoo Finance annualOperatingCashFlow"
+      },
+      {
+        "date": "2024-06-30",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": 1498000000,
+        "interestExpense": 38220000000,
+        "taxProvision": 4301000000,
+        "pretaxIncome": 13782000000,
+        "netIncome": 9394000000,
+        "operatingCashFlow": -25623000000,
+        "capitalExpenditure": -1322000000,
+        "freeCashFlow": -26945000000,
+        "totalDebt": 186685000000,
+        "cashAndCashEquivalents": 48110000000,
+        "stockholdersEquity": 73088000000,
+        "ordinarySharesNumber": 1672070030,
+        "fieldCurrencies": {
+          "depreciationAndAmortization": "AUD",
+          "interestExpense": "AUD",
+          "taxProvision": "AUD",
+          "pretaxIncome": "AUD",
+          "netIncome": "AUD",
+          "operatingCashFlow": "AUD",
+          "capitalExpenditure": "AUD",
+          "freeCashFlow": "AUD",
+          "totalDebt": "AUD",
+          "cashAndCashEquivalents": "AUD",
+          "stockholdersEquity": "AUD"
+        },
+        "operatingCashFlowSource": "Yahoo Finance annualOperatingCashFlow"
+      },
+      {
+        "date": "2025-06-30",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": 1398000000,
+        "interestExpense": 41087000000,
+        "taxProvision": 4416000000,
+        "pretaxIncome": 14549000000,
+        "netIncome": 10116000000,
+        "operatingCashFlow": -825000000,
+        "capitalExpenditure": -1636000000,
+        "freeCashFlow": -2461000000,
+        "totalDebt": 216232000000,
+        "cashAndCashEquivalents": 55503000000,
+        "stockholdersEquity": 78776000000,
+        "ordinarySharesNumber": 1671842146,
+        "fieldCurrencies": {
+          "depreciationAndAmortization": "AUD",
+          "interestExpense": "AUD",
+          "taxProvision": "AUD",
+          "pretaxIncome": "AUD",
+          "netIncome": "AUD",
+          "operatingCashFlow": "AUD",
+          "capitalExpenditure": "AUD",
+          "freeCashFlow": "AUD",
+          "totalDebt": "AUD",
+          "cashAndCashEquivalents": "AUD",
+          "stockholdersEquity": "AUD"
+        },
+        "operatingCashFlowSource": "Yahoo Finance annualOperatingCashFlow"
+      },
+      {
+        "date": "2026-06-30",
+        "totalRevenue": null,
+        "operatingIncome": null,
+        "ebit": null,
+        "ebitda": null,
+        "depreciationAndAmortization": 1490000000,
+        "interestExpense": 40146000000,
+        "taxProvision": 4669000000,
+        "pretaxIncome": 15580000000,
+        "netIncome": 10866000000,
+        "operatingCashFlow": -6503000000,
+        "capitalExpenditure": -2040000000,
+        "freeCashFlow": -8543000000,
+        "totalDebt": 218869000000,
+        "cashAndCashEquivalents": 49650000000,
+        "stockholdersEquity": 78704000000,
+        "ordinarySharesNumber": 1671830607,
+        "fieldCurrencies": {
+          "depreciationAndAmortization": "AUD",
+          "interestExpense": "AUD",
+          "taxProvision": "AUD",
+          "pretaxIncome": "AUD",
+          "netIncome": "AUD",
+          "operatingCashFlow": "AUD",
+          "capitalExpenditure": "AUD",
+          "freeCashFlow": "AUD",
+          "totalDebt": "AUD",
+          "cashAndCashEquivalents": "AUD",
+          "stockholdersEquity": "AUD"
+        },
+        "operatingCashFlowSource": "Yahoo Finance annualOperatingCashFlow"
+      }
+    ],
+    "inputsProvenance": {
+      "price": {
+        "value": 167.19,
+        "source": "Yahoo Finance market quote",
+        "asOf": "2026-12-11T05:11:06.000Z"
+      },
+      "sharesOutstanding": {
+        "value": 1672123722,
+        "source": "Quote shares outstanding",
+        "asOf": "2026-12-12T01:32:29.769Z"
+      },
+      "fxFinToPrice": {
+        "value": 1,
+        "source": "Same reporting and listing currency",
+        "asOf": "2026-12-11"
+      },
+      "beta": {
+        "value": 1.262393331596996,
+        "source": "60-month regression beta 1.340 against STW.AX, weighted 77% by its precision and the rest toward 1 (Yahoo Finance raw beta 0.771)",
+        "asOf": "2026-12-12T01:32:29.769Z"
+      },
+      "taxRate": {
+        "value": 0.3016025456359197,
+        "source": "Median effective tax from annual statements"
+      },
+      "costOfDebt": {
+        "value": 0.1,
+        "source": "Median annual interest/debt"
+      },
+      "netDebt": {
+        "value": 169219000000,
+        "source": "Annual statements",
+        "asOf": "2026-06-30"
+      },
+      "epsTrailing": {
+        "value": 6.33,
+        "source": "verified against same-provider P/E",
+        "asOf": "2026-12-12T01:32:29.769Z"
+      },
+      "epsForward": {
+        "value": 6.76249,
+        "source": "verified against same-provider P/E",
+        "asOf": "2026-12-12T01:32:29.769Z"
+      },
+      "returnOnEquityPct": {
+        "value": 13.857000999999999,
+        "source": "Yahoo Finance financial data",
+        "asOf": "2026-12-12T01:32:29.769Z"
+      },
+      "profitMarginsPct": {
+        "value": 37.003,
+        "source": "Yahoo Finance financial data",
+        "asOf": "2026-12-12T01:32:29.769Z"
+      },
+      "revenueTTM": {
+        "value": 29365000192,
+        "source": "Trailing revenue converted to quote currency",
+        "asOf": "2026-12-12T01:32:29.769Z"
+      },
+      "baseOwnerEarnings": {
+        "value": 10485298214.191645,
+        "source": "Normalised earnings: sustainable return on equity 13.3% × latest common equity",
+        "asOf": "2026-06-30"
+      }
+    },
+    "cashFlowBridge": [],
+    "sensitivity": {
+      "ivLow": 49.78234760669327,
+      "ivHigh": 63.05640177940814,
+      "central": 55.337857692280735,
+      "swingPct": 23.9872931954258,
+      "lowConfidence": false,
+      "gridLow": 49.78234760669327,
+      "gridHigh": 63.05640177940814,
+      "scenarioLow": 53.60049399753094,
+      "scenarioHigh": 57.778928657986484,
+      "scenarioSwingPct": 7.550770547878306
+    },
+    "grid": [
+      {
+        "discountRate": 0.10705163323783477,
+        "terminalGrowth": 0.02,
+        "perShare": 61.21977749860176
+      },
+      {
+        "discountRate": 0.10705163323783477,
+        "terminalGrowth": 0.025,
+        "perShare": 62.08213023246023
+      },
+      {
+        "discountRate": 0.10705163323783477,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 63.05640177940814
+      },
+      {
+        "discountRate": 0.11705163323783477,
+        "terminalGrowth": 0.02,
+        "perShare": 54.91181796652706
+      },
+      {
+        "discountRate": 0.11705163323783477,
+        "terminalGrowth": 0.025,
+        "perShare": 55.337857692280735
+      },
+      {
+        "discountRate": 0.11705163323783477,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 55.81283845565855
+      },
+      {
+        "discountRate": 0.12705163323783478,
+        "terminalGrowth": 0.02,
+        "perShare": 49.78234760669327
+      },
+      {
+        "discountRate": 0.12705163323783478,
+        "terminalGrowth": 0.025,
+        "perShare": 49.91532245824739
+      },
+      {
+        "discountRate": 0.12705163323783478,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 50.061998764080805
+      }
+    ],
+    "forecast": null,
+    "scenarios": null,
+    "reverseGrowth": null,
+    "eligibility": {
+      "eligible": true,
+      "reasons": [],
+      "notes": []
+    },
+    "warnings": [
+      "Thresholds are advisory: bank-ri-v1 has no approved out-of-sample calibration."
+    ],
+    "driverDiagnostics": {
+      "beta": {
+        "raw": 0.771,
+        "beforeBounds": 1.262393331596996,
+        "lower": 0.6,
+        "upper": 2.5,
+        "applied": 1.262393331596996,
+        "isFallback": false,
+        "clamped": false,
+        "regression": 1.3404455404221065,
+        "basis": "regression",
+        "reason": "Uses the 60-month regression beta of 1.34, weighted 77% by its precision and the rest toward 1."
+      },
+      "discountRate": {
+        "riskFreeRate": 0.047619999999999996,
+        "equityRiskPremium": 0.055,
+        "riskFreeSource": "RBA FCMYGBAG10D, observed 2026-12-09, published 2026-12-11",
+        "premiumSource": "Long-run model policy assumption, frozen at capture",
+        "rawCapm": 0.090025,
+        "capmAfterBetaPolicy": 0.11705163323783477,
+        "lower": 0.08,
+        "upper": 0.16,
+        "applied": 0.11705163323783477,
+        "clamped": false,
+        "reason": "Uses CAPM with the applied beta, risk-free rate and equity risk premium."
+      },
+      "growth": {
+        "rawRevenueGrowth": null,
+        "lower": -0.05,
+        "upper": 0.12,
+        "configured": 0.04,
+        "applied": 0.04,
+        "source": "default",
+        "reason": "Comparable annual revenue growth is unavailable. The model uses its growth assumption."
+      },
+      "analystEps": {
+        "rawTrailing": 6.33,
+        "rawForward": 6.76249,
+        "reconciledTrailing": 6.33,
+        "reconciledForward": 6.76249,
+        "reconciledCurrency": "AUD",
+        "trailingSource": "verified against same-provider P/E",
+        "forwardSource": "verified against same-provider P/E",
+        "impliedGrowth": 0.06832385466034752,
+        "usedForForecast": false,
+        "reason": "Forward versus trailing EPS growth is a diagnostic. The operating DCF projects revenue growth."
+      },
+      "cashBase": {
+        "currency": "AUD",
+        "amount": -9250500000,
+        "statementCurrency": "AUD",
+        "fxFinToPrice": 1,
+        "period": "2026-06-30",
+        "basis": "Median signed operating cash less capex across 2023-06-30, 2024-06-30, 2025-06-30, 2026-06-30",
+        "periods": [
+          {
+            "date": "2022-06-30",
+            "providerPeriodEnd": "2022-06-30",
+            "basis": "unavailable",
+            "selected": false,
+            "reason": "No usable cash-flow bridge or earnings proxy for this period.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "depreciationAndAmortization": "AUD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": null,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": null,
+            "providerCapex": null,
+            "providerFreeCashFlow": null,
+            "providerNetIncome": null,
+            "providerRevenue": null,
+            "providerDepreciationAndAmortization": 1518000000,
+            "revenue": null,
+            "netIncome": null,
+            "depreciationAndAmortization": 1518000000,
+            "operatingCashFlow": null,
+            "capex": null,
+            "financingAdjustments": null,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": null,
+            "sourceUrl": null
+          },
+          {
+            "date": "2023-06-30",
+            "providerPeriodEnd": "2023-06-30",
+            "basis": "operating cash less capex",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "depreciationAndAmortization": "AUD",
+              "interestExpense": "AUD",
+              "taxProvision": "AUD",
+              "pretaxIncome": "AUD",
+              "netIncome": "AUD",
+              "operatingCashFlow": "AUD",
+              "capitalExpenditure": "AUD",
+              "freeCashFlow": "AUD",
+              "totalDebt": "AUD",
+              "cashAndCashEquivalents": "AUD",
+              "stockholdersEquity": "AUD",
+              "operatingCashFlowDirect": "AUD"
+            },
+            "providerOperatingCashFlow": -8390000000,
+            "providerOperatingCashFlowDirect": -8390000000,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "Yahoo Finance annualOperatingCashFlow",
+            "providerCapex": -1568000000,
+            "providerFreeCashFlow": -9958000000,
+            "providerNetIncome": 9998000000,
+            "providerRevenue": null,
+            "providerDepreciationAndAmortization": 1110000000,
+            "revenue": null,
+            "netIncome": 9998000000,
+            "depreciationAndAmortization": 1110000000,
+            "operatingCashFlow": -8390000000,
+            "capex": -1568000000,
+            "financingAdjustments": null,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": -9958000000,
+            "sourceUrl": null
+          },
+          {
+            "date": "2024-06-30",
+            "providerPeriodEnd": "2024-06-30",
+            "basis": "operating cash less capex",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "depreciationAndAmortization": "AUD",
+              "interestExpense": "AUD",
+              "taxProvision": "AUD",
+              "pretaxIncome": "AUD",
+              "netIncome": "AUD",
+              "operatingCashFlow": "AUD",
+              "capitalExpenditure": "AUD",
+              "freeCashFlow": "AUD",
+              "totalDebt": "AUD",
+              "cashAndCashEquivalents": "AUD",
+              "stockholdersEquity": "AUD",
+              "operatingCashFlowDirect": "AUD"
+            },
+            "providerOperatingCashFlow": -25623000000,
+            "providerOperatingCashFlowDirect": -25623000000,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "Yahoo Finance annualOperatingCashFlow",
+            "providerCapex": -1322000000,
+            "providerFreeCashFlow": -26945000000,
+            "providerNetIncome": 9394000000,
+            "providerRevenue": null,
+            "providerDepreciationAndAmortization": 1498000000,
+            "revenue": null,
+            "netIncome": 9394000000,
+            "depreciationAndAmortization": 1498000000,
+            "operatingCashFlow": -25623000000,
+            "capex": -1322000000,
+            "financingAdjustments": null,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": -26945000000,
+            "sourceUrl": null
+          },
+          {
+            "date": "2025-06-30",
+            "providerPeriodEnd": "2025-06-30",
+            "basis": "operating cash less capex",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "depreciationAndAmortization": "AUD",
+              "interestExpense": "AUD",
+              "taxProvision": "AUD",
+              "pretaxIncome": "AUD",
+              "netIncome": "AUD",
+              "operatingCashFlow": "AUD",
+              "capitalExpenditure": "AUD",
+              "freeCashFlow": "AUD",
+              "totalDebt": "AUD",
+              "cashAndCashEquivalents": "AUD",
+              "stockholdersEquity": "AUD",
+              "operatingCashFlowDirect": "AUD"
+            },
+            "providerOperatingCashFlow": -825000000,
+            "providerOperatingCashFlowDirect": -825000000,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "Yahoo Finance annualOperatingCashFlow",
+            "providerCapex": -1636000000,
+            "providerFreeCashFlow": -2461000000,
+            "providerNetIncome": 10116000000,
+            "providerRevenue": null,
+            "providerDepreciationAndAmortization": 1398000000,
+            "revenue": null,
+            "netIncome": 10116000000,
+            "depreciationAndAmortization": 1398000000,
+            "operatingCashFlow": -825000000,
+            "capex": -1636000000,
+            "financingAdjustments": null,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": -2461000000,
+            "sourceUrl": null
+          },
+          {
+            "date": "2026-06-30",
+            "providerPeriodEnd": "2026-06-30",
+            "basis": "operating cash less capex",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "depreciationAndAmortization": "AUD",
+              "interestExpense": "AUD",
+              "taxProvision": "AUD",
+              "pretaxIncome": "AUD",
+              "netIncome": "AUD",
+              "operatingCashFlow": "AUD",
+              "capitalExpenditure": "AUD",
+              "freeCashFlow": "AUD",
+              "totalDebt": "AUD",
+              "cashAndCashEquivalents": "AUD",
+              "stockholdersEquity": "AUD",
+              "operatingCashFlowDirect": "AUD"
+            },
+            "providerOperatingCashFlow": -6503000000,
+            "providerOperatingCashFlowDirect": -6503000000,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "Yahoo Finance annualOperatingCashFlow",
+            "providerCapex": -2040000000,
+            "providerFreeCashFlow": -8543000000,
+            "providerNetIncome": 10866000000,
+            "providerRevenue": null,
+            "providerDepreciationAndAmortization": 1490000000,
+            "revenue": null,
+            "netIncome": 10866000000,
+            "depreciationAndAmortization": 1490000000,
+            "operatingCashFlow": -6503000000,
+            "capex": -2040000000,
+            "financingAdjustments": null,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": -8543000000,
+            "sourceUrl": null
+          }
+        ],
+        "reason": "The model takes the median of 4 signed observations on the latest comparable basis and converts at valuation-date FX."
+      }
+    },
+    "marketBetaCheck": {
+      "benchmark": "STW.AX",
+      "observations": 60,
+      "from": "2021-12",
+      "through": "2026-11",
+      "currency": "AUD",
+      "beta": 1.3404455404221065,
+      "rSquared": 0.5364286865850283,
+      "standardError": 0.16362040252254995
+    },
+    "requiredReturnCheck": {
+      "rate": 0.1,
+      "maximumEntryPrice": 55.337857692280735,
+      "valueAtRequiredReturn": 67.9192024060976,
+      "cappedAtFairValue": true
+    },
+    "sectorModel": {
+      "kind": "bank",
+      "method": "Residual income (justified price-to-book)",
+      "formula": "Value per share = book value per share × (sustainable ROE − g) ÷ (cost of equity − g)",
+      "routeBasis": "Yahoo Finance classification Financial Services / Banks - Diversified",
+      "costOfEquity": 0.11705163323783477,
+      "growth": 0.025,
+      "driver": {
+        "label": "Sustainable return on equity",
+        "value": 0.13322446399409998,
+        "unit": "rate"
+      },
+      "bookValuePerShare": 47.068287450562224,
+      "distributionPerShare": 4.915386,
+      "payoutRatio": 0.7765222748815166,
+      "years": [
+        {
+          "date": "2022-06-30",
+          "netIncome": null,
+          "equity": null,
+          "returnOnEquity": null,
+          "operatingCashFlow": null,
+          "capex": null,
+          "cashPerShare": null
+        },
+        {
+          "date": "2023-06-30",
+          "netIncome": 9998000000,
+          "equity": 71628000000,
+          "returnOnEquity": null,
+          "operatingCashFlow": -8390000000,
+          "capex": -1568000000,
+          "cashPerShare": -5.010392859642914
+        },
+        {
+          "date": "2024-06-30",
+          "netIncome": 9394000000,
+          "equity": 73088000000,
+          "returnOnEquity": 0.12982669504408634,
+          "operatingCashFlow": -25623000000,
+          "capex": -1322000000,
+          "cashPerShare": -15.324118930592878
+        },
+        {
+          "date": "2025-06-30",
+          "netIncome": 10116000000,
+          "equity": 78776000000,
+          "returnOnEquity": 0.13322446399409998,
+          "operatingCashFlow": -825000000,
+          "capex": -1636000000,
+          "cashPerShare": -0.49346764105323615
+        },
+        {
+          "date": "2026-06-30",
+          "netIncome": 10866000000,
+          "equity": 78704000000,
+          "returnOnEquity": 0.137998475996952,
+          "operatingCashFlow": -6503000000,
+          "capex": -2040000000,
+          "cashPerShare": -3.8897481436048382
+        }
+      ],
+      "workings": [
+        {
+          "label": "Book value per share",
+          "value": 47.068287450562224,
+          "unit": "perShare",
+          "note": "Latest annual common equity ÷ quote shares outstanding"
+        },
+        {
+          "label": "Return on equity, median",
+          "value": 0.13322446399409998,
+          "unit": "rate",
+          "note": "Net income ÷ average common equity, median of 3 years"
+        },
+        {
+          "label": "Sustainable return on equity",
+          "value": 0.13322446399409998,
+          "unit": "rate",
+          "note": "Median, capped at 20%"
+        },
+        {
+          "label": "Cost of equity",
+          "value": 0.11705163323783477,
+          "unit": "rate",
+          "note": "CAPM with the applied beta, within policy bounds"
+        },
+        {
+          "label": "Long-run growth (g)",
+          "value": 0.025,
+          "unit": "rate",
+          "note": "Policy terminal growth"
+        },
+        {
+          "label": "Dividend per share",
+          "value": 4.915386,
+          "unit": "perShare",
+          "note": "Yahoo Finance dividend yield × price"
+        },
+        {
+          "label": "Payout ratio",
+          "value": 0.7765222748815166,
+          "unit": "rate",
+          "note": "Dividend per share ÷ trailing EPS"
+        },
+        {
+          "label": "Payout that sustains g",
+          "value": 0.8123467773823645,
+          "unit": "rate",
+          "note": "1 − g ÷ sustainable ROE"
+        },
+        {
+          "label": "Justified price-to-book",
+          "value": 1.1756930343047722,
+          "unit": "ratio",
+          "note": "(ROE − g) ÷ (cost of equity − g)"
+        },
+        {
+          "label": "Observed price-to-book",
+          "value": 3.552073148520787,
+          "unit": "ratio",
+          "note": "Price ÷ book value per share"
+        }
+      ],
+      "scenarios": {
+        "bear": 53.60049399753094,
+        "base": 55.337857692280735,
+        "bull": 57.778928657986484,
+        "basis": "Lowest and highest annual return on equity observed (the high capped), at the base cost of equity and growth"
+      },
+      "crossChecks": [
+        {
+          "method": "Dividend discount",
+          "perShare": 54.73309351266551,
+          "note": "Dividend per share × (1 + g) ÷ (cost of equity − g)"
+        },
+        {
+          "method": "Graham number",
+          "perShare": 81.87613107705032,
+          "note": "√(22.5 × EPS × book value per share)"
+        }
+      ],
+      "dataNotes": [
+        "Yahoo Finance supplies net income to common shareholders, common equity, the share count, trailing EPS and the dividend yield for banks. It reports no total revenue, and its operating cash flow and capex lines are deposit, lending and treasury flows, so no margin or cash-flow base is used.",
+        "Book value is the latest annual common equity. It includes goodwill and other intangibles: tangible book, CET1 capital, risk-weighted assets and credit-loss charges are not supplied, so capital strength is not tested.",
+        "Book value is not rolled forward for earnings retained since the balance date.",
+        "Franking credits are not valued. A fully franked dividend is worth more to a resident who can use the credit (a fully franked yield grosses up by 1 / (1 − 30%)), but the cost of equity is a market rate before franking, so the fair value is not raised for it."
+      ]
+    }
+  },
+  "market": {
+    "symbol": "CBA.AX",
+    "instrument": "equity",
+    "price": 167.19,
+    "currency": "AUD",
+    "asOf": "2026-12-11T05:11:06.000Z"
+  },
+  "fx": {
+    "base": "AUD",
+    "quote": "AUD",
+    "rate": 1,
+    "date": "2026-12-11"
+  },
+  "dbThresholds": {
+    "buyBelow": 38.73650038459651,
+    "sellAbove": 71.93921499996496,
+    "source": "bank-ri-v1"
+  },
+  "divergencePct": null,
+  "savedAt": "2026-12-12T01:32:30.177Z",
+  "valuationRunId": "5bb4679f-14e8-4b2c-8f45-673fdf20112d"
+}

@@ -1,0 +1,906 @@
+{
+  "model": {
+    "kind": "equity",
+    "modelVersion": "reit-cash-v1",
+    "ticker": "DXS.AX",
+    "runAt": "2026-12-12T01:37:02.153Z",
+    "ok": true,
+    "currency": "AUD",
+    "price": 6.3,
+    "codeIvLow": 5.838659137925151,
+    "codeIvHigh": 8.449811591364828,
+    "codeFairValue": 6.911808770652476,
+    "discountRate": 0.10925732642895605,
+    "qualityTier": "cyclical",
+    "ownerEarningsMultiple": 0,
+    "exitMultiple": 12.799645871578658,
+    "stage1Growth": 0.025,
+    "startingNetMargin": 0,
+    "marginHistory": [],
+    "netDebt": 4596600000,
+    "methods": {
+      "dcf": 6.911808770652476,
+      "ownerEarningsMultiple": 0,
+      "graham": 10.663439874089258,
+      "impliedGrowth": null
+    },
+    "analystTargetMean": 6.554,
+    "baseOwnerEarnings": 603890227.8664738,
+    "baseBasis": "Median operating cash flow plus signed capex (AFFO proxy) across 2024-06-30, 2025-06-30, 2026-06-30",
+    "assumptions": {
+      "riskFreeRate": {
+        "value": 0.047619999999999996,
+        "source": "derived",
+        "benchmark": {
+          "series": "FCMYGBAG10D",
+          "currency": "AUD",
+          "observed": "2026-12-09",
+          "released": "2026-12-11",
+          "rate": 0.047619999999999996,
+          "url": "https://www.rba.gov.au/statistics/tables/csv/f2-data.csv"
+        },
+        "note": "RBA FCMYGBAG10D, observed 2026-12-09, published 2026-12-11"
+      },
+      "equityRiskPremium": {
+        "value": 0.055,
+        "source": "default",
+        "note": "Long-run model policy assumption, frozen at capture"
+      },
+      "requiredReturn": {
+        "value": 0.1,
+        "source": "default"
+      },
+      "terminalRoe": {
+        "value": 0.12,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "roeFallback": {
+        "value": 0.12,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "targetNetMargin": {
+        "value": 0.1,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "terminalGrowth": {
+        "value": 0.025,
+        "source": "default"
+      },
+      "taxRate": {
+        "value": 0.3,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "costOfDebtFallback": {
+        "value": 0.06,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "stage1Growth": {
+        "value": 0.04,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "exitMultiple": {
+        "value": 12,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "marginOfSafety": {
+        "value": 0.3,
+        "source": "default"
+      },
+      "discountRateFloor": {
+        "value": 0.08,
+        "source": "default"
+      },
+      "discountRateCeiling": {
+        "value": 0.16,
+        "source": "default"
+      },
+      "betaFloor": {
+        "value": 0.6,
+        "source": "default"
+      },
+      "betaCap": {
+        "value": 2.5,
+        "source": "default"
+      },
+      "stage1GrowthMin": {
+        "value": -0.05,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "stage1GrowthMax": {
+        "value": 0.12,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "exitMultipleMin": {
+        "value": 7,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      },
+      "exitMultipleMax": {
+        "value": 22,
+        "source": "default",
+        "note": "Not used by reit-cash-v1"
+      }
+    },
+    "history": [
+      {
+        "date": "2023-06-30",
+        "totalRevenue": 837700000,
+        "operatingIncome": 417300000,
+        "ebit": -591300000,
+        "ebitda": -519700000,
+        "depreciationAndAmortization": 8400000,
+        "interestExpense": 150200000,
+        "taxProvision": 11200000,
+        "pretaxIncome": -741500000,
+        "netIncome": -685200000,
+        "operatingCashFlow": 770900000,
+        "capitalExpenditure": -8000000,
+        "freeCashFlow": 762900000,
+        "totalDebt": 5345800000,
+        "cashAndCashEquivalents": 123900000,
+        "stockholdersEquity": 12264300000,
+        "ordinarySharesNumber": 1075565246,
+        "fieldCurrencies": {
+          "totalRevenue": "AUD",
+          "operatingIncome": "AUD",
+          "ebit": "AUD",
+          "ebitda": "AUD",
+          "depreciationAndAmortization": "AUD",
+          "interestExpense": "AUD",
+          "taxProvision": "AUD",
+          "pretaxIncome": "AUD",
+          "netIncome": "AUD",
+          "capitalExpenditure": "AUD",
+          "freeCashFlow": "AUD",
+          "totalDebt": "AUD",
+          "cashAndCashEquivalents": "AUD",
+          "stockholdersEquity": "AUD",
+          "operatingCashFlow": "AUD"
+        },
+        "operatingCashFlowSource": "Yahoo Finance annualCashFlowsfromusedinOperatingActivitiesDirect",
+        "filledFrom": {
+          "totalRevenue": "2026-11-30"
+        }
+      },
+      {
+        "date": "2024-06-30",
+        "totalRevenue": 880900000,
+        "operatingIncome": 324200000,
+        "ebit": -1425100000,
+        "ebitda": -1410500000,
+        "depreciationAndAmortization": 13900000,
+        "interestExpense": 168400000,
+        "taxProvision": -9700000,
+        "pretaxIncome": -1593500000,
+        "netIncome": -1578900000,
+        "operatingCashFlow": 613500000,
+        "capitalExpenditure": -2400000,
+        "freeCashFlow": 611100000,
+        "totalDebt": 5004500000,
+        "cashAndCashEquivalents": 54000000,
+        "stockholdersEquity": 10164800000,
+        "ordinarySharesNumber": 1075565246,
+        "fieldCurrencies": {
+          "totalRevenue": "AUD",
+          "operatingIncome": "AUD",
+          "ebit": "AUD",
+          "ebitda": "AUD",
+          "depreciationAndAmortization": "AUD",
+          "interestExpense": "AUD",
+          "taxProvision": "AUD",
+          "pretaxIncome": "AUD",
+          "netIncome": "AUD",
+          "capitalExpenditure": "AUD",
+          "freeCashFlow": "AUD",
+          "totalDebt": "AUD",
+          "cashAndCashEquivalents": "AUD",
+          "stockholdersEquity": "AUD",
+          "operatingCashFlow": "AUD"
+        },
+        "operatingCashFlowSource": "Yahoo Finance annualCashFlowsfromusedinOperatingActivitiesDirect",
+        "filledFrom": {
+          "totalRevenue": "2026-11-30"
+        }
+      },
+      {
+        "date": "2025-06-30",
+        "totalRevenue": 921200000,
+        "operatingIncome": 403600000,
+        "ebit": 337600000,
+        "ebitda": 482900000,
+        "depreciationAndAmortization": 18100000,
+        "interestExpense": 202900000,
+        "taxProvision": -1400000,
+        "pretaxIncome": 134700000,
+        "netIncome": 156500000,
+        "operatingCashFlow": 811300000,
+        "capitalExpenditure": -13200000,
+        "freeCashFlow": 798100000,
+        "totalDebt": 4829200000,
+        "cashAndCashEquivalents": 65300000,
+        "stockholdersEquity": 9898100000,
+        "ordinarySharesNumber": 1075565246,
+        "fieldCurrencies": {
+          "totalRevenue": "AUD",
+          "operatingIncome": "AUD",
+          "ebit": "AUD",
+          "ebitda": "AUD",
+          "depreciationAndAmortization": "AUD",
+          "interestExpense": "AUD",
+          "taxProvision": "AUD",
+          "pretaxIncome": "AUD",
+          "netIncome": "AUD",
+          "capitalExpenditure": "AUD",
+          "freeCashFlow": "AUD",
+          "totalDebt": "AUD",
+          "cashAndCashEquivalents": "AUD",
+          "stockholdersEquity": "AUD",
+          "operatingCashFlow": "AUD"
+        },
+        "operatingCashFlowSource": "Yahoo Finance annualCashFlowsfromusedinOperatingActivitiesDirect",
+        "filledFrom": {
+          "totalRevenue": "2026-11-30"
+        }
+      },
+      {
+        "date": "2026-06-30",
+        "totalRevenue": 662100000,
+        "operatingIncome": 222800000,
+        "ebit": 708300000,
+        "ebitda": 799400000,
+        "depreciationAndAmortization": 21400000,
+        "interestExpense": 227900000,
+        "taxProvision": -1800000,
+        "pretaxIncome": 480400000,
+        "netIncome": 610400000,
+        "operatingCashFlow": 545500000,
+        "capitalExpenditure": -73800000,
+        "freeCashFlow": 471700000,
+        "totalDebt": 4654400000,
+        "cashAndCashEquivalents": 57800000,
+        "stockholdersEquity": 9947200000,
+        "ordinarySharesNumber": 1072589964,
+        "fieldCurrencies": {
+          "totalRevenue": "AUD",
+          "operatingIncome": "AUD",
+          "ebit": "AUD",
+          "ebitda": "AUD",
+          "depreciationAndAmortization": "AUD",
+          "interestExpense": "AUD",
+          "taxProvision": "AUD",
+          "pretaxIncome": "AUD",
+          "netIncome": "AUD",
+          "capitalExpenditure": "AUD",
+          "freeCashFlow": "AUD",
+          "totalDebt": "AUD",
+          "cashAndCashEquivalents": "AUD",
+          "stockholdersEquity": "AUD",
+          "operatingCashFlow": "AUD"
+        },
+        "operatingCashFlowSource": "Dexus filed operating cash flow",
+        "filledFrom": {},
+        "filing": {
+          "issuer": "Dexus",
+          "url": "https://www.dexus.com/content/dam/dexus/documents/corporate/sustainability/sustainability-reports/2026/dxs-2026-annual-report.pdf",
+          "reference": "Revenue from ordinary activities $710m includes $47.9m interest. Property, development and management fees/other revenue sum to $662.1m. Parent unitholder profit $610.4m, all-entity profit $482.2m; stapled trust common-equity allocation matters and cash flow is consolidated. Fair-value revaluations and equity-accounted investments affect statutory earnings and revenue scope. DXS is a stapled real-estate group; parent-unitholder earnings are not group-wide stapled earnings. Dexus Property Trust and Dexus Operations Trust form the stapled security. Earnings for basic stapled-security EPS are $482.9m; profit for the whole consolidated group is $482.2m, and the parent-trust amount is $610.4m. The latter two do not measure income attributable to listed stapled holders. Investment-property capex $40.3m + PPE $33.0m + intangibles $0.5m. Development/inventory payments of $23.8m are already in CFO; equity-accounted and fair-value investments, sale proceeds and returns of capital are separately disclosed.",
+          "publishedAt": "2026-08-20",
+          "start": "2025-07-01",
+          "fields": [
+            "totalRevenue",
+            "netIncome",
+            "operatingCashFlow",
+            "capitalExpenditure",
+            "borrowingProceeds",
+            "borrowingsRepaid",
+            "leasePrincipal"
+          ]
+        }
+      }
+    ],
+    "inputsProvenance": {
+      "price": {
+        "value": 6.3,
+        "source": "Yahoo Finance market quote",
+        "asOf": "2026-12-11T05:10:13.000Z"
+      },
+      "sharesOutstanding": {
+        "value": 1062875702,
+        "source": "Quote shares outstanding",
+        "asOf": "2026-12-12T01:37:02.153Z"
+      },
+      "fxFinToPrice": {
+        "value": 1,
+        "source": "Same reporting and listing currency",
+        "asOf": "2026-12-11"
+      },
+      "beta": {
+        "value": 1.1206786623446556,
+        "source": "60-month regression beta 1.161 against STW.AX, weighted 75% by its precision and the rest toward 1 (Yahoo Finance raw beta 0.753)",
+        "asOf": "2026-12-12T01:37:02.153Z"
+      },
+      "taxRate": {
+        "value": 0.1,
+        "source": "Median effective tax from annual statements"
+      },
+      "costOfDebt": {
+        "value": 0.03783247793791684,
+        "source": "Median annual interest/debt"
+      },
+      "netDebt": {
+        "value": 4596600000,
+        "source": "Annual statements",
+        "asOf": "2026-06-30"
+      },
+      "epsTrailing": {
+        "value": 0.54,
+        "source": "verified against same-provider P/E",
+        "asOf": "2026-12-12T01:37:02.153Z"
+      },
+      "epsForward": {
+        "value": 0.57596,
+        "source": "verified against same-provider P/E",
+        "asOf": "2026-12-12T01:37:02.153Z"
+      },
+      "returnOnEquityPct": {
+        "value": 4.8499998,
+        "source": "Yahoo Finance financial data",
+        "asOf": "2026-12-12T01:37:02.153Z"
+      },
+      "profitMarginsPct": {
+        "value": 46.096,
+        "source": "Yahoo Finance financial data",
+        "asOf": "2026-12-12T01:37:02.153Z"
+      },
+      "revenueTTM": {
+        "value": 1324199936,
+        "source": "Trailing revenue converted to quote currency",
+        "asOf": "2026-12-12T01:37:02.153Z"
+      },
+      "baseOwnerEarnings": {
+        "value": 603890227.8664738,
+        "source": "Median operating cash flow plus signed capex (AFFO proxy) across 2024-06-30, 2025-06-30, 2026-06-30",
+        "asOf": "2026-06-30"
+      },
+      "filing_2026-06-30": {
+        "value": "Dexus",
+        "source": "Revenue from ordinary activities $710m includes $47.9m interest. Property, development and management fees/other revenue sum to $662.1m. Parent unitholder profit $610.4m, all-entity profit $482.2m; stapled trust common-equity allocation matters and cash flow is consolidated. Fair-value revaluations and equity-accounted investments affect statutory earnings and revenue scope. DXS is a stapled real-estate group; parent-unitholder earnings are not group-wide stapled earnings. Dexus Property Trust and Dexus Operations Trust form the stapled security. Earnings for basic stapled-security EPS are $482.9m; profit for the whole consolidated group is $482.2m, and the parent-trust amount is $610.4m. The latter two do not measure income attributable to listed stapled holders. Investment-property capex $40.3m + PPE $33.0m + intangibles $0.5m. Development/inventory payments of $23.8m are already in CFO; equity-accounted and fair-value investments, sale proceeds and returns of capital are separately disclosed. https://www.dexus.com/content/dam/dexus/documents/corporate/sustainability/sustainability-reports/2026/dxs-2026-annual-report.pdf",
+        "asOf": "2026-08-20"
+      }
+    },
+    "cashFlowBridge": [
+      {
+        "date": "2023-06-30",
+        "currency": "AUD",
+        "operatingCashFlow": 770900000,
+        "capitalExpenditure": -8000000,
+        "financingAdjustments": -6832170.367014046,
+        "netBusinessInvestment": null,
+        "assetDisposalProceeds": null,
+        "cashFlow": 756067829.632986,
+        "basis": "operating cash less capex",
+        "leaseAdjustment": "estimated"
+      },
+      {
+        "date": "2024-06-30",
+        "currency": "AUD",
+        "operatingCashFlow": 613500000,
+        "capitalExpenditure": -2400000,
+        "financingAdjustments": -7184503.851381966,
+        "netBusinessInvestment": null,
+        "assetDisposalProceeds": null,
+        "cashFlow": 603915496.148618,
+        "basis": "operating cash less capex",
+        "leaseAdjustment": "estimated"
+      },
+      {
+        "date": "2025-06-30",
+        "currency": "AUD",
+        "operatingCashFlow": 811300000,
+        "capitalExpenditure": -13200000,
+        "financingAdjustments": -7513185.319438151,
+        "netBusinessInvestment": null,
+        "assetDisposalProceeds": null,
+        "cashFlow": 790586814.6805619,
+        "basis": "operating cash less capex",
+        "leaseAdjustment": "estimated"
+      },
+      {
+        "date": "2026-06-30",
+        "currency": "AUD",
+        "operatingCashFlow": 545500000,
+        "capitalExpenditure": -73800000,
+        "financingAdjustments": -5400000,
+        "netBusinessInvestment": null,
+        "assetDisposalProceeds": null,
+        "cashFlow": 466300000,
+        "basis": "operating cash less capex",
+        "sourceUrl": "https://www.dexus.com/content/dam/dexus/documents/corporate/sustainability/sustainability-reports/2026/dxs-2026-annual-report.pdf",
+        "leaseAdjustment": "filed"
+      }
+    ],
+    "sensitivity": {
+      "ivLow": 5.838659137925151,
+      "ivHigh": 8.449811591364828,
+      "central": 6.911808770652476,
+      "swingPct": 37.77813507408689,
+      "lowConfidence": false,
+      "gridLow": 5.838659137925151,
+      "gridHigh": 8.449811591364828,
+      "scenarioLow": 5.349932938814424,
+      "scenarioHigh": 9.02686070996194,
+      "scenarioSwingPct": 53.197764769762465
+    },
+    "grid": [
+      {
+        "discountRate": 0.09925732642895606,
+        "terminalGrowth": 0.02,
+        "perShare": 7.312001578553337
+      },
+      {
+        "discountRate": 0.09925732642895606,
+        "terminalGrowth": 0.025,
+        "perShare": 7.842600263295992
+      },
+      {
+        "discountRate": 0.09925732642895606,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 8.449811591364828
+      },
+      {
+        "discountRate": 0.10925732642895605,
+        "terminalGrowth": 0.02,
+        "perShare": 6.4927969405594705
+      },
+      {
+        "discountRate": 0.10925732642895605,
+        "terminalGrowth": 0.025,
+        "perShare": 6.911808770652476
+      },
+      {
+        "discountRate": 0.10925732642895605,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 7.3836878685391545
+      },
+      {
+        "discountRate": 0.11925732642895605,
+        "terminalGrowth": 0.02,
+        "perShare": 5.838659137925151
+      },
+      {
+        "discountRate": 0.11925732642895605,
+        "terminalGrowth": 0.025,
+        "perShare": 6.178517361643325
+      },
+      {
+        "discountRate": 0.11925732642895605,
+        "terminalGrowth": 0.030000000000000002,
+        "perShare": 6.55645181252574
+      }
+    ],
+    "forecast": null,
+    "scenarios": null,
+    "reverseGrowth": null,
+    "eligibility": {
+      "eligible": true,
+      "reasons": [],
+      "notes": []
+    },
+    "warnings": [
+      "The provider omitted totalRevenue for 2023-06-30, 2024-06-30, 2025-06-30, 2026-06-30; filled from the saved 2026-11-30 valuation snapshot (closed fiscal years).",
+      "2026-06-30: vendor FCF 512000000 disagrees with reconciled operating cash plus signed capex 471700000 AUD.",
+      "High net debt relative to equity market capitalisation.",
+      "Thresholds are advisory: reit-cash-v1 has no approved out-of-sample calibration."
+    ],
+    "driverDiagnostics": {
+      "beta": {
+        "raw": 0.753,
+        "beforeBounds": 1.1206786623446556,
+        "lower": 0.6,
+        "upper": 2.5,
+        "applied": 1.1206786623446556,
+        "isFallback": false,
+        "clamped": false,
+        "regression": 1.1606228755878767,
+        "basis": "regression",
+        "reason": "Uses the 60-month regression beta of 1.16, weighted 75% by its precision and the rest toward 1."
+      },
+      "discountRate": {
+        "riskFreeRate": 0.047619999999999996,
+        "equityRiskPremium": 0.055,
+        "riskFreeSource": "RBA FCMYGBAG10D, observed 2026-12-09, published 2026-12-11",
+        "premiumSource": "Long-run model policy assumption, frozen at capture",
+        "rawCapm": 0.089035,
+        "capmAfterBetaPolicy": 0.10925732642895605,
+        "lower": 0.08,
+        "upper": 0.16,
+        "applied": 0.10925732642895605,
+        "clamped": false,
+        "reason": "Uses CAPM with the applied beta, risk-free rate and equity risk premium."
+      },
+      "growth": {
+        "rawRevenueGrowth": null,
+        "lower": -0.05,
+        "upper": 0.12,
+        "configured": 0.04,
+        "applied": 0.04,
+        "source": "default",
+        "reason": "Comparable annual revenue growth is unavailable. The model uses its growth assumption."
+      },
+      "analystEps": {
+        "rawTrailing": 0.54,
+        "rawForward": 0.57596,
+        "reconciledTrailing": 0.54,
+        "reconciledForward": 0.57596,
+        "reconciledCurrency": "AUD",
+        "trailingSource": "verified against same-provider P/E",
+        "forwardSource": "verified against same-provider P/E",
+        "impliedGrowth": 0.06659259259259254,
+        "usedForForecast": false,
+        "reason": "Forward versus trailing EPS growth is a diagnostic. The operating DCF projects revenue growth."
+      },
+      "cashBase": {
+        "currency": "AUD",
+        "amount": 679991662.8908019,
+        "statementCurrency": "AUD",
+        "fxFinToPrice": 1,
+        "period": "2026-06-30",
+        "basis": "Median signed operating cash less capex and lease payments (filed where available, 3 earlier years estimated at 0.8% of revenue) across 2023-06-30, 2024-06-30, 2025-06-30, 2026-06-30",
+        "periods": [
+          {
+            "date": "2023-06-30",
+            "providerPeriodEnd": "2023-06-30",
+            "basis": "operating cash less capex",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "operatingIncome": "AUD",
+              "ebit": "AUD",
+              "ebitda": "AUD",
+              "depreciationAndAmortization": "AUD",
+              "interestExpense": "AUD",
+              "taxProvision": "AUD",
+              "pretaxIncome": "AUD",
+              "netIncome": "AUD",
+              "capitalExpenditure": "AUD",
+              "freeCashFlow": "AUD",
+              "totalDebt": "AUD",
+              "cashAndCashEquivalents": "AUD",
+              "stockholdersEquity": "AUD",
+              "operatingCashFlowDirect": "AUD",
+              "totalRevenue": "AUD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": 770900000,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "Yahoo Finance annualCashFlowsfromusedinOperatingActivitiesDirect",
+            "providerCapex": -8000000,
+            "providerFreeCashFlow": 762900000,
+            "providerNetIncome": -685200000,
+            "providerRevenue": 837700000,
+            "providerDepreciationAndAmortization": 8400000,
+            "revenue": 837700000,
+            "netIncome": -685200000,
+            "depreciationAndAmortization": 8400000,
+            "operatingCashFlow": 770900000,
+            "capex": -8000000,
+            "financingAdjustments": -6832170.367014046,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": 756067829.632986,
+            "sourceUrl": null
+          },
+          {
+            "date": "2024-06-30",
+            "providerPeriodEnd": "2024-06-30",
+            "basis": "operating cash less capex",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "operatingIncome": "AUD",
+              "ebit": "AUD",
+              "ebitda": "AUD",
+              "depreciationAndAmortization": "AUD",
+              "interestExpense": "AUD",
+              "taxProvision": "AUD",
+              "pretaxIncome": "AUD",
+              "netIncome": "AUD",
+              "capitalExpenditure": "AUD",
+              "freeCashFlow": "AUD",
+              "totalDebt": "AUD",
+              "cashAndCashEquivalents": "AUD",
+              "stockholdersEquity": "AUD",
+              "operatingCashFlowDirect": "AUD",
+              "totalRevenue": "AUD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": 613500000,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "Yahoo Finance annualCashFlowsfromusedinOperatingActivitiesDirect",
+            "providerCapex": -2400000,
+            "providerFreeCashFlow": 611100000,
+            "providerNetIncome": -1578900000,
+            "providerRevenue": 880900000,
+            "providerDepreciationAndAmortization": 13900000,
+            "revenue": 880900000,
+            "netIncome": -1578900000,
+            "depreciationAndAmortization": 13900000,
+            "operatingCashFlow": 613500000,
+            "capex": -2400000,
+            "financingAdjustments": -7184503.851381966,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": 603915496.148618,
+            "sourceUrl": null
+          },
+          {
+            "date": "2025-06-30",
+            "providerPeriodEnd": "2025-06-30",
+            "basis": "operating cash less capex",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "operatingIncome": "AUD",
+              "ebit": "AUD",
+              "ebitda": "AUD",
+              "depreciationAndAmortization": "AUD",
+              "interestExpense": "AUD",
+              "taxProvision": "AUD",
+              "pretaxIncome": "AUD",
+              "netIncome": "AUD",
+              "capitalExpenditure": "AUD",
+              "freeCashFlow": "AUD",
+              "totalDebt": "AUD",
+              "cashAndCashEquivalents": "AUD",
+              "stockholdersEquity": "AUD",
+              "operatingCashFlowDirect": "AUD",
+              "totalRevenue": "AUD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": 811300000,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "Yahoo Finance annualCashFlowsfromusedinOperatingActivitiesDirect",
+            "providerCapex": -13200000,
+            "providerFreeCashFlow": 798100000,
+            "providerNetIncome": 156500000,
+            "providerRevenue": 921200000,
+            "providerDepreciationAndAmortization": 18100000,
+            "revenue": 921200000,
+            "netIncome": 156500000,
+            "depreciationAndAmortization": 18100000,
+            "operatingCashFlow": 811300000,
+            "capex": -13200000,
+            "financingAdjustments": -7513185.319438151,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": 790586814.6805619,
+            "sourceUrl": null
+          },
+          {
+            "date": "2026-06-30",
+            "providerPeriodEnd": "2026-06-30",
+            "basis": "operating cash less capex",
+            "selected": true,
+            "reason": "Included in the signed cash-flow median.",
+            "statementCurrency": "AUD",
+            "providerFieldCurrencies": {
+              "operatingIncome": "AUD",
+              "ebit": "AUD",
+              "ebitda": "AUD",
+              "depreciationAndAmortization": "AUD",
+              "interestExpense": "AUD",
+              "taxProvision": "AUD",
+              "pretaxIncome": "AUD",
+              "netIncome": "AUD",
+              "capitalExpenditure": "AUD",
+              "freeCashFlow": "AUD",
+              "totalDebt": "AUD",
+              "cashAndCashEquivalents": "AUD",
+              "stockholdersEquity": "AUD",
+              "operatingCashFlowDirect": "AUD",
+              "totalRevenue": "AUD"
+            },
+            "providerOperatingCashFlow": null,
+            "providerOperatingCashFlowDirect": 545500000,
+            "providerOperatingCashFlowContinuing": null,
+            "providerOperatingCashFlowDiscontinued": null,
+            "operatingCashFlowSource": "Dexus filed operating cash flow",
+            "providerCapex": -33500000,
+            "providerFreeCashFlow": 512000000,
+            "providerNetIncome": 610400000,
+            "providerRevenue": 662100000,
+            "providerDepreciationAndAmortization": 21400000,
+            "revenue": 662100000,
+            "netIncome": 610400000,
+            "depreciationAndAmortization": 21400000,
+            "operatingCashFlow": 545500000,
+            "capex": -73800000,
+            "financingAdjustments": -5400000,
+            "netBusinessInvestment": null,
+            "assetDisposalProceeds": null,
+            "nonCommonEquityAdjustment": null,
+            "signedCashFlow": 466300000,
+            "sourceUrl": "https://www.dexus.com/content/dam/dexus/documents/corporate/sustainability/sustainability-reports/2026/dxs-2026-annual-report.pdf"
+          }
+        ],
+        "reason": "The model takes the median of 4 signed observations on the latest comparable basis and converts at valuation-date FX."
+      }
+    },
+    "marketBetaCheck": {
+      "benchmark": "STW.AX",
+      "observations": 60,
+      "from": "2021-12",
+      "through": "2026-11",
+      "currency": "AUD",
+      "beta": 1.1606228755878767,
+      "rSquared": 0.4380853444231216,
+      "standardError": 0.1725968823405166
+    },
+    "requiredReturnCheck": {
+      "rate": 0.1,
+      "maximumEntryPrice": 6.911808770652476,
+      "valueAtRequiredReturn": 7.764940370711828,
+      "cappedAtFairValue": true
+    },
+    "sectorModel": {
+      "kind": "reit",
+      "method": "Capitalised operating cash per security (AFFO proxy)",
+      "formula": "Value per security = AFFO proxy per security × (1 + g) ÷ (cost of equity − g), AFFO proxy = operating cash flow + capex (signed)",
+      "routeBasis": "Yahoo Finance classification Real Estate / REIT - Office",
+      "costOfEquity": 0.10925732642895605,
+      "growth": 0.025,
+      "driver": {
+        "label": "AFFO proxy per security",
+        "value": 0.5681663685886704,
+        "unit": "perShare"
+      },
+      "bookValuePerShare": 9.358761312618661,
+      "distributionPerShare": 0.36855,
+      "payoutRatio": 0.6486656380515464,
+      "years": [
+        {
+          "date": "2023-06-30",
+          "netIncome": -685200000,
+          "equity": 12264300000,
+          "returnOnEquity": null,
+          "operatingCashFlow": 770900000,
+          "capex": -8000000,
+          "cashPerShare": 0.7093014606386789
+        },
+        {
+          "date": "2024-06-30",
+          "netIncome": -1578900000,
+          "equity": 10164800000,
+          "returnOnEquity": -0.14079031258499003,
+          "operatingCashFlow": 613500000,
+          "capex": -2400000,
+          "cashPerShare": 0.5681663685886704
+        },
+        {
+          "date": "2025-06-30",
+          "netIncome": 156500000,
+          "equity": 9898100000,
+          "returnOnEquity": 0.015600935059238694,
+          "operatingCashFlow": 811300000,
+          "capex": -13200000,
+          "cashPerShare": 0.7420284385053475
+        },
+        {
+          "date": "2026-06-30",
+          "netIncome": 610400000,
+          "equity": 9947200000,
+          "returnOnEquity": 0.06151582490564517,
+          "operatingCashFlow": 545500000,
+          "capex": -73800000,
+          "cashPerShare": 0.4397766302426451
+        }
+      ],
+      "workings": [
+        {
+          "label": "AFFO proxy per security, median",
+          "value": 0.5681663685886704,
+          "unit": "perShare",
+          "note": "Operating cash flow plus signed capex ÷ securities, median of the last 3 years"
+        },
+        {
+          "label": "Cost of equity",
+          "value": 0.10925732642895605,
+          "unit": "rate",
+          "note": "CAPM with the applied beta, within policy bounds"
+        },
+        {
+          "label": "Long-run growth (g)",
+          "value": 0.025,
+          "unit": "rate",
+          "note": "Policy terminal growth (rents broadly track inflation)"
+        },
+        {
+          "label": "Distribution per security",
+          "value": 0.36855,
+          "unit": "perShare",
+          "note": "Yahoo Finance yield × price"
+        },
+        {
+          "label": "Distribution ÷ AFFO proxy",
+          "value": 0.6486656380515464,
+          "unit": "rate",
+          "note": "Above 100% means distributions exceed the cash proxy"
+        },
+        {
+          "label": "Book value per security (NTA proxy)",
+          "value": 9.358761312618661,
+          "unit": "perShare",
+          "note": "Latest annual equity ÷ securities. Intangibles are not deducted"
+        },
+        {
+          "label": "Value ÷ book value",
+          "value": 0.7385388450214138,
+          "unit": "ratio",
+          "note": "Flagged beyond ±40%"
+        }
+      ],
+      "scenarios": {
+        "bear": 5.349932938814424,
+        "base": 6.911808770652476,
+        "bull": 9.02686070996194,
+        "basis": "Lowest and highest annual AFFO proxy per security in the selected years, at the base cost of equity and growth"
+      },
+      "crossChecks": [
+        {
+          "method": "Book value per security (NTA proxy)",
+          "perShare": 9.358761312618661,
+          "note": "Property at the directors' and valuers' carrying values, less debt"
+        },
+        {
+          "method": "Distribution discount",
+          "perShare": 4.483452846305562,
+          "note": "Distribution per security × (1 + g) ÷ (cost of equity − g)"
+        }
+      ],
+      "dataNotes": [
+        "Yahoo Finance does not report funds from operations (FFO) or adjusted FFO, so operating cash flow plus signed capex stands in for AFFO. Australian trusts usually report interest paid within operating cash, so the proxy is after interest.",
+        "Maintenance capex, leasing incentives and tenant fit-outs booked as payments for investment property are not deducted, so the proxy can overstate AFFO. Development profits and performance fees make it lumpy for developers and fund managers.",
+        "Statutory profit is not used: it includes property revaluations, which swing by more than the rent.",
+        "Book value per security stands in for NTA. Yahoo gives no intangibles split, so it is above reported NTA where the group carries goodwill or management rights."
+      ]
+    }
+  },
+  "market": {
+    "symbol": "DXS.AX",
+    "instrument": "equity",
+    "price": 6.3,
+    "currency": "AUD",
+    "asOf": "2026-12-11T05:10:13.000Z"
+  },
+  "fx": {
+    "base": "AUD",
+    "quote": "AUD",
+    "rate": 1,
+    "date": "2026-12-11"
+  },
+  "dbThresholds": {
+    "buyBelow": 4.838266139456732,
+    "sellAbove": 8.985351401848218,
+    "source": "reit-cash-v1"
+  },
+  "divergencePct": null,
+  "savedAt": "2026-12-12T01:37:02.527Z",
+  "valuationRunId": "f87aa98e-d334-4350-8dc7-eea4efd2b9fc"
+}

@@ -11,7 +11,7 @@ function num(v: number | null | undefined): string {
 /**
  * Transparency panel: the deterministic code valuation beside the report's
  * (LLM, reconciled) IV, with assumptions, method/cost-curve detail and any model
- * warnings. Renders an equity (DCF) or commodity (incentive-price) variant.
+ * warnings. Renders an equity (DCF or sector model) or commodity (incentive-price) variant.
  */
 export default async function ValuationCard({ sidecar, reportRate, date }: { sidecar: ValuationSidecar; reportRate: number | null; date: string }) {
   const raw = sidecar.model;
@@ -78,6 +78,20 @@ export default async function ValuationCard({ sidecar, reportRate, date }: { sid
               {sidecar.dbThresholds && <p>
                 <span className="text-zinc-500">Published zones:</span> buy ≤ {fmt(m.buyBelow)} · avoid ≥ {fmt(m.sellAbove)}
               </p>}
+            </>
+          ) : m.sectorModel ? (
+            <>
+              <p>
+                <span className="text-zinc-500">Method:</span> {m.sectorModel.method} · {m.sectorModel.formula}
+              </p>
+              <p>
+                <span className="text-zinc-500">Drivers:</span> cost of equity {(m.sectorModel.costOfEquity * 100).toFixed(1)}% · growth {(m.sectorModel.growth * 100).toFixed(1)}% · {m.sectorModel.driver.label}{" "}
+                {m.sectorModel.driver.value == null ? "n/a" : m.sectorModel.driver.unit === "rate" ? `${(m.sectorModel.driver.value * 100).toFixed(1)}%` : fmt(m.sectorModel.driver.value)}
+                {m.sectorModel.bookValuePerShare != null && <> · book {fmt(m.sectorModel.bookValuePerShare)}</>}
+              </p>
+              <p>
+                <span className="text-zinc-500">Scenarios:</span> bear {fmt(m.sectorModel.scenarios.bear)} · base {fmt(m.sectorModel.scenarios.base)} · bull {fmt(m.sectorModel.scenarios.bull)}
+              </p>
             </>
           ) : (
             <>
