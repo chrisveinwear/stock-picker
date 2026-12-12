@@ -28,11 +28,14 @@ export function equityDriverReport(model: ValuationResult): string {
     ? "Unavailable" : percent ? fmtRate(v) : v.toLocaleString("en-AU",{maximumFractionDigits:Math.abs(v) >= 1000 ? 0 : 2});
   const span = (lo:number|null,hi:number|null,pct=false) => fmt(lo,pct) + " to " + fmt(hi,pct);
   const {beta,discountRate,growth,analystEps:eps,cashBase:cash} = d;
+  const sector = model.sectorModel;
   const drivers = [
     ["Beta",fmt(beta.raw),span(beta.lower,beta.upper),fmt(beta.applied),beta.reason],
     ["Cost of equity",fmt(discountRate.rawCapm,true),span(discountRate.lower,discountRate.upper,true),fmt(discountRate.applied,true),
       `Risk-free rate ${fmt(discountRate.riskFreeRate,true)}, equity premium ${fmt(discountRate.equityRiskPremium,true)}. CAPM after applying the beta policy is ${fmt(discountRate.capmAfterBetaPolicy,true)}. ${discountRate.reason}`],
-    ["Initial revenue growth",fmt(growth.rawRevenueGrowth,true),span(growth.lower,growth.upper,true),fmt(growth.applied,true),`Configured ${fmt(growth.configured,true)}. ${growth.reason}`],
+    sector
+      ? ["Long-run growth (g)","Not observed","Policy terminal growth",fmt(sector.growth,true),model.assumptions.terminalGrowth?.note ?? "Policy terminal growth"]
+      : ["Initial revenue growth",fmt(growth.rawRevenueGrowth,true),span(growth.lower,growth.upper,true),fmt(growth.applied,true),`Configured ${fmt(growth.configured,true)}. ${growth.reason}`],
   ];
   const perShare = escapeCell(model.currency) + "/share";
   const financials = cash.periods.map(p => {
@@ -70,10 +73,50 @@ export function equityDriverReport(model: ValuationResult): string {
       ...drivers.map(row => "| " + row.map(escapeCell).join(" | ") + " |")].join("\n"),
     regression,
     "### Analyst earnings inputs", epsTable.join("\n"),
-    `Growth implied by the two reconciled EPS estimates is ${fmt(eps.impliedGrowth,true)}. ${escapeCell(eps.reason)}`,
+    sector ? `Growth implied by the two reconciled EPS estimates is ${fmt(eps.impliedGrowth,true)}. This is a diagnostic: the ${escapeCell(model.modelVersion)} model does not forecast earnings.`
+      : `Growth implied by the two reconciled EPS estimates is ${fmt(eps.impliedGrowth,true)}. ${escapeCell(eps.reason)}`,
+    ...(sector ? [sectorWorkingsReport(model)] : cashBaseReport(model, fmt, financials)),
+  ].filter(Boolean).join("\n\n");
+}
+
+function cashBaseReport(model: ValuationResult, fmt: (v:number|null|undefined,percent?:boolean)=>string, financials: string[]) {
+  const cash = model.driverDiagnostics.cashBase;
+  return [
     "### Cash base selection",
     `The cash base is ${fmt(cash.amount)} ${escapeCell(cash.currency)}. ${escapeCell(cash.basis)}. ${escapeCell(cash.reason)} Statement currency ${escapeCell(cash.statementCurrency)} at ${fmt(cash.fxFinToPrice)} ${escapeCell(cash.currency)} per ${escapeCell(cash.statementCurrency)}.`,
     financials.length ? ["| Fiscal end | Currency | Provider operating cash | Provider capex | Provider FCF | Net income | D&A | Accepted operating cash | Signed capex | Reconciled cash | Selection and source |",
       "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",...financials].join("\n") : "No annual cash observations were available.",
-  ].filter(Boolean).join("\n\n");
+  ];
+}
+
+/** Workings for a sector model: formula, inputs, the annual record behind the normalised driver, and cross-checks. */
+export function sectorWorkingsReport(model: ValuationResult): string {
+  const s = model.sectorModel;
+  if (!s) return "";
+  const ccy = escapeCell(model.currency);
+  const show = (value: number | null, unit: "rate" | "perShare" | "ratio" | "amount") => value == null || !Number.isFinite(value) ? "Unavailable"
+    : unit === "rate" ? fmtRate(value) : unit === "ratio" ? value.toFixed(2) + "×" : unit === "perShare" ? `${ccy} ${value.toFixed(2)}`
+    : value.toLocaleString("en-AU", { maximumFractionDigits: 0 });
+  const amount = (v: number | null) => v == null ? "—" : v.toLocaleString("en-AU", { maximumFractionDigits: 0 });
+  const financial = s.kind === "bank" || s.kind === "insurer";
+  const cashLabel = s.kind === "reit" ? "AFFO proxy per security (statement currency)" : "Operating cash per security (statement currency)";
+  return [
+    `### Sector model: ${escapeCell(s.method)}`,
+    `${escapeCell(s.formula)}. Route: ${escapeCell(s.routeBasis.replace(/\.+$/, ""))}.`,
+    ["| Input | Value | Basis |", "|---|---:|---|",
+      ...s.workings.map(w => `| ${escapeCell(w.label)} | ${show(w.value, w.unit)} | ${escapeCell(w.note)} |`)].join("\n"),
+    s.years.length ? [
+      financial ? "| Fiscal end | Net income | Common equity | Return on average equity |" : `| Fiscal end | Operating cash | Capex | ${cashLabel} | Return on average equity |`,
+      financial ? "|---|---:|---:|---:|" : "|---|---:|---:|---:|---:|",
+      ...s.years.map(y => financial
+        ? `| ${y.date} | ${amount(y.netIncome)} | ${amount(y.equity)} | ${fmtRate(y.returnOnEquity, "—")} |`
+        : `| ${y.date} | ${amount(y.operatingCashFlow)} | ${amount(y.capex)} | ${y.cashPerShare == null ? "—" : y.cashPerShare.toFixed(3)} | ${fmtRate(y.returnOnEquity, "—")} |`),
+    ].join("\n") : "No annual observations were available.",
+    "### Cross-checks",
+    ["| Method | Value | Basis |", "|---|---:|---|",
+      ...s.crossChecks.map(c => `| ${escapeCell(c.method)} | ${show(c.perShare, "perShare")} | ${escapeCell(c.note)} |`)].join("\n"),
+    "Cross-checks are reported beside the model value. They do not set fair value or the alert thresholds.",
+    "### Data supplied and approximated",
+    s.dataNotes.map(n => `- ${escapeCell(n)}`).join("\n"),
+  ].join("\n\n");
 }

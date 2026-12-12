@@ -7,6 +7,8 @@ import { applyMarketBenchmark } from "./macro";
 import { equityDriverDiagnostics } from "./driver-diagnostics";
 import { checkBeta } from "./beta-check";
 import type { EquityFundamentals } from "../yahoo-finance";
+import { ABSTAIN, RESOURCES_PENDING, routeEquityModel } from "./sector-route";
+import { valueSectorSnapshot, type SectorModelDetail } from "./sector-models";
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -35,19 +37,6 @@ const IMPAIRMENT_TAX_RATIO = { from: 1.25, full: 1.75 };
 const BEAR_ROE_FLOOR = 0.5;
 const derived = (value: number, note: string): Tagged => ({value, source:"derived", note});
 const pct = (value: number, digits = 1) => (value*100).toFixed(digits) + "%";
-
-function sectorExclusion(sector: string | null, industry: string | null, quoteType: string | null) {
-  const profile = [sector,industry].join(" ").toLowerCase();
-  if (quoteType && quoteType.toUpperCase() !== "EQUITY") return "The listed instrument requires a different valuation model.";
-  if (/financial services|insurance|banks|capital markets|credit services|mortgage finance/.test(profile))
-    return "Financial institutions require distributable-capital or residual-income valuation.";
-  if (/real estate|realty|\breit\b/.test(profile)) return "Property businesses require a property NAV and AFFO valuation.";
-  if (/midstream|pipelines|gas transmission|regulated|toll road|airport/.test(profile)) return "Pipeline valuation requires contracted volumes, regulated tariffs and financing assumptions.";
-  if (/oil & gas|thermal coal|coking coal|mining|gold|silver|uranium|copper|aluminum|other industrial metals/.test(profile))
-    return "Resource producers require asset-life and commodity-price scenarios.";
-  if (sector?.toLowerCase() === "energy") return "This energy business requires a sector-specific operating model.";
-  return null;
-}
 
 type MarginYear = { date: string; statutory: number; margin: number; adjusted: boolean };
 /**
@@ -84,8 +73,25 @@ export function startingMargin(latest: number, target: number | null) {
   return target * (1 + Math.max(0, latest / target)) / 2;
 }
 
-/** Every input, including effective policy and observation time, is passed by value for offline replay. */
-export function valueEquitySnapshot(snapshot: EquityObservations, policy: ResolvedAssumptions) {
+/** The route for a snapshot: the reviewed profile first, then the provider's sector and industry. */
+export function snapshotRoute(snapshot: EquityObservations) {
+  const reviewed = snapshot.businessProfile, f = snapshot.fundamentals;
+  return routeEquityModel({ ticker: snapshot.ticker, sector: reviewed?.sector ?? f?.sector, industry: reviewed?.industry ?? f?.industry,
+    quoteType: f?.quoteType, reviewed });
+}
+
+/**
+ * Every input, including effective policy and observation time, is passed by value for offline replay.
+ * Banks, insurers, property trusts and regulated infrastructure go to their sector model. Everything
+ * else runs the operating DCF, which abstains on the sectors that still have no model.
+ */
+export function valueEquitySnapshot(snapshot: EquityObservations, policy: ResolvedAssumptions): ValuationResult {
+  const route = snapshotRoute(snapshot);
+  if (route.kind === "sector") return valueSectorSnapshot(route, snapshot, policy);
+  return valueOperatingEquity(snapshot, policy, route.kind === "abstain" ? route.reason : null);
+}
+
+function valueOperatingEquity(snapshot: EquityObservations, policy: ResolvedAssumptions, unsupported: string | null) {
   const inputs = normaliseEquityObservations(snapshot,policy);
   const reasons = new Set(inputs.eligibilityReasons);
   const notes = new Set(inputs.advisoryNotes);
@@ -95,9 +101,8 @@ export function valueEquitySnapshot(snapshot: EquityObservations, policy: Resolv
   const calendarChange = snapshot.filings.find(f => (f.forecastCalendarChange?.publishedAt ?? f.publishedAt) < snapshot.asOf.slice(0,10) &&
     f.forecastCalendarChange && (inputs.basePeriod ?? "") < f.forecastCalendarChange.firstComparableAnnualEnd)?.forecastCalendarChange;
   if (calendarChange) reasons.add(calendarChange.reason);
-  const unsupported = reviewed && reviewed.model !== "operating-equity" ? reviewed.reason :
-    sectorExclusion(reviewed?.sector ?? inputs.sector, reviewed?.industry ?? inputs.industry, inputs.quoteType);
   if (unsupported) reasons.add(unsupported);
+  if (unsupported === ABSTAIN.resources || unsupported === ABSTAIN.energy) notes.add(RESOURCES_PENDING);
   const sectorKnown = !!(reviewed?.sector ?? inputs.sector);
   if (!sectorKnown) reasons.add("Sector classification unavailable for this snapshot.");
   const dated = inputs.history.filter(y => y.date <= (inputs.basePeriod ?? ""));
@@ -211,7 +216,7 @@ export function valueEquitySnapshot(snapshot: EquityObservations, policy: Resolv
   warnings.add("Thresholds are advisory: this model version has no approved out-of-sample calibration.");
   for (const note of notes) warnings.add(note);
   return {
-    kind:"equity" as const, modelVersion:MODEL_VERSION, ticker:snapshot.ticker, runAt:snapshot.asOf, ok,
+    kind:"equity" as const, modelVersion:MODEL_VERSION as string, ticker:snapshot.ticker, runAt:snapshot.asOf, ok,
     currency:inputs.priceCurrency, price:inputs.price, codeIvLow:low, codeIvHigh:high, codeFairValue:fair,
     discountRate, qualityTier:tier, ownerEarningsMultiple:cashMultiple, exitMultiple:cashMultiple, stage1Growth:p.growth,
     startingNetMargin:netMargin, marginHistory:marginYears,
@@ -226,7 +231,8 @@ export function valueEquitySnapshot(snapshot: EquityObservations, policy: Resolv
       cappedAtFairValue:valueAtRequiredReturn != null && valueAtRequiredReturn > fair},
   };
 }
-export type ValuationResult = ReturnType<typeof valueEquitySnapshot>;
+/** Sector runs add their workings. Operating DCF runs leave sectorModel undefined. */
+export type ValuationResult = ReturnType<typeof valueOperatingEquity> & { sectorModel?: SectorModelDetail };
 
 export async function captureEquityRun(ticker: string, sector?: string | null, fundamentals?: EquityFundamentals | null) {
   const snapshot = await captureEquityObservations(ticker,fundamentals);

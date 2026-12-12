@@ -195,6 +195,78 @@ function sharesChange(metrics: YearMetrics[]) {
 
 const marginOfSafetyPolicy = (model: ValuationResult) => model.assumptions.marginOfSafety?.value ?? 0.3;
 
+// ── Sector models (banks, insurers, property trusts, infrastructure) ─────────
+
+type SectorDetail = NonNullable<ValuationResult["sectorModel"]>;
+const working = (s: SectorDetail, label: string) => s.workings.find(w => w.label === label)?.value ?? null;
+const perShareAud = (v: number | null, fx: number) => aud(positive(v) ? v * fx : null);
+
+/** Section 2: the assumptions the sector value rests on, in the order they matter. */
+export function sectorAssumptions(model: ValuationResult, s: SectorDetail, fx: number): string[] {
+  const ke = `${fmtRate(s.costOfEquity)}, the CAPM cost of equity within policy bounds (beta shrunk toward 1). The ${fmtRate(model.assumptions.requiredReturn?.value)} return hurdle can lower the entry price but never raises it above fair value.`;
+  const g = `Long-run growth is ${fmtRate(s.growth)} a year in perpetuity. ${esc(model.assumptions.terminalGrowth?.note ?? "Policy terminal growth.")}`;
+  if (s.kind === "bank" || s.kind === "insurer") return [
+    `Book value of ${perShareAud(s.bookValuePerShare, fx)} per share (latest annual common equity) is a fair starting point: loans and investments are carried near their worth, and goodwill is not written off.`,
+    `Return on equity settles at ${fmtRate(s.driver.value)}, the median of the annual returns observed${working(s, "Return on equity, median") !== s.driver.value ? `, capped from ${fmtRate(working(s, "Return on equity, median"))}` : ""}.${s.kind === "insurer" ? " Insurance earnings swing with catastrophes, reserve releases and investment marks, so this level is indicative." : ""}`,
+    `Shareholders require ${ke}`,
+    `${g} The ${fmtRate(s.payoutRatio)} payout${positive(working(s, "Payout that sustains g")) ? ` against ${fmtRate(working(s, "Payout that sustains g"))} needed to sustain that growth` : ""} is checked in the workings. Franking credits are not valued.`,
+  ];
+  if (s.kind === "reit") return [
+    `Operating cash flow plus signed capex, ${perShareAud(s.driver.value, fx)} per security (median), stands in for AFFO. Yahoo reports no FFO, and leasing incentives and maintenance capex are not deducted, so this proxy can run high.`,
+    `The trust is valued at ${ke}`,
+    g,
+    `Book value per security of ${perShareAud(s.bookValuePerShare, fx)} (an NTA proxy) is a cross-check, not the value.`,
+  ];
+  return [
+    `The distribution of ${perShareAud(s.distributionPerShare, fx)} per security is sustainable: operating cash covers it ${working(s, "Distribution cover") != null ? fmtRatio(working(s, "Distribution cover")) + "×" : "(cover unavailable)"}, and the base is capped at operating cash where it does not.`,
+    `Growth capex earns at least its cost of capital, so it is not deducted from the distribution base.`,
+    `Securityholders require ${ke}`,
+    `${g} Regulated tariffs and tolls are mostly CPI-linked. Concession expiry and the regulated asset base are not captured.`,
+  ];
+}
+
+function sectorSnapshotLines(model: ValuationResult, s: SectorDetail, fx: number, priceAUD: number, financial: boolean): string[] {
+  const lines: string[] = [];
+  if (financial) lines.push(
+    "- ROIC, owner earnings, cash conversion and net debt: not meaningful for a bank or insurer, whose cash flow and debt are driven by deposits, lending and policy liabilities.",
+    `- Normalised return on equity: ${fmtRate(s.driver.value)} (sustainable level used in the value). Book value per share ${perShareAud(s.bookValuePerShare, fx)}.`,
+    `- Price-to-book: ${positive(s.bookValuePerShare) ? fmtRatio(priceAUD / (s.bookValuePerShare * fx)) + "×" : "n/a"} observed against ${working(s, "Justified price-to-book") != null ? fmtRatio(working(s, "Justified price-to-book")) + "×" : "n/a"} justified by the normalised return.`,
+    s.kind === "bank" ? "- Capital adequacy (CET1), risk-weighted assets and credit-loss charges are not supplied by Yahoo Finance." :
+      "- Combined ratio, reserve releases, catastrophe costs and solvency coverage are not supplied by Yahoo Finance.",
+  );
+  else lines.push(
+    s.kind === "reit" ? `- ${esc(s.driver.label)}: ${perShareAud(s.driver.value, fx)} (operating cash plus signed capex, the AFFO proxy).`
+      : `- Operating cash per security (median, after interest): ${perShareAud(working(s, "Operating cash per security, median"), fx)}. Capex has run at ${fmtRate(working(s, "Capex ÷ operating cash, median"))} of it.`,
+    `- Distribution per security: ${perShareAud(s.distributionPerShare, fx)}.${working(s, "Distribution cover") != null ? ` Operating cash covers it ${fmtRatio(working(s, "Distribution cover"))}×.` : ""}`,
+    `- Book value per security: ${perShareAud(s.bookValuePerShare, fx)}${s.kind === "reit" ? ", an NTA proxy" : ""}.`,
+    finite(model.netDebt) ? `- Net debt: ${fmtMillions(model.netDebt * fx)}m AUD.` : "- Net debt: Data unavailable.",
+  );
+  return lines;
+}
+
+function sectorMonitoring(s: SectorDetail, fx: number): string[] {
+  if (s.kind === "bank" || s.kind === "insurer") return [
+    `Return on equity at each result against the ${fmtRate(s.driver.value)} sustainable level. A lasting move of a point changes fair value by roughly ${positive(s.bookValuePerShare) ? aud(s.bookValuePerShare * fx / (s.costOfEquity - s.growth) * 0.01) : "n/a"} per share.`,
+    "Book value per share growth and the payout ratio: payout above the sustainable level means slower growth or a capital raising.",
+  ];
+  if (s.kind === "reit") return [
+    `Reported FFO and AFFO per security against the ${perShareAud(s.driver.value, fx)} cash proxy.`,
+    "Property valuations, gearing and occupancy at each result: book value per security moves with the valuations.",
+  ];
+  return [
+    `Distribution per security against the ${perShareAud(s.distributionPerShare, fx)} base, and operating cash cover of it.`,
+    "Regulatory resets, tariff decisions and (for toll roads) traffic and concession terms.",
+  ];
+}
+
+function sectorDcfNote(s: SectorDetail) {
+  const why = s.kind === "bank" || s.kind === "insurer"
+    ? "A bank's or insurer's cash flows are deposits, loans and claims, so an equity cash-flow DCF does not apply. The value is residual income on book value"
+    : s.kind === "reit" ? "A property trust distributes most of its cash, so its value is the capitalised cash per security"
+    : "Regulated networks and concessions distribute most of their cash, so their value is the discounted distribution";
+  return `${why}: ${esc(s.formula)}. There is no five-year revenue projection. The sensitivity table varies the cost of equity and long-run growth.`;
+}
+
 export function renderEquityResearch(input: EquityResearchInput) {
   const { model, fxRate, priceAUD, fairAUD, mosPct, technicals: t } = input;
   const f = input.fundamentals ?? {};
@@ -212,8 +284,9 @@ export function renderEquityResearch(input: EquityResearchInput) {
   const last3Fcf = metrics.slice(-3).map(m => m.freeCashFlow);
   const cagr = revenueCagr(model.history);
   const scen = model.scenarios;
-  const bearAUD = scen?.bear ? scen.bear.perShare * fxRate : null;
-  const bullAUD = scen?.bull ? scen.bull.perShare * fxRate : null;
+  const sm = model.sectorModel;
+  const bearAUD = sm ? (positive(sm.scenarios.bear) ? sm.scenarios.bear * fxRate : null) : scen?.bear ? scen.bear.perShare * fxRate : null;
+  const bullAUD = sm ? (positive(sm.scenarios.bull) ? sm.scenarios.bull * fxRate : null) : scen?.bull ? scen.bull.perShare * fxRate : null;
   const pe = positive(f.trailingPE) ? f.trailingPE : null;
   const pb = positive(f.priceToBook) ? f.priceToBook : null;
   const eps = finite(f.epsTrailing) ? f.epsTrailing : null;
@@ -224,7 +297,7 @@ export function renderEquityResearch(input: EquityResearchInput) {
   const payout = dy != null && dy > 0 && eps != null && eps > 0 && positive(listingPrice) ? (dy / 100) * listingPrice / eps : null;
   // Deposits and policy liabilities are a bank's or insurer's raw material, so industrial
   // leverage, free-cash-flow and invested-capital screens do not describe them.
-  const financial = (f.sector ?? "").toLowerCase() === "financial services";
+  const financial = (f.sector ?? "").toLowerCase() === "financial services" || sm?.kind === "bank" || sm?.kind === "insurer";
   const NOT_MEANINGFUL = "Not meaningful for a financial institution";
   const netDebtToCap = !financial && finite(model.netDebt) && positive(f.marketCap) ? model.netDebt / f.marketCap : null;
   const blockers = model.eligibility.reasons;
@@ -237,13 +310,14 @@ export function renderEquityResearch(input: EquityResearchInput) {
   const pctVsFair = (v: number | null) => v != null && ok ? (v * fxRate / fairAUD! - 1) * 100 : null;
 
   // ── VERDICT
+  const support = !sm ? "the cash flows support" : financial ? "the earnings on its book value support" : "the distributable cash supports";
   const buffett = !ok
     ? "We never buy what we cannot value: until the numbers support an estimate we can stand behind, we wait."
     : mosPct! >= mos * 100
-      ? "The price sits well below what the cash flows support, the kind of gap that lets us be wrong and still do fine."
+      ? `The price sits well below what ${support}, the kind of gap that lets us be wrong and still do fine.`
       : mosPct! >= 0
         ? "A fair price for this business is not enough. We want a wider cushion before committing capital."
-        : "The price is above what the cash flows support today, and overpaying turns a decent business into a poor investment.";
+        : `The price is above what ${support} today, and overpaying turns a decent business into a poor investment.`;
   const verdict = [
     "## VERDICT",
     `**${capitalise(input.verdict)}${input.provisional ? " (provisional)" : ""}** — ${buffett}`,
@@ -272,7 +346,8 @@ export function renderEquityResearch(input: EquityResearchInput) {
   ];
 
   const assumptions: string[] = [];
-  if (ok) {
+  if (ok && sm) assumptions.push(...sectorAssumptions(model, sm, fxRate));
+  else if (ok) {
     const sched = model.forecast?.schedule ?? [];
     assumptions.push(
       `Revenue grows ${fmtRate(model.stage1Growth)} in the first forecast year and fades to ${fmtRate(g)} terminal growth over ${sched.length || "the"} years. ${esc(model.assumptions.stage1Growth?.note ?? "")}`,
@@ -281,7 +356,6 @@ export function renderEquityResearch(input: EquityResearchInput) {
       `Long-run return on equity reverts to ${fmtRate(model.assumptions.terminalRoe?.value)}, which sets terminal reinvestment.`,
       `The starting cash flow is ${fmtMillions(model.baseOwnerEarnings * fxRate)}m AUD: ${esc(model.baseBasis)}.`,
     );
-  } else {
   }
   const a2 = ["### 2. Key assumptions", ok
     ? "Check these against each result:\n\n" + assumptions.map((a, i) => `${i + 1}. ${a}`).join("\n")
@@ -324,7 +398,8 @@ export function renderEquityResearch(input: EquityResearchInput) {
     "### 5. Financial snapshot",
     `Screening thresholds from CLAUDE.md. Ratios use the reconciled annual statements (${metrics.length} years available, not 10) and Yahoo Finance quote data.`,
     table(["Metric", "Value", "Threshold", "Result"], snapshotRows, ["---", "---:", "---:", "---"]),
-    financial
+    sm ? sectorSnapshotLines(model, sm, fxRate, priceAUD, financial).join("\n")
+    : financial
       ? "- ROIC, owner earnings, cash conversion and net debt: not meaningful for a financial institution, whose operating cash flow and debt are driven by deposits and lending. Capital adequacy (CET1) and credit-loss data are not fetched by this pipeline."
       : [
         `- ROIC (approximation: EBIT × (1 − ${fmtRate(tax)} tax) ÷ (equity + debt − cash)): ${roics.length ? `latest ${fmtRate(latest?.roic)}, ${roics.length}-year average ${fmtRate(mean(roics))}` : "Data unavailable"}.`,
@@ -335,7 +410,15 @@ export function renderEquityResearch(input: EquityResearchInput) {
     "- Debt safety under a 30% revenue fall: not modelled. The pipeline has no cost-structure split to stress.",
   ];
 
-  const valuationRows = [
+  const valuationRows = sm ? [
+    [sm.method, ok ? aud(fairAUD) : "Withheld", "Primary method"],
+    ["Sensitivity range", ok ? `${aud(input.lowAUD)} – ${aud(input.highAUD)}` : "Withheld", "Cost of equity ±1 point and long-run growth ±0.5 point. Bear and bull cases are reported separately"],
+    ...sm.crossChecks.map(c => [c.method, aud(positive(c.perShare) ? c.perShare * fxRate : null), `${esc(c.note)}. Cross-check only`]),
+    ...(sm.crossChecks.some(c => c.method === "Graham number") ? [] :
+      [["Graham number", aud(finite(model.methods.graham) ? model.methods.graham * fxRate : null), "√(22.5 × EPS × book value per share). Cross-check only"]]),
+    ["Earnings yield vs 10-year bond", earningsYield != null ? `${fmtRate(earningsYield)} vs ${fmtRate(rf?.value)}` : "Data unavailable",
+      earningsYield != null && finite(rf?.value) ? `Spread ${fmtSignedPct((earningsYield - rf.value) * 100)}` : ""],
+  ] : [
     ["DCF of equity cash flows (base)", ok ? aud(fairAUD) : "Withheld", "Primary method"],
     ["DCF stressed range", ok ? `${aud(input.lowAUD)} – ${aud(input.highAUD)}` : "Withheld", "Discount-rate and terminal-growth grid. Operating bear and bull scenarios are reported separately"],
     ["Graham number", aud(finite(model.methods.graham) ? model.methods.graham * fxRate : null), "√(22.5 × EPS × book value per share). Cross-check only"],
@@ -347,8 +430,9 @@ export function renderEquityResearch(input: EquityResearchInput) {
     "### 6. Valuation and margin of safety",
     table(["Method", "Value (AUD/share)", "Note"], valuationRows, ["---", "---:", "---"]),
     ok
-      ? `At ${aud(priceAUD)} the margin of safety to the base fair value is **${fmtPct(mosPct)}**. The recommended entry price is **${aud(entryAUD)}** (fair value less the ${fmtRate(mos)} house margin of safety)${model.requiredReturnCheck?.maximumEntryPrice != null ? `. At the ${fmtRate(model.requiredReturnCheck.rate)} required return the same cash flows support at most ${aud(model.requiredReturnCheck.maximumEntryPrice * fxRate)}` : ""}.`
+      ? `At ${aud(priceAUD)} the margin of safety to the base fair value is **${fmtPct(mosPct)}**. The recommended entry price is **${aud(entryAUD)}** (fair value less the ${fmtRate(mos)} house margin of safety)${model.requiredReturnCheck?.maximumEntryPrice != null ? `. At the ${fmtRate(model.requiredReturnCheck.rate)} required return the same ${sm ? "inputs" : "cash flows"} support at most ${aud(model.requiredReturnCheck.maximumEntryPrice * fxRate)}` : ""}.`
       : "No intrinsic value range or entry price is published because the valuation was withheld.",
+    sm ? `Method: ${esc(sm.method)}. ${esc(sm.formula)}.` : "",
     "The model workings appendix has the full derivation.",
   ];
 
@@ -367,10 +451,14 @@ export function renderEquityResearch(input: EquityResearchInput) {
   const monitor: string[] = [];
   if (ok) monitor.push(
     `Price: a margin of safety of ${fmtRate(mos)} or more is reached at ${aud(entryAUD)} or below. Above ${aud(overvaluedAUD)} the stock screens as overvalued.`,
-    `Revenue growth at the next result against the ${fmtRate(model.stage1Growth)} first-year assumption.`,
-    `Net margin against the ${fmtRate(model.assumptions.targetNetMargin?.value)} target margin (latest ${fmtRate(latest?.netMargin)}).`,
+    ...(sm ? sectorMonitoring(sm, fxRate) : [
+      `Revenue growth at the next result against the ${fmtRate(model.stage1Growth)} first-year assumption.`,
+      `Net margin against the ${fmtRate(model.assumptions.targetNetMargin?.value)} target margin (latest ${fmtRate(latest?.netMargin)}).`,
+    ]),
   );
-  if (financial) monitor.push("Return on equity, net margin and the dividend payout at each result. Capital adequacy and bad-debt charges need the result announcement.");
+  if (sm && !financial) monitor.push(`Leverage: debt/equity ${latestDe != null ? fmtRatio(latestDe) + "×" : "n/a"} and interest coverage ${latestCoverage != null ? fmtRatio(latestCoverage) + "×" : "n/a"}. Trusts and networks carry more debt than the CLAUDE.md screen allows, so track the trend and refinancing dates rather than the screen.`);
+  else if (sm && financial) monitor.push("Capital adequacy and bad-debt charges (banks) or the combined ratio and reserve releases (insurers) need the result announcement.");
+  else if (financial) monitor.push("Return on equity, net margin and the dividend payout at each result. Capital adequacy and bad-debt charges need the result announcement.");
   else monitor.push(
     "Free cash flow stays positive and cash conversion holds near its median.",
     `Leverage against the CLAUDE.md limits: debt/equity ${latestDe != null ? fmtRatio(latestDe) + "×" : "n/a"} (limit 1.0×) and interest coverage ${latestCoverage != null ? fmtRatio(latestCoverage) + "×" : "n/a"} (minimum 5×).`,
@@ -406,16 +494,21 @@ export function renderEquityResearch(input: EquityResearchInput) {
   const dcfVerdict = !ok ? "none, because the valuation was withheld" : mosPct! > 10 ? "Undervalued" : mosPct! < -10 ? "Overvalued" : "Fairly valued";
   const b10 = [
     "### 10. Morgan Stanley DCF",
-    ok && sched.length ? table(["Year", "Revenue growth", "Revenue (A$m)", "Net margin", "Equity cash flow (A$m)"],
+    sm ? sectorDcfNote(sm) : "",
+    sm ? (ok ? [
+      `- Discount rate: ${fmtRate(model.discountRate)}, the CAPM cost of equity. The model values the equity claim directly, so no WACC is used.`,
+      `- Terminal value: the whole value is a perpetuity at ${fmtRate(g)} long-run growth${positive(model.exitMultiple) ? `, an implied ${fmtRatio(model.exitMultiple)}× trailing earnings` : ""}.`,
+    ].join("\n") : "No value is available because the valuation was withheld.")
+    : ok && sched.length ? table(["Year", "Revenue growth", "Revenue (A$m)", "Net margin", "Equity cash flow (A$m)"],
       sched.slice(0, 5).map(y => [y.periodEnd, fmtRate(y.growth), fmtMillions(y.revenue * fxRate), fmtRate(y.netMargin), fmtMillions(y.cashFlow * fxRate)]),
       ["---", "---:", "---:", "---:", "---:"]) : "No projection is available because the valuation was withheld.",
-    ok ? [
+    ok && !sm ? [
       `- Discount rate: ${fmtRate(model.discountRate)}. The model discounts equity cash flows, so it uses the cost of equity rather than a WACC.`,
       "- Operating margin: not projected. The model projects net margin.",
       model.forecast ? `- Terminal value: perpetuity growth of ${fmtRate(g)}, an implied exit multiple of ${fmtRatio(model.forecast.exitMultipleImplied)}× earnings, and ${fmtRate(model.forecast.terminalShare)} of equity value.` : "",
     ].filter(Boolean).join("\n") : "",
     ok && gridRates.length && gridGrowths.length ? "Fair value sensitivity (AUD/share):" : "",
-    ok && gridRates.length && gridGrowths.length ? table(["Discount rate", ...gridGrowths.map(v => `g = ${fmtRate(v)}`)],
+    ok && gridRates.length && gridGrowths.length ? table([sm ? "Cost of equity" : "Discount rate", ...gridGrowths.map(v => `g = ${fmtRate(v)}`)],
       gridRates.map(r => [fmtRate(r), ...gridGrowths.map(gr => {
         const v = model.grid.find(c => c.discountRate === r && c.terminalGrowth === gr)?.perShare;
         return v != null ? fmtPrice(v * fxRate) : "n/a";
@@ -445,9 +538,9 @@ export function renderEquityResearch(input: EquityResearchInput) {
   const b13 = [
     "### 13. Bridgewater risk assessment",
     [
-      `- **Interest rates:** ${upRate != null && downRate != null ? `a 1-point higher discount rate moves fair value ${fmtSignedPct(pctVsFair(upRate))}, and a 1-point lower rate moves it ${fmtSignedPct(pctVsFair(downRate))}.` : "Data unavailable."}`,
+      `- **Interest rates:** ${upRate != null && downRate != null ? `a 1-point higher ${sm ? "cost of equity" : "discount rate"} moves fair value ${fmtSignedPct(pctVsFair(upRate))}, and a 1-point lower rate moves it ${fmtSignedPct(pctVsFair(downRate))}.` : "Data unavailable."}`,
       `- **Leverage:** ${financial ? "industrial leverage ratios are not meaningful for a financial institution. Capital adequacy data is not fetched" : [latestDe != null ? `debt/equity ${fmtRatio(latestDe)}×` : null, latestCoverage != null ? `interest coverage ${fmtRatio(latestCoverage)}×` : null, netDebtToCap != null ? `net debt ${fmtRatio(netDebtToCap)}× market capitalisation` : null].filter(Boolean).join(", ") || "Data unavailable"}.`,
-      `- **Recession stress:** ${ok && bearAUD != null ? `the bear operating scenario values the shares at ${aud(bearAUD)}, ${fmtSignedPct((bearAUD / fairAUD! - 1) * 100)} versus base fair value.` : "Data unavailable."} No market drawdown estimate is made.`,
+      `- **Recession stress:** ${ok && bearAUD != null ? `the bear ${sm ? "case" : "operating scenario"} values the shares at ${aud(bearAUD)}, ${fmtSignedPct((bearAUD / fairAUD! - 1) * 100)} versus base fair value.` : "Data unavailable."} No market drawdown estimate is made.`,
       `- **Liquidity:** ${t?.volumeRatio1mVs3m != null ? `last-month volume is ${fmtRatio(t.volumeRatio1mVs3m)}× the prior three-month average. ` : ""}Free float and bid-ask spread: data not available.`,
       "- **Inflation sensitivity, tail-risk scenarios and hedging:** " + NOT_ASSESSED,
     ].join("\n"),
@@ -505,7 +598,7 @@ export function renderEquityResearch(input: EquityResearchInput) {
     "### 17. McKinsey macro context (Australia)",
     [
       finite(rf?.value) ? `- Australian 10-year government bond yield in the model: ${fmtRate(rf.value)}${rf.note ? ` (${esc(rf.note)})` : ""}.` : "- Risk-free rate: data unavailable.",
-      upRate != null && downRate != null ? `- Rate sensitivity: each 1-point change in the discount rate moves fair value by roughly ${fmtPct(Math.max(Math.abs(pctVsFair(upRate)!), Math.abs(pctVsFair(downRate)!)))}. A higher-for-longer RBA path is a headwind through this channel.` : "",
+      upRate != null && downRate != null ? `- Rate sensitivity: each 1-point change in the ${sm ? "cost of equity" : "discount rate"} moves fair value by roughly ${fmtPct(Math.max(Math.abs(pctVsFair(upRate)!), Math.abs(pctVsFair(downRate)!)))}. A higher-for-longer RBA path is a headwind through this channel.` : "",
       `- Currency: listed in ${esc(input.listingCurrency)}, statements in ${esc(model.history.at(-1)?.fieldCurrencies?.totalRevenue ?? "the reporting currency")}. Offshore revenue mix and AUD sensitivity: data not available.`,
       "- RBA rate outlook, inflation and GDP trends, sector rotation and company-specific tailwinds and headwinds: " + NOT_ASSESSED,
     ].filter(Boolean).join("\n"),

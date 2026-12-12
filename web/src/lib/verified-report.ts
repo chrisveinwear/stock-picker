@@ -296,7 +296,7 @@ export function renderVerifiedReport(args: {
     fx.base !== "AUD" ? `AUD equivalent **${fmtPrice(price)} ${unit}** using ${FX_SOURCE}, ${fx.date}, at ${fx.rate.toLocaleString("en-AU", { maximumFractionDigits: 4 })} AUD per ${fx.base}.` : "",
     "## Valuation estimates",
     `The ${model.modelVersion} model estimates fair value at **${fmtPrice(fair)} ${unit}** with a range of **${fmtPrice(low)}–${fmtPrice(high)} ${unit}**. This range depends on the assumptions below.`,
-    thresholds ? `${confidence === "provisional" ? "Provisional model" : "Model"} alert thresholds are${fmtPrice(buyBelow)} ${unit} to buy and ${fmtPrice(sellAbove)} ${unit} to sell.` : "",
+    thresholds ? `${confidence === "provisional" ? "Provisional model" : "Model"} alert thresholds are ${fmtPrice(buyBelow)} ${unit} to buy and ${fmtPrice(sellAbove)} ${unit} to sell.` : "",
   ];
 
   if (model.kind === "commodity") {
@@ -312,7 +312,7 @@ export function renderVerifiedReport(args: {
       equitySensitivityText(model, fx.rate),
       equityDriverReport(model),
       model.requiredReturnCheck?.maximumEntryPrice != null
-        ? `At the investor’s ${fmtRate(model.requiredReturnCheck.rate)} required return, the same base cash flows support a maximum entry price of A$${fmtPrice(model.requiredReturnCheck.maximumEntryPrice*fx.rate)} per share.` : "",
+        ? `At the investor’s ${fmtRate(model.requiredReturnCheck.rate)} required return, the same ${model.sectorModel ? "inputs" : "base cash flows"} support a maximum entry price of A$${fmtPrice(model.requiredReturnCheck.maximumEntryPrice*fx.rate)} per share.` : "",
       `Net debt: ${fmtAmount(converted(model.netDebt, fx.rate))} AUD. Yahoo Finance analyst mean target (external estimate): ${fmtPrice(converted(model.analystTargetMean, fx.rate))} AUD.`,
       "### Valuation input provenance",
       provenanceLines(model.inputsProvenance).join("\n"),
