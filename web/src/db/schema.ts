@@ -348,3 +348,86 @@ export const priceMarketTimes = sqliteTable("price_market_times", {
   ticker: text("ticker").primaryKey(),
   marketTime: text("market_time"),               // ISO time of the last trade the price came from
 });
+
+// ── Morningstar Investor captures ─────────────────────────────────────────
+// Read in the browser pane by Claude on request (scripts/morningstar-extractor.browser.js)
+// and created on first use by lib/morningstar-capture.ts. as_of is the Sydney capture date.
+
+// One stock page: the analyst's fair value and ratings, the analysis text and the tables.
+export const morningstarStocks = sqliteTable("morningstar_stocks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ticker: text("ticker").notNull(),              // "CBA.AX"
+  asOf: text("as_of").notNull(),
+  capturedAt: text("captured_at").notNull(),
+  name: text("name"),
+  fairValue: real("fair_value"),                 // AUD per share
+  closePrice: real("close_price"),
+  closeDate: text("close_date"),
+  assessment: text("assessment"),                // "Overvalued (54% Premium)" | "Fairly Valued" …
+  stars: integer("stars"),
+  uncertainty: text("uncertainty"),
+  moat: text("moat"),
+  capitalAllocation: text("capital_allocation"),
+  oneStarPrice: real("one_star_price"),
+  fiveStarPrice: real("five_star_price"),
+  costOfEquity: real("cost_of_equity"),          // fraction, read from the fair value text when stated
+  analyst: text("analyst"),
+  latestNoteTitle: text("latest_note_title"),
+  latestNoteDate: text("latest_note_date"),
+  analysisJson: text("analysis_json"),           // [{kind,title,author,date,rating,text}]
+  keyMetricsJson: text("key_metrics_json"),      // {tableTitle: rows[][]}
+  valuationJson: text("valuation_json"),
+  dividendsJson: text("dividends_json"),
+});
+
+// Morningstar's own five-year estimates (Forecast tab), not a market consensus.
+export const morningstarForecasts = sqliteTable("morningstar_forecasts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ticker: text("ticker").notNull(),
+  asOf: text("as_of").notNull(),
+  estimatesAsOf: text("estimates_as_of"),        // the "as of" date the page states
+  capturedAt: text("captured_at").notNull(),
+  tablesJson: text("tables_json").notNull(),
+});
+
+// The analyst-rated Australian stocks screener: every covered stock, five views merged.
+export const morningstarScreen = sqliteTable("morningstar_screen", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ticker: text("ticker").notNull(),
+  asOf: text("as_of").notNull(),
+  name: text("name"),
+  stars: integer("stars"),
+  priceToFairValue: real("price_to_fair_value"),
+  pe: real("pe"),
+  priceToCashFlow: real("price_to_cash_flow"),
+  pb: real("pb"),
+  moat: text("moat"),
+  roe: real("roe"),                              // fractions from here down where the page shows %
+  roa: real("roa"),
+  netMargin: real("net_margin"),
+  uncertainty: text("uncertainty"),
+  debtToEquity: real("debt_to_equity"),
+  interestCoverage: real("interest_coverage"),
+  quickRatio: real("quick_ratio"),
+  dividendYield: real("dividend_yield"),
+  payoutRatio: real("payout_ratio"),
+  frankingPct: real("franking_pct"),
+  revenueGrowth3y: real("revenue_growth_3y"),
+  epsGrowth3y: real("eps_growth_3y"),
+  return1y: real("return_1y"),
+  return5y: real("return_5y"),
+  return10y: real("return_10y"),
+});
+
+// Dated analyst notes from the Latest Research list.
+export const morningstarResearch = sqliteTable("morningstar_research", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ticker: text("ticker").notNull(),
+  date: text("date").notNull(),
+  title: text("title").notNull(),
+  companyName: text("company_name"),
+  exchange: text("exchange"),
+  analyst: text("analyst"),
+  noteType: text("note_type"),
+  capturedAt: text("captured_at").notNull(),
+});

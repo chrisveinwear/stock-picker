@@ -12,6 +12,7 @@ import DeleteReportButton from "../DeleteReportButton";
 import PriceRangeChart from "@/components/PriceRangeChart";
 import FairValueHistoryChart from "@/components/FairValueHistoryChart";
 import ValuationCard from "@/components/ValuationCard";
+import MorningstarCard from "@/components/MorningstarCard";
 import { readValuationSidecar } from "@/lib/valuation/store";
 import { reportAmounts } from "@/lib/report-currency";
 import { FX_SOURCE } from "@/lib/fx";
@@ -172,6 +173,16 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
 
       {/* Code valuation model vs report IV vs analyst — transparency & reconciliation */}
       {!mismatch && valuationSidecar && <ValuationCard sidecar={valuationSidecar} reportRate={rate} date={fm.reportDate ?? fm.date ?? reportDateStr!} />}
+
+      {/* Morningstar's analyst view from the latest browser capture */}
+      {!isCommodity && <MorningstarCard
+        ticker={fm.ticker ?? decodedTicker}
+        ourFairValue={mismatch ? null : amounts.fairValue ?? null}
+        ourCostOfEquity={(() => {
+          const m = valuationSidecar?.model as { sectorModel?: { costOfEquity?: number }; discountRate?: number } | undefined;
+          return m?.sectorModel?.costOfEquity ?? m?.discountRate ?? null;
+        })()}
+      />}
 
       {/* Fair value vs price over time — fills out as monthly refreshes accumulate */}
       {!mismatch && <Card className="bg-zinc-900 border-zinc-800">
