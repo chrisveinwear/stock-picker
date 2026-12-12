@@ -1,45 +1,19 @@
-import { converted, getReferenceRate } from "@/lib/fx";
 import { getAllLatestMorningstar } from "@/lib/morningstar";
-import { reportAmounts } from "@/lib/report-currency";
-import { listReports, readReport } from "@/lib/report-store";
 import { getResearchAlerts, type ResearchAlert } from "@/lib/research-alerts";
-import { buildEntryRows, morningstarView, type ReportRef } from "@/lib/screener/entry";
-import { getObservedQuote } from "@/lib/yahoo-finance";
-import { getDb } from "@/db";
-import { reportThresholdLookup } from "@/lib/screener/report-thresholds";
+import { morningstarView } from "@/lib/screener/entry";
+import { loadEntryRows } from "@/lib/screener/entry-loader";
 import EntryTable from "./EntryTable";
 
 export const dynamic = "force-dynamic";
 
-async function livePrice(ticker: string): Promise<number | null> {
-  const quote = await getObservedQuote(ticker);
-  if (!quote) return null;
-  if (quote.currency === "AUD") return quote.price;
-  const fx = await getReferenceRate(quote.currency);
-  return converted(quote.price, fx?.rate ?? null);
-}
-
 export default async function EntryPage() {
   const now = new Date();
-  // listReports is newest first, so the first file seen per ticker is its current report.
-  const reports: ReportRef[] = [];
-  const seen = new Set<string>();
-  for (const file of listReports()) {
-    if (seen.has(file.ticker)) continue;
-    seen.add(file.ticker);
-    const report = readReport(file.filePath);
-    if (report) reports.push({ ticker: file.ticker, date: file.date, frontmatter: report.frontmatter });
-  }
-
   let alerts: ResearchAlert[] = [];
   let alertsError: string | null = null;
   try { alerts = await getResearchAlerts(); }
   catch (err) { alertsError = err instanceof Error ? err.message : String(err); }
 
-  const rows = await buildEntryRows({
-    reports, alerts, amounts: reportAmounts, livePrice, today: now,
-    threshold: reportThresholdLookup(getDb()),
-  });
+  const rows = await loadEntryRows(alerts, now);
   const morningstar = morningstarView(getAllLatestMorningstar(), now);
   const atEntry = rows.filter(r => r.fallToEntryPct != null && r.fallToEntryPct <= 0).length;
 
@@ -58,7 +32,7 @@ export default async function EntryPage() {
         <span className={morningstar.stale || !morningstar.latestAsOf ? "text-amber-400" : "text-zinc-400"}>
           {morningstar.message}{morningstar.stale ? " Price to fair value moves with the share price, so treat it as out of date." : ""}
         </span>
-        {alertsError && <span className="text-amber-400">Buy thresholds could not be loaded ({alertsError}); every entry price below is fair value less 30%.</span>}
+        {alertsError && <span className="text-amber-400">Thresholds for tracked names could not be loaded ({alertsError}); their entry prices fall back to each report&rsquo;s own threshold or fair value less 30%.</span>}
       </div>
 
       {rows.length === 0

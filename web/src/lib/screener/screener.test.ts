@@ -12,7 +12,7 @@ import path from "node:path";
 
 const reportsDir = path.join(__dirname, "..", "..", "..", "reports");
 import { financialKind, screenCompany } from "./screen";
-import { ensureScreenTables, getScreenState, parseMetrics, runScreen, type ScreenDeps } from "./store";
+import { ensureScreenTables, getScreenState, parseMetrics, passesScreen, runPassingTickers, runScreen, type ScreenDeps } from "./store";
 import { getUniverse, holdingsDate, parseHoldingsCsv, toUniverse, universeAgeDays, type Universe } from "./universe";
 
 const fundamentals = (over: Partial<EquityFundamentals> = {}): EquityFundamentals => ({
@@ -193,6 +193,30 @@ describe("runScreen", () => {
     expect(bank).toMatchObject({ kind: "bank", sector: "Financials", industry: "Banks - Regional", notApplicable: 4, pe: 12, roeYears: 4 });
     expect(parseMetrics(bank).fcf.status).toBe("na");
     expect(parseMetrics(state.rows.find(r => r.ticker === "AAA.AX")!).roe).toMatchObject({ status: "pass" });
+  });
+
+  it("records which tickers passed when a run completes, for the weekly digest", async () => {
+    const db = memoryDb();
+    const paused = await runScreen(db, universe, deps().d, { limit: 2 });
+    expect(db.select().from(schema.screenRuns).all()[0].passingTickers).toBeNull();
+    await runScreen(db, universe, deps().d);
+    const run = db.select().from(schema.screenRuns).all().find(r => r.id === paused.runId)!;
+    const passing = runPassingTickers(run)!;
+    expect(passing).toEqual(getScreenState(db).rows.filter(passesScreen).map(r => r.ticker).sort());
+    expect(passing.length).toBeGreaterThan(0);
+    expect(runPassingTickers({ passingTickers: "not json" })).toBeNull();
+    expect(passesScreen({ status: "ok", passes: 7, fails: 0, gaps: 0 })).toBe(true);
+    expect(passesScreen({ status: "ok", passes: 6, fails: 0, gaps: 1 })).toBe(false);
+    expect(passesScreen({ status: "error", passes: 0, fails: 0, gaps: 7 })).toBe(false);
+  });
+
+  it("adds the pass-list column to a screen_runs table created before it", () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec("CREATE TABLE screen_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL, finished_at TEXT, universe_as_of TEXT, universe_size INTEGER NOT NULL)");
+    sqlite.exec("INSERT INTO screen_runs (started_at, finished_at, universe_size) VALUES ('2026-12-01', '2026-12-01', 200)");
+    ensureScreenTables(sqlite);
+    const db = drizzle(sqlite, { schema });
+    expect(db.select().from(schema.screenRuns).all()).toMatchObject([{ universeSize: 200, passingTickers: null }]);
   });
 
   it("resumes an interrupted run without refetching finished tickers", async () => {

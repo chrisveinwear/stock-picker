@@ -248,6 +248,10 @@ export const screenRuns = sqliteTable("screen_runs", {
   finishedAt: text("finished_at"),
   universeAsOf: text("universe_as_of"),
   universeSize: integer("universe_size").notNull(),
+  // JSON array of tickers that passed the screen when the run completed; null
+  // for runs that never completed or finished before this was recorded.
+  // Added by ensureScreenTables on older databases.
+  passingTickers: text("passing_tickers"),
 });
 
 // Latest screen result per ticker. metrics_json holds, per metric, the value,
