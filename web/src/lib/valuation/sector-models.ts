@@ -28,6 +28,12 @@ export { SECTOR_MODEL_VERSIONS, SECTOR_MODEL_VERSION_LIST } from "./sector-versi
 
 /** Sustainable return on equity is capped here: few banks or insurers hold more than this through a cycle. */
 export const SUSTAINABLE_ROE_CAP = 0.20;
+/**
+ * Banks' CAPM beta is capped here. A bank's regression beta mixes in balance-sheet leverage that
+ * the residual-income model already handles through return on equity, so an uncapped beta
+ * double-counts it (owner decision, docs/cost-of-equity-review-2026-12-12.md).
+ */
+export const BANK_BETA_CAP = 1.0;
 /** Book value per security this far from the cash value (either way) is flagged for review. */
 export const NTA_GAP_FLAG = 0.4;
 /** Years of history behind a normalised level: the most recent ones, so an old regime drops out. */
@@ -345,7 +351,10 @@ export function valueSectorSnapshot(route: { model: SectorModelKind; basis: stri
   const latest = inputs.history.at(-1);
   if (!latest || Date.parse(snapshot.asOf) - Date.parse(latest.date) > 550 * DAY) reasons.add("Recent annual statements are unavailable.");
 
-  const capm = costOfEquity({ beta: inputs.beta, riskFreeRate: a.riskFreeRate.value, equityRiskPremium: a.equityRiskPremium.value });
+  const beta = route.model === "bank" ? Math.min(inputs.beta, BANK_BETA_CAP) : inputs.beta;
+  if (beta !== inputs.beta)
+    notes.add(`Beta ${inputs.beta.toFixed(2)} is capped at ${BANK_BETA_CAP.toFixed(1)} for banks: leverage is already reflected in the return on equity.`);
+  const capm = costOfEquity({ beta, riskFreeRate: a.riskFreeRate.value, equityRiskPremium: a.equityRiskPremium.value });
   const ke = clamp(capm, a.discountRateFloor.value, a.discountRateCeiling.value);
   if (capm !== ke) warnings.add("CAPM discount rate adjusted to the effective policy bounds.");
   const shares = inputs.sharesOutstanding, fx = inputs.fxFinToPrice;

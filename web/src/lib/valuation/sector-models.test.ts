@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { modelThresholdDecision, reportVerdict, validReportModel } from "../verified-report";
 import { valueEquitySnapshot } from "./index";
 import { equitySensitivityText } from "./report-sensitivity";
-import { distributionValue, residualIncomeValue, SECTOR_MODEL_VERSIONS, SUSTAINABLE_ROE_CAP } from "./sector-models";
+import { BANK_BETA_CAP, distributionValue, residualIncomeValue, SECTOR_MODEL_VERSIONS, SUSTAINABLE_ROE_CAP } from "./sector-models";
 import { ABSTAIN, routeEquityModel } from "./sector-route";
 import { apa, cba, dxs, nhf, policy, tollRoad } from "./sector-fixtures";
 
@@ -63,7 +63,16 @@ describe("formulas", () => {
   });
 });
 
-describe("bank-ri-v1 on Commonwealth Bank", () => {
+describe("bank-ri-v2 on Commonwealth Bank", () => {
+  it("caps a bank's beta at BANK_BETA_CAP and says so", () => {
+    // Provider beta 2.0 → Blume 1.67, above the cap.
+    const high = valueEquitySnapshot(cba({ beta: 2.0 }), policy());
+    expect(high.sectorModel!.costOfEquity).toBeCloseTo(Math.max(0.08, RF + BANK_BETA_CAP * ERP), 10);
+    expect(high.eligibility.notes.join(" ")).toMatch(/capped at 1\.0 for banks/);
+    // Below the cap the beta is used as is.
+    expect(valueEquitySnapshot(cba(), policy()).sectorModel!.costOfEquity).toBeCloseTo(ke(0.8), 10);
+  });
+
   const model = valueEquitySnapshot(cba(), policy());
   const s = model.sectorModel!;
   it("values book at the normalised return, with growth the policy rate", () => {
@@ -90,7 +99,7 @@ describe("bank-ri-v1 on Commonwealth Bank", () => {
     expect(model.eligibility.reasons).toEqual([]);
     expect(model.eligibility.eligible).toBe(true);
     const decision = modelThresholdDecision(model, "2026-12-12");
-    expect(decision).toMatchObject({ confidence: "verified", thresholds: { source: "bank-ri-v1" } });
+    expect(decision).toMatchObject({ confidence: "verified", thresholds: { source: "bank-ri-v2" } });
     expect(decision.thresholds!.buyBelow).toBeCloseTo(model.codeFairValue * 0.7, 8);
     // At A$167 against a value near A$78 the price is above fair value + 30%.
     expect(reportVerdict(model, decision.thresholds)).toBe("avoid");

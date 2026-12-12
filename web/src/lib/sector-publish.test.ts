@@ -46,7 +46,7 @@ async function publish(snapshot: EquityObservations, ticker: string) {
 
 it("publishes a bank through the same report, threshold and sidecar path as the DCF", async () => {
   const { revision, fm, body } = await publish(cba(), "CBA");
-  expect(fm).toMatchObject({ modelVersion: "bank-ri-v1", verdict: "avoid", modelCurrency: "AUD" });
+  expect(fm).toMatchObject({ modelVersion: "bank-ri-v2", verdict: "avoid", modelCurrency: "AUD" });
   expect(fm.modelFairValue).toBeGreaterThan(70);
   expect(fm.modelBuyBelow).toBeCloseTo(fm.modelFairValue * 0.7, 1);
   expect(fm.modelSellAbove).toBeCloseTo(fm.modelFairValue * 1.3, 1);
