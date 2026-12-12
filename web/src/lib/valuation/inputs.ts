@@ -65,6 +65,8 @@ const median = (values: number[]) => {
 };
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const DAY = 86400000;
+/** Share issuance since a period above which its cash flow is set aside as incomparable. */
+export const ISSUANCE_BREAK = 0.2;
 
 export function reconcileEps(p: {
   eps: number | null; price: number | null; pe: number | null; fxFinToPrice: number;
@@ -385,7 +387,23 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
   const basis = latestBridge?.cashFlow == null ? undefined : latestBridge.basis;
   const leaseBasis = latestBridge?.leaseAdjustment;
   // Lease-adjusted and unadjusted years are different measures and never share a median.
-  const chosen = cashFlowBridge.filter(y => y.basis === basis && y.cashFlow != null && !y.leaseAdjustment === !leaseBasis).slice(-5);
+  const sameBasis = cashFlowBridge.filter(y => y.basis === basis && y.cashFlow != null && !y.leaseAdjustment === !leaseBasis).slice(-5);
+  // A large share issuance since a period (an acquisition paid partly in shares, a big raising)
+  // makes that period's cash flow incomparable with today's share count and net debt, which
+  // already include the new business. Such periods are set aside. Years before a split are not
+  // compared, since their share counts are on a different basis.
+  const sharesAt = new Map(history.map(y => [y.date, y.ordinarySharesNumber]));
+  const issuedSince = (date: string) => {
+    const then = sharesAt.get(date);
+    return shares && then && then > 0 && !(lastSplit && lastSplit > date) ? shares / then - 1 : 0;
+  };
+  const chosen = sameBasis.filter(y => issuedSince(y.date) <= ISSUANCE_BREAK);
+  const setAside = sameBasis.filter(y => issuedSince(y.date) > ISSUANCE_BREAK);
+  if (setAside.length) {
+    const rise = Math.max(...setAside.map(y => issuedSince(y.date)));
+    warnings.push(`Shares outstanding have risen ${(rise * 100).toFixed(0)}% since ${setAside.map(y => y.date).join(", ")}, so ` +
+      `${setAside.length === 1 ? "that period's" : "those periods'"} cash flow is set aside as incomparable with today's share count and net debt.`);
+  }
   const basePeriod = chosen.at(-1)?.date ?? null;
   const cashBaseDates = chosen.map(y => y.date);
   const baseOwnerEarnings = toPrice(median(chosen.map(y => y.cashFlow!))) ?? 0;
@@ -407,7 +425,9 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
   if (basis != null && basis !== "filed equity cash flow" && basis !== "filed consolidated cash flow") advisory.add(cashLeaseAdjusted
     ? "No full filed equity cash-flow bridge for the latest annual period. The cash base is operating cash less capex and lease payments; acquisitions, disposals and financing-classified interest are not reconciled."
     : "No filed lease or equity cash-flow bridge for the latest annual period. Operating cash less capex excludes lease principal, so cash above reported earnings is not credited.");
-  if (chosen.length < 2) cashReason("Fewer than two comparable annual cash-flow observations.");
+  if (chosen.length < 2) cashReason(setAside.length
+    ? "Fewer than two annual cash-flow observations since a share issuance of more than 20%. The operating value waits for post-transaction results."
+    : "Fewer than two comparable annual cash-flow observations.");
   for (let i=1; i<chosen.length; i++) {
     const interval = (Date.parse(chosen[i].date)-Date.parse(chosen[i-1].date))/DAY;
     if (interval < 300 || interval > 430) cashReason("Historical cash-flow periods are nonconsecutive or have different lengths.");

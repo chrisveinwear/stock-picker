@@ -13,7 +13,7 @@ type Sensitivity = Pick<ValuationResult["sensitivity"], "central" | "ivLow" | "i
   Partial<Pick<ValuationResult["sensitivity"], "gridLow" | "gridHigh" | "scenarioLow" | "scenarioHigh" | "scenarioSwingPct">>;
 
 /** Model versions whose saved runs carry a sensitivity block this module can describe. */
-export const SENSITIVITY_VERSIONS: readonly string[] = ["dcf-v2", "dcf-v3", "dcf-v4", "dcf-v5", MODEL_TEMPLATE.version, ...SECTOR_MODEL_VERSION_LIST];
+export const SENSITIVITY_VERSIONS: readonly string[] = ["dcf-v2", "dcf-v3", "dcf-v4", "dcf-v5", "dcf-v6", MODEL_TEMPLATE.version, ...SECTOR_MODEL_VERSION_LIST];
 
 export function equitySensitivityText(model: Pick<ValuationResult, "ok" | "modelVersion"> & { sensitivity: Sensitivity; sectorModel?: ValuationResult["sectorModel"] }, rate: number) {
   const version: string = model.modelVersion;
@@ -37,7 +37,7 @@ export function equitySensitivityText(model: Pick<ValuationResult, "ok" | "model
       `Separately, the bear and bull cases at the base cost of equity run from **${price(s.scenarioLow!)} to ${price(s.scenarioHigh!)} per share** (${fmtPct(s.scenarioSwingPct!)} of the base ${label}). ${model.sectorModel?.scenarios.basis ?? ""}. They do not count toward the limit.`);
     return lines.join("\n\n");
   }
-  if (version === MODEL_TEMPLATE.version) {
+  if (version === MODEL_TEMPLATE.version || version === "dcf-v6") {
     // From dcf-v6 the limit applies to the rate grid alone. Operating scenarios are a separate line.
     const lines = [
       heading,

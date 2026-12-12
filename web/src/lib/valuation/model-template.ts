@@ -18,7 +18,10 @@
 //    whether it is a cash release or historical over-investment.
 //  - Cross-checks: quality tier from median historical ROE and target margin; multiple ceiling raised
 //    so "wide" and "solid" differ; stage-1 growth shrinks to the default with fewer than three observations.
-export const MODEL_VERSION = "dcf-v6";
+// dcf-v7 (2026-12-12): cash-flow years before a share issuance of more than 20% (ISSUANCE_BREAK)
+//  are set aside, since today's share count and net debt already include the acquired business.
+//  With fewer than two comparable years left, the operating value abstains. Otherwise as dcf-v6.
+export const MODEL_VERSION = "dcf-v7";
 
 export const MODEL_TEMPLATE = {
   version: MODEL_VERSION,

@@ -111,12 +111,37 @@ describe("startingMargin", () => {
   });
 });
 
+describe("share issuance break (dcf-v7)", () => {
+  // Today's 100 shares against earlier share counts.
+  const withShares = (counts: number[]) => steady(counts.length).map((y, i) => ({ ...y, ordinarySharesNumber: counts[i] }));
+
+  it("sets aside cash-flow years from before a share issuance of more than 20%", () => {
+    const model = value(withShares([70, 70, 72, 100, 100]));
+    expect(model.ok).toBe(true);
+    expect(model.baseBasis).toContain("across 2025-06-30, 2026-06-30");
+    expect(model.baseBasis).not.toContain("2024-06-30");
+    expect(model.warnings.join(" ")).toMatch(/risen 43% since 2022-06-30, 2023-06-30, 2024-06-30/);
+  });
+
+  it("abstains when fewer than two comparable years remain", () => {
+    const model = value(withShares([70, 70, 70, 70, 100]));
+    expect(model.eligibility.eligible).toBe(false);
+    expect(model.eligibility.reasons.join(" ")).toMatch(/since a share issuance of more than 20%/);
+  });
+
+  it("keeps every year when issuance is 20% or less", () => {
+    const model = value(withShares([84, 90, 95, 98, 100]));
+    expect(model.baseBasis).toContain("2022-06-30");
+    expect(model.warnings.join(" ")).not.toMatch(/set aside as incomparable/);
+  });
+});
+
 describe("valueEquitySnapshot", () => {
   const base = value(steady());
 
   it("values a steady business and keeps the eligibility shape the alerts read", () => {
     expect(base.modelVersion).toBe(MODEL_VERSION);
-    expect(MODEL_VERSION).toBe("dcf-v6");
+    expect(MODEL_VERSION).toBe("dcf-v7");
     expect(base.ok).toBe(true);
     expect(base.eligibility).toEqual({ eligible: true, reasons: [], notes: expect.any(Array) });
     expect(base.codeFairValue).toBeGreaterThan(0);
