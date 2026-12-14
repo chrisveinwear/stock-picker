@@ -3,7 +3,7 @@
 > Standing instructions for whoever picks up **stock-picker**. Read this first, then
 > `docs/handover/stock-picker_HANDOVER.md` (the current state from the last developer).
 > This file changes only when *how we work here* changes; the handover changes every shift.
-> Last reviewed: 2026-12-12.
+> Last reviewed: 2026-12-14.
 
 ## 1. What this repo is
 
@@ -20,7 +20,7 @@ A personal ASX value-investing tool: a Next.js app in `web/` for research report
 1. `git -C /Users/christophermccallum/Personal-Vibe-Coding/Github/stock-picker fetch --prune && git -C /Users/christophermccallum/Personal-Vibe-Coding/Github/stock-picker status`. Sandbox off for the fetch. Pass: `main` is clean and level with `origin/main`.
 2. `cd web && npx vitest run`, in the main checkout. Pass: all test files pass (500 passed, 1 skipped at 2026-12-12).
 3. `cd web && npx tsc --noEmit --incremental false`. Pass: no output.
-4. `launchctl list | grep stockpicker`, sandbox off. Pass: the jobs in section 7 are listed. Each job's last result is also on the app's Refresh Status page.
+4. `launchctl list | grep stockpicker`, sandbox off. Pass: the jobs in section 7 are listed with last exit `0`. Each job's last result is also on the app's Refresh Status page. If `com.stockpicker.data` shows `1`, read `tail -30 web/scripts/refresh-data.log`: "Sharesight … invalid_grant" means the owner must reconnect Sharesight in the app (quotes still refresh).
 5. `cd web && sqlite3 data/stock-picker.db "select status, count(*) from filing_facts group by status"`. Shows how many extracted filing figures still need review (`auto`).
 
 ## 4. Environment and access
@@ -52,9 +52,13 @@ A personal ASX value-investing tool: a Next.js app in `web/` for research report
 - **Filing figures:** extracted figures start as `auto`. Only `confirmed` figures reach valuations. Review them on `/filings`, or delegate a strict check against the saved PDFs.
 - **Data-source terms:** Morningstar and CommSec are paid sites whose terms likely restrict automated collection. Use them lightly, for personal use, on request.
 
-## 6. Cross-repo coordination
+## 6. Cross-repo work (workstreams)
 
-none
+- **This repo's workstreams and roles:** `fable-workstreams/REGISTRY.md` (none recorded for stock-picker as of 2026-12-14).
+- **What this repo owns and never owns:** its row in `fable-workstreams/BOUNDARIES.md`, if one is added.
+- **History:** none.
+
+**Other dependencies:** none. This is a personal tool, not part of the Fable repos' programmes.
 
 ## 7. Standing scheduled tasks / watchers
 
@@ -69,3 +73,17 @@ launchd jobs. Each plist is in `web/scripts/`, and they're installed by `web/scr
 | `com.stockpicker.filings` | 04:15 | `scripts/refresh-filings.ts`. In the repo, but **not installed** as of 2026-12-12 (see the handover). |
 
 No Claude scheduled tasks are recorded for this repo.
+
+## 8. Invariants
+
+- Only `confirmed` filing figures reach valuations. Check: `sqlite3 web/data/stock-picker.db "select status,count(*) from filing_facts group by status"` and the `/filings` page.
+- Every published report's sidecar names the model version that produced it (`MODEL_VERSION` in `web/src/lib/valuation/model-template.ts`, sector versions in `sector-versions.ts`), and older versions stay recognised in `report-sensitivity.ts`.
+- Nothing trades: CommSec is read-only, and notifications stay in-app.
+- No secrets in Git: `web/.env.local` and `web/data/` are git-ignored.
+
+## 9. How to verify
+
+- Tests: `cd web && npx vitest run` (main checkout or worktree). Pass: all files pass (48 files, 500 passed, 1 skipped at 2026-12-13).
+- Types: `cd web && npx tsc --noEmit --incremental false`. Pass: no output apart from sandbox certificate noise.
+- App: `preview_start` the dev server (`cd web && npm run dev`, http://localhost:3000) and open the changed page.
+- Scheduled jobs: section 3 check 4, plus the app's Refresh Status page.
