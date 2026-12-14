@@ -4,6 +4,18 @@ Picking up this repo? Read docs/handover/stock-picker_PICKUP.md, then docs/hando
 
 This project is a value investor screening, research, and portfolio tracking tool for **ASX (Australian Securities Exchange)** companies, applying Warren Buffett / Morningstar methodology.
 
+<!-- fable-dev-practices:start v0.1.2 — managed by /adopt-conventions; edit the plugin, not this block -->
+## How we work with Claude (team conventions)
+Team rules: fable-dev-practices v0.1.2 (claude-plugins repo, `fable-dev-practices/shared-references/conventions.md`).
+This repo's owner, gated paths and invariants: `docs/handover/stock-picker_PICKUP.md` §1, §5, §8.
+- Start with /dev-handover:pickup; end with /dev-handover:handover. Coordinator mode is the default.
+- Check before asking; verify before "done", and say what was not verified.
+- Coordinators merge ungated PRs once required checks pass; gated PRs go to the owner as one batch. Until `main` is protected by required checks, merge only when the user asks.
+- Data scripts: dry run → --apply (by a person) → read-back. Secrets only in Secret Manager.
+- Commit messages end with a [YYYY-MM-DD HH:MM AEST] stamp.
+- Backlog what you won't fix (file:line, impact); record rulings in DECISIONS.md; keep docs/INDEX.md current.
+<!-- fable-dev-practices:end -->
+
 ## Web App (Phase 1–3 complete)
 
 The Next.js app lives in `web/`. To run:
