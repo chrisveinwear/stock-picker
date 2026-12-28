@@ -8,13 +8,13 @@ const pct = (v: number | null | undefined, dp = 1) => v == null ? "—" : `${(v 
 const day = (iso: string | null | undefined) => iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—";
 
 /** Morningstar's analyst view beside ours: read from the latest browser capture, never fetched here. */
-export default function MorningstarCard({ ticker, ourFairValue, ourCostOfEquity }: {
+export default async function MorningstarCard({ ticker, ourFairValue, ourCostOfEquity }: {
   ticker: string; ourFairValue: number | null; ourCostOfEquity?: number | null;
 }) {
-  const stock = latestMorningstarStock(ticker);
-  const forecast = latestMorningstarForecast(ticker);
-  const notes = recentResearch(5, ticker);
-  const screenRow = stock ? null : latestScreen().rows.find(r => r.ticker === ticker) ?? null;
+  const stock = await latestMorningstarStock(ticker);
+  const forecast = await latestMorningstarForecast(ticker);
+  const notes = await recentResearch(5, ticker);
+  const screenRow = stock ? null : (await latestScreen()).rows.find(r => r.ticker === ticker) ?? null;
   if (!stock && !screenRow && !notes.length) return null;
 
   const gap = fairValueGap(ourFairValue, stock?.fairValue);

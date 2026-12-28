@@ -16,8 +16,8 @@ export async function GET(req: NextRequest) {
   if (account) conditions.push(eq(fundTransactions.account, account));
 
   const items = conditions.length
-    ? db.select().from(fundTransactions).where(and(...conditions)).orderBy(desc(fundTransactions.date), desc(fundTransactions.id)).all()
-    : db.select().from(fundTransactions).orderBy(desc(fundTransactions.date), desc(fundTransactions.id)).all();
+    ? await db.select().from(fundTransactions).where(and(...conditions)).orderBy(desc(fundTransactions.date), desc(fundTransactions.id))
+    : await db.select().from(fundTransactions).orderBy(desc(fundTransactions.date), desc(fundTransactions.id));
 
   return NextResponse.json(items);
 }

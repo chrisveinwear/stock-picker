@@ -6,10 +6,10 @@ import { reportCompanyNames } from "@/lib/display-name";
 
 export async function GET() {
   const db = getDb();
-  const items = db.select().from(portfolioHoldings).all();
-  const ledgerRows = db.selectDistinct({ ticker: fundTransactions.ticker, account: fundTransactions.account }).from(fundTransactions).all();
+  const items = await db.select().from(portfolioHoldings);
+  const ledgerRows = await db.selectDistinct({ ticker: fundTransactions.ticker, account: fundTransactions.account }).from(fundTransactions);
   const ledgerKeys = new Set(ledgerRows.map((r) => `${r.ticker}|${r.account}`));
-  const reportNames = reportCompanyNames(db);
+  const reportNames = await reportCompanyNames(db);
   const withLedgerFlag = items.map((h) => ({
     ...h,
     companyName: reportNames.get(h.ticker) ?? h.companyName,
@@ -32,9 +32,9 @@ export async function POST(req: NextRequest) {
   // Ledger-backed holdings (e.g. FSF0581AU) derive units/avg cost from
   // fund_transactions — reject manual edits here so they can't be silently
   // clobbered; import a new statement into fund_transactions instead.
-  const isLedgerBacked = db.select().from(fundTransactions)
+  const isLedgerBacked = (await db.select().from(fundTransactions)
     .where(and(eq(fundTransactions.ticker, normTicker), eq(fundTransactions.account, account)))
-    .limit(1).all().length > 0;
+    .limit(1)).length > 0;
   if (isLedgerBacked) {
     return NextResponse.json(
       { error: `${normTicker} (${account}) is derived from a transaction ledger — import a new statement instead of editing it here.` },
@@ -46,9 +46,8 @@ export async function POST(req: NextRequest) {
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const { shares, avgCost, manualPrice, companyName, sector, mode } = parsed;
 
-  const existing = db.select().from(portfolioHoldings)
-    .where(and(eq(portfolioHoldings.ticker, normTicker), eq(portfolioHoldings.account, account)))
-    .get();
+  const existing = (await db.select().from(portfolioHoldings)
+    .where(and(eq(portfolioHoldings.ticker, normTicker), eq(portfolioHoldings.account, account))).limit(1))[0];
 
   // An existing position must be explicitly combined or replaced — silently
   // overwriting units/avg cost on a second purchase destroys the cost base.
@@ -66,19 +65,19 @@ export async function POST(req: NextRequest) {
     const totalCost = existing.avgCost * existing.shares + avgCost * shares;
     const knownShares = (existing.avgCost > 0 ? existing.shares : 0) + (avgCost > 0 ? shares : 0);
     const mergedAvg = knownShares > 0 ? totalCost / knownShares : 0;
-    db.update(portfolioHoldings)
+    await db.update(portfolioHoldings)
       .set({ shares: totalShares, avgCost: mergedAvg, manualPrice: manualPrice ?? existing.manualPrice, updatedAt })
-      .where(eq(portfolioHoldings.id, existing.id)).run();
+      .where(eq(portfolioHoldings.id, existing.id));
     return NextResponse.json({ ok: true, mode: "add", shares: totalShares, avgCost: mergedAvg });
   }
   if (existing) {
-    db.update(portfolioHoldings)
+    await db.update(portfolioHoldings)
       .set({ shares, avgCost, manualPrice, priceType, companyName: companyName ?? existing.companyName, sector: sector ?? existing.sector, updatedAt })
-      .where(eq(portfolioHoldings.id, existing.id)).run();
+      .where(eq(portfolioHoldings.id, existing.id));
     return NextResponse.json({ ok: true, mode: "replace" });
   }
 
-  db.insert(portfolioHoldings).values({ ticker: normTicker, companyName, sector, shares, avgCost, manualPrice, priceType, account }).run();
+  await db.insert(portfolioHoldings).values({ ticker: normTicker, companyName, sector, shares, avgCost, manualPrice, priceType, account });
   return NextResponse.json({ ok: true, mode: "new" });
 }
 

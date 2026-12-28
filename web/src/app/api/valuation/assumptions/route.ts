@@ -35,7 +35,7 @@ function validateEdit(scope:string, rows:AssumptionRow[]) {
 export async function GET() {
   try {
     const db = getDb();
-    const overrides = db.select().from(valuationAssumptions).all();
+    const overrides = await db.select().from(valuationAssumptions);
     return NextResponse.json({ fx: await getReferenceRate("USD"), fxSource: FX_SOURCE, defaults: DEFAULTS, commodityDefaults: COMMODITY_DEFAULTS, overrides });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: err instanceof InvalidAssumption ? 400 : 500 });

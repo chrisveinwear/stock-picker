@@ -34,7 +34,7 @@ type Instrument = {
  * Manually priced holdings (managed funds, super options) have no market quote and no
  * valuation model, so they are left out.
  */
-function trackedInstruments(db: ReturnType<typeof getDb>): Instrument[] {
+async function trackedInstruments(db: ReturnType<typeof getDb>): Promise<Instrument[]> {
   const byTicker = new Map<string, Instrument>();
   const add = (ticker: string, origin: Origin, companyName: string | null, watch: Instrument["watch"] = null) => {
     const entry = byTicker.get(ticker) ?? { ticker, origins: [], watch: null, companyName: null };
@@ -43,11 +43,11 @@ function trackedInstruments(db: ReturnType<typeof getDb>): Instrument[] {
     entry.companyName ??= companyName;
     byTicker.set(ticker, entry);
   };
-  for (const w of db.select().from(watchlist).all()) add(w.ticker, "watchlist", w.companyName, w);
-  for (const h of db.select().from(portfolioHoldings).all()) {
+  for (const w of await db.select().from(watchlist)) add(w.ticker, "watchlist", w.companyName, w);
+  for (const h of await db.select().from(portfolioHoldings)) {
     if (h.priceType !== "manual" && h.shares > 0) add(h.ticker, "portfolio", h.companyName);
   }
-  for (const m of getMetalPositions(db)) {
+  for (const m of await getMetalPositions(db)) {
     const ticker = normaliseCommodity(m.metal);
     if (m.ounces > 0 && Object.hasOwn(COMMODITY_DEFAULTS, ticker)) add(ticker, "metals", null);
   }
@@ -56,8 +56,8 @@ function trackedInstruments(db: ReturnType<typeof getDb>): Instrument[] {
 
 export async function getResearchAlerts() {
   const db = getDb();
-  const items = trackedInstruments(db);
-  const reports = db.select().from(researchReports).orderBy(desc(researchReports.reportDate), desc(researchReports.id)).all();
+  const items = await trackedInstruments(db);
+  const reports = await db.select().from(researchReports).orderBy(desc(researchReports.reportDate), desc(researchReports.id));
   const isPhysical = (ticker: string) => Object.hasOwn(COMMODITY_DEFAULTS, normaliseCommodity(ticker));
   const rows = await Promise.all(items.map(async item => {
     const w = item.watch;

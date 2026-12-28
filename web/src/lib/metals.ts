@@ -226,10 +226,9 @@ const DEFAULT_LABELS: Record<string, string> = {
  * metal_holdings snapshot table; there's nothing to keep in sync anymore
  * since it's computed fresh from the ledger on every read.
  */
-export function getMetalPositions(db: Db): MetalPosition[] {
-  const rows = db.select().from(metalTransactions)
-    .orderBy(asc(metalTransactions.date), asc(metalTransactions.id))
-    .all();
+export async function getMetalPositions(db: Db): Promise<MetalPosition[]> {
+  const rows = await db.select().from(metalTransactions)
+    .orderBy(asc(metalTransactions.date), asc(metalTransactions.id));
 
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {

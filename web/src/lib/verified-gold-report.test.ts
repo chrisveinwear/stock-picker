@@ -114,7 +114,7 @@ describe("sourced report publication", () => {
     const file = { ticker: "GOLD", date: first.date, filePath: "reports/GOLD/" + first.date + ".md" };
     vi.mocked(filesForTicker).mockReturnValueOnce([file]);
     vi.mocked(readReport).mockReturnValueOnce({ frontmatter: report.data as ReportFrontmatter, content: report.content, filePath: file.filePath });
-    vi.mocked(readValuationSidecar).mockReturnValueOnce(JSON.parse(first.sidecar!));
+    vi.mocked(readValuationSidecar).mockResolvedValueOnce(JSON.parse(first.sidecar!));
     const refresh = await scheduledRefresh({ ticker: "GOLD", type: "metal", name: null, source: ["metals"], lastReportDate: first.date, ageDays: 0 });
     expect(refresh.ok).toBe(true);
     const second = vi.mocked(commitRevision).mock.calls[1][3];

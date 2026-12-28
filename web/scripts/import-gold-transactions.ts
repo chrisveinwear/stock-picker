@@ -165,23 +165,29 @@ if (dryRun) {
   process.exit(0);
 }
 
-const db = getDb();
+async function main() {
+  const db = getDb();
 
-const existing = db.select().from(metalTransactions)
-  .where(and(eq(metalTransactions.account, "personal"), eq(metalTransactions.metal, "gold")))
-  .all();
-if (existing.length > 0) {
-  console.error(`Found ${existing.length} existing personal/gold rows in metal_transactions — refusing to duplicate. Delete them first if you want to re-import.`);
+  const existing = await db.select().from(metalTransactions)
+    .where(and(eq(metalTransactions.account, "personal"), eq(metalTransactions.metal, "gold")));
+  if (existing.length > 0) {
+    console.error(`Found ${existing.length} existing personal/gold rows in metal_transactions — refusing to duplicate. Delete them first if you want to re-import.`);
+    process.exit(1);
+  }
+
+  for (const row of prepared) {
+    await db.insert(metalTransactions).values(row);
+  }
+  console.log(`Inserted ${prepared.length} rows into metal_transactions.`);
+
+  // Current position is always derived from the ledger — no separate holdings
+  // table to update. recomputeMetalLedger just writes avgCostAudAfter/
+  // realizedGainAud onto each row and returns the resulting net position.
+  const result = recomputeMetalLedger(db, "personal", "gold");
+  console.log(`Personal gold position: ${result.ounces} toz @ $${result.avgCostAud}/oz.`);
+}
+
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
-}
-
-for (const row of prepared) {
-  db.insert(metalTransactions).values(row).run();
-}
-console.log(`Inserted ${prepared.length} rows into metal_transactions.`);
-
-// Current position is always derived from the ledger — no separate holdings
-// table to update. recomputeMetalLedger just writes avgCostAudAfter/
-// realizedGainAud onto each row and returns the resulting net position.
-const result = recomputeMetalLedger(db, "personal", "gold");
-console.log(`Personal gold position: ${result.ounces} toz @ $${result.avgCostAud}/oz.`);
+});

@@ -87,43 +87,49 @@ const rows: Row[] = [
   { date: "2026-08-06", type: "rollover_withdrawal", units: -213.2470, unitPrice: 6.2497, grossAud: 1332.73, taxAud: 0, netAud: 1332.73, notes: "Rollover withdrawal" },
 ];
 
-const db = getDb();
+async function main() {
+  const db = getDb();
 
-const existing = db.select().from(fundTransactions)
-  .where(and(eq(fundTransactions.account, ACCOUNT), eq(fundTransactions.ticker, TICKER)))
-  .all();
-const existingKeys = new Set(existing.map((r) => `${r.date}|${r.type}|${r.units}`));
+  const existing = await db.select().from(fundTransactions)
+    .where(and(eq(fundTransactions.account, ACCOUNT), eq(fundTransactions.ticker, TICKER)));
+  const existingKeys = new Set(existing.map((r) => `${r.date}|${r.type}|${r.units}`));
 
-const toInsert = rows.filter((r) => !existingKeys.has(`${r.date}|${r.type}|${r.units}`));
+  const toInsert = rows.filter((r) => !existingKeys.has(`${r.date}|${r.type}|${r.units}`));
 
-console.log(`${existing.length} existing rows, ${rows.length} candidate rows, ${toInsert.length} new.`);
+  console.log(`${existing.length} existing rows, ${rows.length} candidate rows, ${toInsert.length} new.`);
 
-if (toInsert.length === 0) {
-  console.log("Nothing new to insert.");
-  process.exit(0);
+  if (toInsert.length === 0) {
+    console.log("Nothing new to insert.");
+    process.exit(0);
+  }
+
+  if (dryRun) {
+    console.log("--dry-run: would insert:", toInsert.map((r) => `${r.date} ${r.type} ${r.units}`));
+    process.exit(0);
+  }
+
+  for (const row of toInsert) {
+    await db.insert(fundTransactions).values({
+      ticker: TICKER,
+      account: ACCOUNT,
+      type: row.type,
+      date: row.date,
+      units: row.units,
+      unitPrice: row.unitPrice,
+      grossAud: row.grossAud,
+      taxAud: row.taxAud,
+      netAud: row.netAud,
+      source: SOURCE,
+      notes: row.notes,
+    });
+  }
+  console.log(`Inserted ${toInsert.length} rows into fund_transactions.`);
+
+  const result = await syncPortfolioHoldingFromLedger(db, ACCOUNT, TICKER);
+  console.log(`${TICKER} (${ACCOUNT}) position: ${result.units.toFixed(4)} units @ $${result.avgCostAud?.toFixed(6)}/unit.`);
 }
 
-if (dryRun) {
-  console.log("--dry-run: would insert:", toInsert.map((r) => `${r.date} ${r.type} ${r.units}`));
-  process.exit(0);
-}
-
-for (const row of toInsert) {
-  db.insert(fundTransactions).values({
-    ticker: TICKER,
-    account: ACCOUNT,
-    type: row.type,
-    date: row.date,
-    units: row.units,
-    unitPrice: row.unitPrice,
-    grossAud: row.grossAud,
-    taxAud: row.taxAud,
-    netAud: row.netAud,
-    source: SOURCE,
-    notes: row.notes,
-  }).run();
-}
-console.log(`Inserted ${toInsert.length} rows into fund_transactions.`);
-
-const result = syncPortfolioHoldingFromLedger(db, ACCOUNT, TICKER);
-console.log(`${TICKER} (${ACCOUNT}) position: ${result.units.toFixed(4)} units @ $${result.avgCostAud?.toFixed(6)}/unit.`);
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

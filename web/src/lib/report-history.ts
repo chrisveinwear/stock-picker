@@ -31,12 +31,12 @@ export type ReportSnapshot = {
 };
 
 /** Prior reports for a ticker, newest first, optionally excluding a given date. */
-export function getReportHistory(
+export async function getReportHistory(
   ticker: string,
   opts?: { limit?: number; excludeDate?: string }
-): ReportSnapshot[] {
+): Promise<ReportSnapshot[]> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .select({
       reportDate: researchReports.reportDate,
       generatedBy: researchReports.generatedBy,
@@ -51,8 +51,7 @@ export function getReportHistory(
     })
     .from(researchReports)
     .where(eq(researchReports.ticker, ticker))
-    .orderBy(desc(researchReports.reportDate))
-    .all();
+    .orderBy(desc(researchReports.reportDate));
 
   const filtered = opts?.excludeDate
     ? rows.filter((r) => r.reportDate !== opts.excludeDate)
@@ -60,7 +59,8 @@ export function getReportHistory(
   return opts?.limit ? filtered.slice(0, opts.limit) : filtered;
 }
 
-export async function getReportHistoryAud(ticker: string, rows = getReportHistory(ticker)): Promise<ReportSnapshot[]> {
+export async function getReportHistoryAud(ticker: string): Promise<ReportSnapshot[]> {
+  const rows = await getReportHistory(ticker);
   const files = getReportsByTicker(ticker);
   return Promise.all(rows.map(async row => {
     const fm = files.find(f => (f.frontmatter.reportDate ?? f.frontmatter.date ?? f.filePath.slice(-13, -3)) === row.reportDate)?.frontmatter;

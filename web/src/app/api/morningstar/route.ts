@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const saved = saveMorningstarRows(result.rows, result.asOfDate);
+    const saved = await saveMorningstarRows(result.rows, result.asOfDate);
 
     return NextResponse.json({
       saved,

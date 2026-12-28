@@ -94,17 +94,17 @@ export async function runScreen(db: Db, universe: Universe, deps: ScreenDeps, op
   const log = deps.log ?? (() => {});
   const startedAt = deps.now().toISOString();
 
-  let run = fresh ? undefined : db.select().from(screenRuns).where(isNull(screenRuns.finishedAt)).orderBy(desc(screenRuns.id)).get();
+  let run = fresh ? undefined : (await db.select().from(screenRuns).where(isNull(screenRuns.finishedAt)).orderBy(desc(screenRuns.id)).limit(1))[0];
   if (run && deps.now().getTime() - Date.parse(run.startedAt) > resumeWithinHours * 3_600_000) run = undefined;
   const resumed = !!run;
   if (!run) {
     // Close anything left open so only one run is ever in progress.
-    db.update(screenRuns).set({ finishedAt: startedAt }).where(isNull(screenRuns.finishedAt)).run();
-    run = db.insert(screenRuns).values({ startedAt, universeAsOf: universe.asOf, universeSize: universe.constituents.length }).returning().get();
+    await db.update(screenRuns).set({ finishedAt: startedAt }).where(isNull(screenRuns.finishedAt));
+    run = (await db.insert(screenRuns).values({ startedAt, universeAsOf: universe.asOf, universeSize: universe.constituents.length }).returning())[0];
   }
   const runId = run.id;
-  const done = new Set(db.select({ ticker: screenResults.ticker, status: screenResults.status }).from(screenResults)
-    .where(eq(screenResults.runId, runId)).all().filter(r => r.status === "ok").map(r => r.ticker));
+  const done = new Set((await db.select({ ticker: screenResults.ticker, status: screenResults.status }).from(screenResults)
+    .where(eq(screenResults.runId, runId))).filter(r => r.status === "ok").map(r => r.ticker));
   const pending = universe.constituents.filter(c => !done.has(c.ticker));
   log(`${resumed ? "Resuming" : "Starting"} run ${runId}: ${pending.length} of ${universe.constituents.length} tickers to screen`);
 
@@ -136,7 +136,7 @@ export async function runScreen(db: Db, universe: Universe, deps: ScreenDeps, op
       metricsJson: JSON.stringify(outcome.metrics), latestStatementDate: outcome.latestStatementDate,
       screenedAt: deps.now().toISOString(),
     };
-    db.insert(screenResults).values(row).onConflictDoUpdate({ target: screenResults.ticker, set: row }).run();
+    await db.insert(screenResults).values(row).onConflictDoUpdate({ target: screenResults.ticker, set: row });
     screened++;
     if (failed) errors++;
     log(`${c.ticker}: ${failed ? `no data (${row.error})` : `${outcome.passes} pass, ${outcome.fails} fail, ${outcome.gaps} gap, ${outcome.notApplicable} n/a`}`);
@@ -146,13 +146,13 @@ export async function runScreen(db: Db, universe: Universe, deps: ScreenDeps, op
   if (complete) {
     // Drop tickers that have left the index so the table matches the list.
     const current = new Set(universe.constituents.map(c => c.ticker));
-    for (const r of db.select({ ticker: screenResults.ticker }).from(screenResults).all()) {
-      if (!current.has(r.ticker)) db.delete(screenResults).where(eq(screenResults.ticker, r.ticker)).run();
+    for (const r of await db.select({ ticker: screenResults.ticker }).from(screenResults)) {
+      if (!current.has(r.ticker)) await db.delete(screenResults).where(eq(screenResults.ticker, r.ticker));
     }
     // Record what passed, so the weekly digest can list names that newly pass.
-    const passing = db.select().from(screenResults).all().filter(passesScreen).map(r => r.ticker).sort();
-    db.update(screenRuns).set({ finishedAt: deps.now().toISOString(), passingTickers: JSON.stringify(passing) })
-      .where(eq(screenRuns.id, runId)).run();
+    const passing = (await db.select().from(screenResults)).filter(passesScreen).map(r => r.ticker).sort();
+    await db.update(screenRuns).set({ finishedAt: deps.now().toISOString(), passingTickers: JSON.stringify(passing) })
+      .where(eq(screenRuns.id, runId));
   }
   return { runId, resumed, screened, errors, remaining: pending.length - screened, complete };
 }
@@ -164,10 +164,10 @@ export function parseMetrics(row: Pick<ScreenRow, "metricsJson">): Record<Metric
 }
 
 /** Everything the screen page needs about the state of the screen itself. */
-export function getScreenState(db: Db) {
+export async function getScreenState(db: Db) {
   ensureScreenTables(db.$client);
-  const rows = db.select().from(screenResults).all();
-  const runs = db.select().from(screenRuns).orderBy(desc(screenRuns.id)).all();
+  const rows = await db.select().from(screenResults);
+  const runs = await db.select().from(screenRuns).orderBy(desc(screenRuns.id));
   const lastFinished = runs.find(r => r.finishedAt) ?? null;
   const inProgress = runs.find(r => !r.finishedAt) ?? null;
   return {

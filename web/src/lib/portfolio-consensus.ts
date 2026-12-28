@@ -19,13 +19,12 @@ export type PortfolioConsensus = {
   intrinsicValueHigh: number | null;
 };
 
-export function getPortfolioConsensus(): Record<string, PortfolioConsensus> {
+export async function getPortfolioConsensus(): Promise<Record<string, PortfolioConsensus>> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .select()
     .from(researchReports)
-    .orderBy(desc(researchReports.reportDate), desc(researchReports.id))
-    .all();
+    .orderBy(desc(researchReports.reportDate), desc(researchReports.id));
 
   // Keep only the most recent report per ticker.
   const latestByTicker: Record<string, (typeof rows)[number]> = {};

@@ -127,7 +127,7 @@ export async function publishEquityReport(symbol: string, requestedCommentary?: 
         ticker, companyName, verdict: "watch", withheldReason: null, priceAUD: market.price * fx.rate,
         fairAUD: null, lowAUD: null, highAUD: null, mosPct: null, model, fxRate: fx.rate, listingCurrency: market.currency,
         // The Morningstar import is optional context; an abstention must still publish without it.
-        fundamentals: run.snapshot.fundamentals, technicals, morningstar: (() => { try { return getMorningstar(ticker); } catch { return null; } })(),
+        fundamentals: run.snapshot.fundamentals, technicals, morningstar: await (async () => { try { return await getMorningstar(ticker); } catch { return null; } })(),
         reportDate: date,
       });
       const report = equityAbstention(model,date,market,fx,companyName,[research.verdict,research.partA,research.partB]);
@@ -138,7 +138,7 @@ export async function publishEquityReport(symbol: string, requestedCommentary?: 
     );
     const report = renderVerifiedReport({
       ticker,date,model,market,fx,technicals,companyName,financialCurrency,statementRates,
-      filings:run.snapshot.filings,morningstar:getMorningstar(ticker),fundamentals:run.snapshot.fundamentals,
+      filings:run.snapshot.filings,morningstar:await getMorningstar(ticker),fundamentals:run.snapshot.fundamentals,
     });
     return await publishReport(report,companyName,requestedCommentary,run);
   } catch (error) {

@@ -191,7 +191,7 @@ export function commodityZones(d: Pick<CommodityDefaults, "aisc90" | "incentiveP
 }
 
 /** Resolve maintained commodity assumptions + DB overrides (scope = commodity). */
-function resolveCommodityAssumptions(key: string): { d: CommodityDefaults; tagged: Record<string, Tagged> } {
+async function resolveCommodityAssumptions(key: string): Promise<{ d: CommodityDefaults; tagged: Record<string, Tagged> }> {
   const base = COMMODITY_DEFAULTS[key];
   const d: CommodityDefaults = { ...base };
   const tagged: Record<string, Tagged> = {};
@@ -200,7 +200,7 @@ function resolveCommodityAssumptions(key: string): { d: CommodityDefaults; tagge
   });
   try {
     const db = getDb();
-    const rows = db.select().from(valuationAssumptions).all().filter((r) => r.scope === key);
+    const rows = (await db.select().from(valuationAssumptions)).filter((r) => r.scope === key);
     for (const r of rows) {
       if (r.key in d && typeof d[r.key as keyof CommodityDefaults] === "number") {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -229,7 +229,7 @@ export async function runCommodityValuation(ticker: string, quote?: { price: num
     };
   }
 
-  const { d, tagged } = resolveCommodityAssumptions(key);
+  const { d, tagged } = await resolveCommodityAssumptions(key);
 
   // Staleness check: these are maintained analyst estimates, not live data. An
   // aged cost curve silently distorts fair value, so flag it on every run.

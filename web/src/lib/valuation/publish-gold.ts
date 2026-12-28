@@ -29,7 +29,7 @@ export async function publishGoldReport(requestedCommentary?: Parameters<typeof 
       marketResearch(ticker, date, null, market.symbol),
       goldEvidence(date),
     ]);
-    const context = goldReportContext(model, evidence, files, date);
+    const context = await goldReportContext(model, evidence, files, date);
     draft.data.goldEvidence = evidence;
 
     const firstBreak = draft.content.indexOf("\n\n");

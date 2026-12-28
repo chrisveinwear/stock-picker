@@ -22,7 +22,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
   const db = getDb();
   ensurePortfolioSchema(db);
-  const holding = db.select().from(portfolioHoldings).where(eq(portfolioHoldings.id, parseInt(id))).get();
+  const holding = (await db.select().from(portfolioHoldings).where(eq(portfolioHoldings.id, parseInt(id))).limit(1))[0];
   if (!holding) return NextResponse.json({ error: "Holding not found." }, { status: 404 });
   db.transaction(tx => {
     tx.update(portfolioHoldings)
@@ -42,10 +42,10 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
   const db = getDb();
   ensurePortfolioSchema(db);
-  const holding = db.select().from(portfolioHoldings).where(eq(portfolioHoldings.id, parseInt(id))).get();
+  const holding = (await db.select().from(portfolioHoldings).where(eq(portfolioHoldings.id, parseInt(id))).limit(1))[0];
   if (holding) {
-    db.delete(holdingFacts).where(and(eq(holdingFacts.ticker, holding.ticker), eq(holdingFacts.account, holding.account ?? "personal"))).run();
+    await db.delete(holdingFacts).where(and(eq(holdingFacts.ticker, holding.ticker), eq(holdingFacts.account, holding.account ?? "personal")));
   }
-  db.delete(portfolioHoldings).where(eq(portfolioHoldings.id, parseInt(id))).run();
+  await db.delete(portfolioHoldings).where(eq(portfolioHoldings.id, parseInt(id)));
   return NextResponse.json({ ok: true });
 }

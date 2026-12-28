@@ -236,7 +236,7 @@ export type ValuationResult = ReturnType<typeof valueOperatingEquity> & { sector
 
 export async function captureEquityRun(ticker: string, sector?: string | null, fundamentals?: EquityFundamentals | null) {
   const snapshot = await captureEquityObservations(ticker,fundamentals);
-  const policy = resolveAssumptions(ticker,sector ?? snapshot.businessProfile?.sector ?? snapshot.fundamentals?.sector);
+  const policy = await resolveAssumptions(ticker,sector ?? snapshot.businessProfile?.sector ?? snapshot.fundamentals?.sector);
   const assumptions = await applyMarketBenchmark(policy,snapshot.fundamentals?.priceCurrency,snapshot.asOf);
   return { snapshot, assumptions, model:valueEquitySnapshot(snapshot,assumptions) };
 }

@@ -46,12 +46,12 @@ export function saveValuationSidecar(
   return p;
 }
 
-export function readValuationSidecar(ticker: string, date: string, runId?: unknown): ValuationSidecar | null {
+export async function readValuationSidecar(ticker: string, date: string, runId?: unknown): Promise<ValuationSidecar | null> {
   try {
     if (typeof runId === "string") {
-      const row = getDb().select({ json: valuationRuns.sidecarJson }).from(valuationRuns).where(and(
+      const row = (await getDb().select({ json: valuationRuns.sidecarJson }).from(valuationRuns).where(and(
         eq(valuationRuns.id, runId), eq(valuationRuns.ticker, ticker), eq(valuationRuns.reportDate, date),
-      )).get();
+      )).limit(1))[0];
       return row?.json ? JSON.parse(row.json) as ValuationSidecar : null;
     }
     const report = filesForTicker(ticker).find(f => f.date === date);

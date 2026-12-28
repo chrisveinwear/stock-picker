@@ -96,7 +96,7 @@ async function refreshWeekly(dryRun: boolean, perRun?: number) {
   const previous: { failures: Record<string, ResearchFailure> } = existsSync(weeklyStatusFile)
     ? JSON.parse(readFileSync(weeklyStatusFile, "utf8"))
     : { failures: {} };
-  const all = buildRefreshTargets(true);
+  const all = await buildRefreshTargets(true);
   const due = all.filter((target) => target.ageDays === null || target.ageDays >= 6);
   const failures = Object.fromEntries(due.flatMap(({ ticker }) =>
     previous.failures?.[ticker] ? [[ticker, previous.failures[ticker]]] : []
@@ -115,8 +115,8 @@ async function refreshWeekly(dryRun: boolean, perRun?: number) {
 
   const startedAt = new Date().toISOString();
   let lastOverdue: unknown[] = [];
-  function saveStatus(running: string | null) {
-    const current = buildRefreshTargets(true);
+  async function saveStatus(running: string | null) {
+    const current = await buildRefreshTargets(true);
     const overdue = current.filter(({ ageDays }) => ageDays === null || ageDays >= 7);
     lastOverdue = overdue;
     writeJobStatus("research", {
@@ -128,11 +128,11 @@ async function refreshWeekly(dryRun: boolean, perRun?: number) {
 
   const lock = await acquireJobLock("refresh-due", { log });
   try {
-    saveStatus("Starting");
+    await saveStatus("Starting");
     for (const target of targets) {
       const attemptedAt = new Date().toISOString();
       log(`refreshing ${target.ticker} (${target.type})`);
-      saveStatus(target.ticker);
+      await saveStatus(target.ticker);
       try {
         const result = await generate(target);
         if (!result.ok) throw new Error(result.message);
@@ -144,7 +144,7 @@ async function refreshWeekly(dryRun: boolean, perRun?: number) {
       }
     }
 
-    const overdue = saveStatus(null);
+    const overdue = await saveStatus(null);
     log(`finished · ${overdue} overdue · ${Object.keys(failures).length} with unresolved errors`);
     // A backlog of old reports is normal after an outage and clears over the
     // next runs; only a report that could not be generated fails the job.
@@ -196,7 +196,7 @@ async function main() {
     return;
   }
 
-  const { targets, total, quota, dueCount } = selectDueTargets({ perDay, minAgeDays });
+  const { targets, total, quota, dueCount } = await selectDueTargets({ perDay, minAgeDays });
   log(`tracking ${total} targets · quota ${quota}/day · ${dueCount} due · refreshing ${targets.length}`);
 
   if (!targets.length) {

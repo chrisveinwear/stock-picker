@@ -64,13 +64,12 @@ function daysSince(isoDate: string | null): number | null {
 }
 
 /** Latest report date per ticker, from research_reports. */
-function latestReportDates(): Record<string, string> {
+async function latestReportDates(): Promise<Record<string, string>> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .select({ ticker: researchReports.ticker, reportDate: researchReports.reportDate })
     .from(researchReports)
-    .orderBy(desc(researchReports.reportDate))
-    .all();
+    .orderBy(desc(researchReports.reportDate));
   const map: Record<string, string> = {};
   for (const r of rows) {
     if (!(r.ticker in map)) map[r.ticker] = r.reportDate; // first seen = most recent
@@ -83,9 +82,9 @@ function latestReportDates(): Record<string, string> {
  * portfolio and metals, annotated with how stale each one's latest report is.
  * Sorted most-stale first (never-researched at the top).
  */
-export function buildRefreshTargets(includeSavedReports = false): RefreshTarget[] {
+export async function buildRefreshTargets(includeSavedReports = false): Promise<RefreshTarget[]> {
   const db = getDb();
-  const latest = latestReportDates();
+  const latest = await latestReportDates();
 
   const byTicker = new Map<string, RefreshTarget>();
 
@@ -119,7 +118,7 @@ export function buildRefreshTargets(includeSavedReports = false): RefreshTarget[
 
   // Watch list (equities — except legacy metal rows like "GOLD", which must
   // refresh as commodities, not as the GOLD.AX ETF)
-  for (const w of db.select().from(watchlist).all()) {
+  for (const w of await db.select().from(watchlist)) {
     if (isMetalTicker(w.ticker)) {
       upsert(w.ticker.trim().toUpperCase(), "metal", w.companyName ?? null, "watchlist");
       continue;
@@ -133,7 +132,7 @@ export function buildRefreshTargets(includeSavedReports = false): RefreshTarget[
   }
 
   // Portfolio holdings (equities) — dedupe across accounts via the ticker key
-  for (const h of db.select().from(portfolioHoldings).all()) {
+  for (const h of await db.select().from(portfolioHoldings)) {
     if (isMetalTicker(h.ticker)) {
       upsert(h.ticker.trim().toUpperCase(), "metal", h.companyName ?? null, "portfolio");
       continue;
@@ -143,7 +142,7 @@ export function buildRefreshTargets(includeSavedReports = false): RefreshTarget[
   }
 
   // Physical metals → bare upper-case ticker (matches reports like GOLD)
-  for (const m of getMetalPositions(db)) {
+  for (const m of await getMetalPositions(db)) {
     const ticker = m.metal.trim().toUpperCase();
     upsert(ticker, "metal", m.label ?? null, "metals");
   }
@@ -160,7 +159,7 @@ export function buildRefreshTargets(includeSavedReports = false): RefreshTarget[
       else if (Object.hasOwn(COMMODITY_DEFAULTS, ticker)) upsert(ticker, "commodity", null, "report");
       else if (isResearchableEquity(ticker)) upsert(normaliseEquityTicker(ticker), "stock", null, "report");
     }
-    for (const pick of db.select().from(stockPicks).all()) {
+    for (const pick of await db.select().from(stockPicks)) {
       if (pick.status === "sold") continue;
       if (isMetalTicker(pick.ticker)) upsert(pick.ticker, "metal", pick.companyName, "pick");
       else if (Object.hasOwn(COMMODITY_DEFAULTS, pick.ticker)) upsert(pick.ticker, "commodity", pick.companyName, "pick");
@@ -196,12 +195,12 @@ export type DueSelection = {
  * Select the targets to refresh in this run: the most-stale ones whose latest
  * report is older than `minAgeDays` (or never produced), capped at the daily quota.
  */
-export function selectDueTargets(opts?: {
+export async function selectDueTargets(opts?: {
   perDay?: number;
   minAgeDays?: number;
-}): DueSelection {
+}): Promise<DueSelection> {
   const minAgeDays = opts?.minAgeDays ?? DEFAULT_MIN_AGE_DAYS;
-  const all = buildRefreshTargets();
+  const all = await buildRefreshTargets();
   const quota = opts?.perDay ?? dailyQuota(all.length);
 
   const due = all.filter((t) => t.ageDays === null || t.ageDays >= minAgeDays);

@@ -19,14 +19,14 @@ export async function GET(req: NextRequest) {
   const minAgeDays = sp.get("minAgeDays") ? Number(sp.get("minAgeDays")) : undefined;
 
   try {
-    const selection = selectDueTargets({ perDay, minAgeDays });
+    const selection = await selectDueTargets({ perDay, minAgeDays });
     const body: Record<string, unknown> = {
       due: selection.targets,
       total: selection.total,
       quota: selection.quota,
       dueCount: selection.dueCount,
     };
-    if (sp.get("all")) body.all = buildRefreshTargets();
+    if (sp.get("all")) body.all = await buildRefreshTargets();
     return NextResponse.json(body);
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

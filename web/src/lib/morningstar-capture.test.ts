@@ -163,7 +163,7 @@ describe("saveCapture", () => {
     { kind: "stock", exchange: "ASX", ticker: "EMP", url: "", capturedAt: STOCK.capturedAt, ratingPanel: [], sections: {} },
   ] };
 
-  it("stores every kind, mirrors into morningstar_data and is idempotent", () => {
+  it("stores every kind, mirrors into morningstar_data and is idempotent", async () => {
     const db = memoryDb();
     const first = saveCapture(payload, db);
     expect(first).toMatchObject({ stocks: ["XBK.AX"], forecasts: ["XBK.AX"], screened: 2, research: 1 });
@@ -171,14 +171,14 @@ describe("saveCapture", () => {
     const again = saveCapture(payload, db);
     expect(again.research).toBe(0);
 
-    const stock = latestMorningstarStock("XBK.AX", db)!;
+    const stock = (await latestMorningstarStock("XBK.AX", db))!;
     expect(stock.fairValue).toBe(108);
     expect(stock.analysis).toHaveLength(6);
-    expect(latestMorningstarForecast("XBK.AX", db)!.estimatesAsOf).toBe("2026-11-11");
-    expect(latestScreen(db).rows).toHaveLength(2);
-    expect(recentResearch(10, "XBK.AX", db)).toHaveLength(1);
+    expect((await latestMorningstarForecast("XBK.AX", db))!.estimatesAsOf).toBe("2026-11-11");
+    expect((await latestScreen(db)).rows).toHaveLength(2);
+    expect(await recentResearch(10, "XBK.AX", db)).toHaveLength(1);
 
-    const mirrored = db.select().from(schema.morningstarData).all();
+    const mirrored = await db.select().from(schema.morningstarData);
     expect(mirrored).toHaveLength(2);
     const xbk = mirrored.find(r => r.ticker === "XBK.AX")!;
     // The stock page's close/fair value wins over the screener's rounded ratio.

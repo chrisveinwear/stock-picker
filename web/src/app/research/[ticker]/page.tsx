@@ -42,7 +42,7 @@ export default async function ReportPage({ params }: { params: Promise<{ ticker:
 
   // Code valuation sidecar (audit/transparency), keyed by the report's file date.
   const reportDateStr = latest.filePath.match(/(\d{4}-\d{2}-\d{2})\.md$/)?.[1] ?? null;
-  const sidecar = reportDateStr ? readValuationSidecar(decodedTicker, reportDateStr, fm.valuationRunId) : null;
+  const sidecar = reportDateStr ? await readValuationSidecar(decodedTicker, reportDateStr, fm.valuationRunId) : null;
   const valuationSidecar = sidecar?.model.ticker === fm.ticker && (fm.valuationRunId ?? null) === (sidecar.valuationRunId ?? null)
     ? sidecar : null;
 

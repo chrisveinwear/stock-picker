@@ -141,29 +141,29 @@ const notDismissed = or(eq(alertLog.dismissed, false), isNull(alertLog.dismissed
 const unreadOnly = and(notDismissed, or(eq(alertLog.read, false), isNull(alertLog.read)));
 
 /** Inbox entries, newest first. Dismissed entries are left out unless asked for. */
-export function getAlertLog(opts?: { includeDismissed?: boolean }): AlertLogEntry[] {
+export async function getAlertLog(opts?: { includeDismissed?: boolean }): Promise<AlertLogEntry[]> {
   const db = getDb();
   ensureAlertColumns(db);
-  const rows = db.select().from(alertLog).where(opts?.includeDismissed ? undefined : notDismissed)
-    .orderBy(desc(alertLog.triggeredAt), desc(alertLog.id)).all();
+  const rows = await db.select().from(alertLog).where(opts?.includeDismissed ? undefined : notDismissed)
+    .orderBy(desc(alertLog.triggeredAt), desc(alertLog.id));
   return rows.map(r => ({ ...r, dismissed: !!r.dismissed, read: !!r.read }));
 }
 
-export function unreadAlertCount(): number {
+export async function unreadAlertCount(): Promise<number> {
   const db = getDb();
   ensureAlertColumns(db);
-  return db.select({ n: sql<number>`count(*)` }).from(alertLog).where(unreadOnly).get()?.n ?? 0;
+  return (await db.select({ n: sql<number>`count(*)` }).from(alertLog).where(unreadOnly).limit(1))[0]?.n ?? 0;
 }
 
 /** Mark one entry, or every entry when no id is given. */
-export function markAlertRead(id?: number): void {
+export async function markAlertRead(id?: number): Promise<void> {
   const db = getDb();
   ensureAlertColumns(db);
-  db.update(alertLog).set({ read: true }).where(id == null ? unreadOnly : eq(alertLog.id, id)).run();
+  await db.update(alertLog).set({ read: true }).where(id == null ? unreadOnly : eq(alertLog.id, id));
 }
 
-export function dismissAlert(id?: number): void {
+export async function dismissAlert(id?: number): Promise<void> {
   const db = getDb();
   ensureAlertColumns(db);
-  db.update(alertLog).set({ dismissed: true, read: true }).where(id == null ? notDismissed : eq(alertLog.id, id)).run();
+  await db.update(alertLog).set({ dismissed: true, read: true }).where(id == null ? notDismissed : eq(alertLog.id, id));
 }

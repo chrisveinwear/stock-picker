@@ -185,7 +185,7 @@ describe("runScreen", () => {
     const result = await runScreen(db, universe, d);
     expect(result).toMatchObject({ screened: 4, errors: 0, remaining: 0, complete: true, resumed: false });
     expect(sleeps).toEqual([1000, 1000, 1000]);
-    const state = getScreenState(db);
+    const state = await getScreenState(db);
     expect(state.rows).toHaveLength(4);
     expect(state.lastFinished?.universeAsOf).toBe("2026-12-01");
     expect(state.inProgress).toBeNull();
@@ -198,11 +198,11 @@ describe("runScreen", () => {
   it("records which tickers passed when a run completes, for the weekly digest", async () => {
     const db = memoryDb();
     const paused = await runScreen(db, universe, deps().d, { limit: 2 });
-    expect(db.select().from(schema.screenRuns).all()[0].passingTickers).toBeNull();
+    expect((await db.select().from(schema.screenRuns))[0].passingTickers).toBeNull();
     await runScreen(db, universe, deps().d);
-    const run = db.select().from(schema.screenRuns).all().find(r => r.id === paused.runId)!;
+    const run = (await db.select().from(schema.screenRuns)).find(r => r.id === paused.runId)!;
     const passing = runPassingTickers(run)!;
-    expect(passing).toEqual(getScreenState(db).rows.filter(passesScreen).map(r => r.ticker).sort());
+    expect(passing).toEqual((await getScreenState(db)).rows.filter(passesScreen).map(r => r.ticker).sort());
     expect(passing.length).toBeGreaterThan(0);
     expect(runPassingTickers({ passingTickers: "not json" })).toBeNull();
     expect(passesScreen({ status: "ok", passes: 7, fails: 0, gaps: 0 })).toBe(true);
@@ -210,13 +210,13 @@ describe("runScreen", () => {
     expect(passesScreen({ status: "error", passes: 0, fails: 0, gaps: 7 })).toBe(false);
   });
 
-  it("adds the pass-list column to a screen_runs table created before it", () => {
+  it("adds the pass-list column to a screen_runs table created before it", async () => {
     const sqlite = new Database(":memory:");
     sqlite.exec("CREATE TABLE screen_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL, finished_at TEXT, universe_as_of TEXT, universe_size INTEGER NOT NULL)");
     sqlite.exec("INSERT INTO screen_runs (started_at, finished_at, universe_size) VALUES ('2026-12-01', '2026-12-01', 200)");
     ensureScreenTables(sqlite);
     const db = drizzle(sqlite, { schema });
-    expect(db.select().from(schema.screenRuns).all()).toMatchObject([{ universeSize: 200, passingTickers: null }]);
+    expect(await db.select().from(schema.screenRuns)).toMatchObject([{ universeSize: 200, passingTickers: null }]);
   });
 
   it("resumes an interrupted run without refetching finished tickers", async () => {
@@ -224,7 +224,7 @@ describe("runScreen", () => {
     const first = deps();
     const paused = await runScreen(db, universe, first.d, { limit: 2 });
     expect(paused).toMatchObject({ screened: 2, remaining: 2, complete: false });
-    expect(getScreenState(db)).toMatchObject({ lastFinished: null, inProgressDone: 2 });
+    expect(await getScreenState(db)).toMatchObject({ lastFinished: null, inProgressDone: 2 });
 
     const second = deps();
     const finished = await runScreen(db, universe, second.d);
@@ -247,7 +247,7 @@ describe("runScreen", () => {
     expect(b.runId).not.toBe(a.runId);
     const c = await runScreen(db, universe, late.d, { fresh: true, limit: 1 });
     expect(c.runId).not.toBe(b.runId);
-    expect(db.select().from(schema.screenRuns).all().filter(r => !r.finishedAt)).toHaveLength(1);
+    expect((await db.select().from(schema.screenRuns)).filter(r => !r.finishedAt)).toHaveLength(1);
   });
 
   it("records a failed fetch as a data gap and retries it on resume", async () => {
@@ -258,7 +258,7 @@ describe("runScreen", () => {
     });
     const result = await runScreen(db, universe, failing.d, { limit: 4 });
     expect(result).toMatchObject({ screened: 4, errors: 1, complete: true });
-    const state = getScreenState(db);
+    const state = await getScreenState(db);
     const none = state.rows.find(r => r.ticker === "CCC.AX")!;
     expect(none).toMatchObject({ status: "error", passes: 0, fails: 0, gaps: 7 });
     expect(none.error).toMatch(/No quote.*HTTP 429/);
@@ -274,7 +274,7 @@ describe("runScreen", () => {
     const retry = deps();
     await runScreen(db2, universe, retry.d);
     expect(retry.calls).toEqual(["CCC.AX", "DDD.AX"]);
-    expect(getScreenState(db2).noData).toBe(0);
+    expect((await getScreenState(db2)).noData).toBe(0);
   });
 
   it("removes results for companies that have left the index", async () => {
@@ -282,7 +282,7 @@ describe("runScreen", () => {
     await runScreen(db, universe, deps().d);
     const smaller = { ...universe, constituents: universe.constituents.slice(0, 3) };
     await runScreen(db, smaller, deps().d);
-    expect(getScreenState(db).rows.map(r => r.ticker).sort()).toEqual(["AAA.AX", "BBB.AX", "CCC.AX"]);
+    expect((await getScreenState(db)).rows.map(r => r.ticker).sort()).toEqual(["AAA.AX", "BBB.AX", "CCC.AX"]);
   });
 });
 

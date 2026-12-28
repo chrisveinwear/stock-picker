@@ -34,9 +34,9 @@ function thesis(report: Report) {
   return (current?.[1] || legacy?.[0] || "").trim().slice(0, 2300);
 }
 
-function compare(prior: Report, date: string, model: CommodityModel, evidence: GoldEvidence) {
+async function compare(prior: Report, date: string, model: CommodityModel, evidence: GoldEvidence) {
   const fm = prior.frontmatter;
-  const archived = readValuationSidecar("GOLD", date, fm.valuationRunId)?.model;
+  const archived = (await readValuationSidecar("GOLD", date, fm.valuationRunId))?.model;
   const lines = [`Previous GOLD assessment on ${date}: ${fm.verdict ?? "unavailable"}. Current cost-model assessment: ${model.verdictZone}.`];
   if (archived?.kind === "commodity" && archived.ticker === "GOLD" && archived.currency === model.currency) {
     lines.push(`The quoted price moved from US$${amount(archived.price)} to US$${amount(model.price)}/oz. The incentive price was US$${amount(archived.costCurve.incentivePrice)}/oz previously and is US$${amount(model.costCurve.incentivePrice)}/oz now.`);
@@ -62,7 +62,7 @@ function compare(prior: Report, date: string, model: CommodityModel, evidence: G
   return lines.join(" ");
 }
 
-export function goldReportContext(model: CommodityModel, evidence: GoldEvidence, files: Reference[], date: string) {
+export async function goldReportContext(model: CommodityModel, evidence: GoldEvidence, files: Reference[], date: string) {
   const latest = files.find(f => f.date <= date);
   const priorDay = files.find(f => f.date < date);
   const sections = ["## Cost valuation and monetary demand",
@@ -73,7 +73,7 @@ export function goldReportContext(model: CommodityModel, evidence: GoldEvidence,
     if (!file) continue;
     const report = readReport(file.filePath);
     if (report?.frontmatter.ticker !== "GOLD") continue;
-    sections.push(compare(report, file.date, model, evidence));
+    sections.push(await compare(report, file.date, model, evidence));
     const excerpt = thesis(report);
     if (excerpt) priorThesis += `\nPrior interpretation (${file.date}, historical only): ${excerpt}\n`;
   }

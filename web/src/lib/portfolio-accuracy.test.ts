@@ -47,61 +47,61 @@ describe("cost base", () => {
 });
 
 describe("Sharesight sync", () => {
-  const stored = () => db.select().from(schema.portfolioHoldings).all();
-  const seed = (tickers: string[]) => {
-    for (const t of tickers) db.insert(schema.portfolioHoldings).values({ ticker: t, account: "personal", source: "sharesight", shares: 1, avgCost: 10 }).run();
+  const stored = async () => await db.select().from(schema.portfolioHoldings);
+  const seed = async (tickers: string[]) => {
+    for (const t of tickers) await db.insert(schema.portfolioHoldings).values({ ticker: t, account: "personal", source: "sharesight", shares: 1, avgCost: 10 });
   };
 
-  it("stores the cost method, gains and price date beside the holding", () => {
+  it("stores the cost method, gains and price date beside the holding", async () => {
     const results = reconcileHoldings(db, "personal", [holding()], { asOf: "2026-12-09" });
     expect(results[0]).toMatchObject({ ticker: "A2M.AX", avgCost: 10, costMethod: "dollar_fields" });
-    expect(stored()[0]).toMatchObject({ ticker: "A2M.AX", shares: 100, avgCost: 10 });
-    expect(db.select().from(schema.holdingFacts).get()).toMatchObject({
+    expect((await stored())[0]).toMatchObject({ ticker: "A2M.AX", shares: 100, avgCost: 10 });
+    expect((await db.select().from(schema.holdingFacts).limit(1))[0]).toMatchObject({
       ticker: "A2M.AX", account: "personal", costMethod: "dollar_fields", costBaseAud: 1000, payoutGainAud: 40,
       capitalGainAud: 500, unitPriceAud: 15, priceDate: "2026-12-09", priceSource: "sharesight",
     });
   });
 
-  it("refuses to wipe holdings on an empty response", () => {
-    seed(["A.AX", "B.AX"]);
+  it("refuses to wipe holdings on an empty response", async () => {
+    await seed(["A.AX", "B.AX"]);
     expect(() => reconcileHoldings(db, "personal", [])).toThrow(SyncRefusedError);
-    expect(stored()).toHaveLength(2);
-    expect(db.select().from(schema.closedPositions).all()).toEqual([]);
+    expect(await stored()).toHaveLength(2);
+    expect(await db.select().from(schema.closedPositions)).toEqual([]);
   });
 
-  it("refuses a sharply shrunken response and rolls back what it had written", () => {
-    seed(["A.AX", "B.AX", "C.AX", "D.AX", "E.AX"]);
+  it("refuses a sharply shrunken response and rolls back what it had written", async () => {
+    await seed(["A.AX", "B.AX", "C.AX", "D.AX", "E.AX"]);
     const one = holding({ symbol: "A", name: "A" });
     expect(() => reconcileHoldings(db, "personal", [one])).toThrow(/would remove 4 of 5/);
-    expect(stored().map(h => [h.ticker, h.shares])).toEqual([["A.AX", 1], ["B.AX", 1], ["C.AX", 1], ["D.AX", 1], ["E.AX", 1]]);
+    expect((await stored()).map(h => [h.ticker, h.shares])).toEqual([["A.AX", 1], ["B.AX", 1], ["C.AX", 1], ["D.AX", 1], ["E.AX", 1]]);
     // A single genuine sale still goes through, and so does an explicit override.
     const most = ["A", "B", "C", "D"].map((symbol, i) => holding({ id: i + 1, symbol, name: symbol }));
     expect(reconcileHoldings(db, "personal", most).filter(r => r.action === "closed").map(r => r.ticker)).toEqual(["E.AX"]);
     expect(reconcileHoldings(db, "personal", [], { force: true }).filter(r => r.action === "closed")).toHaveLength(4);
-    expect(stored()).toEqual([]);
+    expect(await stored()).toEqual([]);
   });
 
-  it("keeps a record of a closed position", () => {
+  it("keeps a record of a closed position", async () => {
     reconcileHoldings(db, "personal", [holding(), holding({ id: 2, symbol: "BHP", name: "BHP" })], { asOf: "2026-11-01" });
-    db.update(schema.portfolioHoldings).set({ boughtDate: "2021-03-01", sector: "Consumer Defensive" }).run();
+    await db.update(schema.portfolioHoldings).set({ boughtDate: "2021-03-01", sector: "Consumer Defensive" });
     reconcileHoldings(db, "personal", [holding({ id: 2, symbol: "BHP", name: "BHP" })], { asOf: "2026-12-09" });
-    expect(stored().map(h => h.ticker)).toEqual(["BHP.AX"]);
-    expect(db.select().from(schema.closedPositions).all()).toMatchObject([{
+    expect((await stored()).map(h => h.ticker)).toEqual(["BHP.AX"]);
+    expect(await db.select().from(schema.closedPositions)).toMatchObject([{
       ticker: "A2M.AX", account: "personal", shares: 100, avgCost: 10, costBaseAud: 1000, lastValueAud: 1500,
       capitalGainAud: 500, payoutGainAud: 40, firstBoughtDate: "2021-03-01", closedAt: "2026-12-09", sector: "Consumer Defensive",
     }]);
-    expect(db.select().from(schema.holdingFacts).all().map(f => f.ticker)).toEqual(["BHP.AX"]);
+    expect((await db.select().from(schema.holdingFacts)).map(f => f.ticker)).toEqual(["BHP.AX"]);
   });
 
-  it("takes the super fund's unit price and its date from the sync, leaving ledger units alone", () => {
-    db.insert(schema.portfolioHoldings).values({ ticker: "FSF0581AU", account: "super", source: "super", shares: 180000,
-      avgCost: 1.6, priceType: "manual", manualPrice: 1.9 }).run();
-    db.insert(schema.fundTransactions).values({ ticker: "FSF0581AU", account: "super", date: "2025-07-01", type: "opening_balance", units: 180000, netAud: 288000 }).run();
+  it("takes the super fund's unit price and its date from the sync, leaving ledger units alone", async () => {
+    await db.insert(schema.portfolioHoldings).values({ ticker: "FSF0581AU", account: "super", source: "super", shares: 180000,
+      avgCost: 1.6, priceType: "manual", manualPrice: 1.9 });
+    await db.insert(schema.fundTransactions).values({ ticker: "FSF0581AU", account: "super", date: "2025-07-01", type: "opening_balance", units: 180000, netAud: 288000 });
     const fund = holding({ id: 9, symbol: "FSF0581AU", market: "FundAU", name: "CFS fund", quantity: 170000, value: 357000 });
     const results = reconcileHoldings(db, "personal", [fund], { asOf: "2026-12-09" });
     expect(results[0].action).toBe("price updated (ledger-derived)");
-    expect(stored()[0]).toMatchObject({ shares: 180000, avgCost: 1.6, manualPrice: 2.1 });
-    expect(db.select().from(schema.holdingFacts).get()).toMatchObject({ ticker: "FSF0581AU", account: "super", priceDate: "2026-12-09", priceSource: "sharesight", unitPriceAud: 2.1 });
+    expect((await stored())[0]).toMatchObject({ shares: 180000, avgCost: 1.6, manualPrice: 2.1 });
+    expect((await db.select().from(schema.holdingFacts).limit(1))[0]).toMatchObject({ ticker: "FSF0581AU", account: "super", priceDate: "2026-12-09", priceSource: "sharesight", unitPriceAud: 2.1 });
   });
 
   it("reads trades and payouts, skipping what it cannot read", () => {
@@ -123,7 +123,7 @@ describe("Sharesight sync", () => {
     expect(payouts.flows[0].frankingCreditAud).toBeCloseTo(30);
   });
 
-  it("stores cash flows once and sets the first purchase date", () => {
+  it("stores cash flows once and sets the first purchase date", async () => {
     reconcileHoldings(db, "personal", [holding()]);
     const activity = { skipped: 0, flows: [
       ...parseTrades([{ id: 1, symbol: "A2M", market: "ASX", transaction_type: "BUY", transaction_date: "2021-03-01", quantity: 100, value: 1000 },
@@ -132,20 +132,20 @@ describe("Sharesight sync", () => {
     ] };
     expect(recordActivity(db, "personal", activity)).toEqual({ stored: 2, skipped: 1 });
     expect(recordActivity(db, "personal", activity)).toEqual({ stored: 2, skipped: 1 });
-    expect(db.select().from(schema.portfolioCashFlows).all()).toHaveLength(2);
-    expect(stored()[0].boughtDate).toBe("2021-03-01");
+    expect(await db.select().from(schema.portfolioCashFlows)).toHaveLength(2);
+    expect((await stored())[0].boughtDate).toBe("2021-03-01");
     // An empty activity response is not trusted to erase the history.
     recordActivity(db, "personal", { flows: [], skipped: 0 });
-    expect(db.select().from(schema.portfolioCashFlows).all()).toHaveLength(2);
+    expect(await db.select().from(schema.portfolioCashFlows)).toHaveLength(2);
   });
 
   it("fills in missing sectors without overwriting known ones", async () => {
     reconcileHoldings(db, "personal", [holding(), holding({ id: 2, symbol: "BHP", name: "BHP" }), holding({ id: 3, symbol: "IOZ", name: "IOZ" })]);
-    db.update(schema.portfolioHoldings).set({ sector: "Mine" }).run();
+    await db.update(schema.portfolioHoldings).set({ sector: "Mine" });
     sqlite.exec("UPDATE portfolio_holdings SET sector = NULL WHERE ticker <> 'BHP.AX'");
     const lookup = async (t: string) => t === "A2M.AX" ? "Consumer Defensive" : null;
     expect(await populateSectors(db, lookup)).toEqual({ filled: 1, stillMissing: 1 });
-    expect(stored().map(h => h.sector)).toEqual(["Consumer Defensive", "Mine", null]);
+    expect((await stored()).map(h => h.sector)).toEqual(["Consumer Defensive", "Mine", null]);
   });
 
   it("creates its tables once and adds a column introduced later", () => {
@@ -363,17 +363,17 @@ describe("portfolio report", () => {
 });
 
 describe("metals ledger", () => {
-  const add = (account: string, type: "buy" | "sell", date: string, oz: number, price: number, source?: string) => {
-    const tx = db.insert(schema.metalTransactions).values({ metal: "gold", type, date, ounces: type === "sell" ? -oz : oz,
-      pricePerOzAud: price, feeAud: 0, totalAud: type === "buy" ? -oz * price : oz * price, account, source }).returning().get();
+  const add = async (account: string, type: "buy" | "sell", date: string, oz: number, price: number, source?: string) => {
+    const tx = (await db.insert(schema.metalTransactions).values({ metal: "gold", type, date, ounces: type === "sell" ? -oz : oz,
+      pricePerOzAud: price, feeAud: 0, totalAud: type === "buy" ? -oz * price : oz * price, account, source }).returning())[0];
     recomputeMetalLedger(db, account, "gold");
     return tx;
   };
-  const position = (account: string) => getMetalPositions(db).find(p => p.account === account);
+  const position = async (account: string) => (await getMetalPositions(db)).find(p => p.account === account);
 
-  it("rejects a sale larger than the holding, including a backdated one", () => {
-    add("personal", "buy", "2025-01-10", 2, 4000);
-    add("personal", "buy", "2026-01-10", 3, 5000);
+  it("rejects a sale larger than the holding, including a backdated one", async () => {
+    await add("personal", "buy", "2025-01-10", 2, 4000);
+    await add("personal", "buy", "2026-01-10", 3, 5000);
     expect(() => assertMetalTransactionAllowed(db, "personal", "gold", "2026-06-01", -6)).toThrow(MetalLedgerError);
     expect(() => assertMetalTransactionAllowed(db, "personal", "gold", "2026-06-01", -5)).not.toThrow();
     // Only 2 oz were held in mid-2025, even though 5 oz are held today.
@@ -382,39 +382,39 @@ describe("metals ledger", () => {
     expect(oversoldOn(db, "personal", "gold")).toBeNull();
   });
 
-  it("corrects a mistaken transaction and recomputes cost and gains", () => {
-    const buy = add("personal", "buy", "2025-01-10", 2, 4000);
-    const sell = add("personal", "sell", "2026-01-10", 1, 5000);
-    expect(db.select().from(schema.metalTransactions).all()[1].realizedGainAud).toBe(1000);
+  it("corrects a mistaken transaction and recomputes cost and gains", async () => {
+    const buy = await add("personal", "buy", "2025-01-10", 2, 4000);
+    const sell = await add("personal", "sell", "2026-01-10", 1, 5000);
+    expect((await db.select().from(schema.metalTransactions))[1].realizedGainAud).toBe(1000);
     updateMetalTransaction(db, buy.id, { pricePerOzAud: 4500, feeAud: 0 });
-    const rows = db.select().from(schema.metalTransactions).all();
+    const rows = await db.select().from(schema.metalTransactions);
     expect(rows[0]).toMatchObject({ pricePerOzAud: 4500, totalAud: -9000, avgCostAudAfter: 4500 });
     expect(rows[1].realizedGainAud).toBe(500);
-    expect(position("personal")).toMatchObject({ ounces: 1, avgCostAud: 4500 });
+    expect(await position("personal")).toMatchObject({ ounces: 1, avgCostAud: 4500 });
     // The buy cannot be shrunk or removed while a later sale depends on it.
     expect(() => updateMetalTransaction(db, buy.id, { ounces: 0.5 })).toThrow(MetalLedgerError);
     expect(() => deleteMetalTransaction(db, buy.id)).toThrow(MetalLedgerError);
     expect(() => updateMetalTransaction(db, sell.id, { ounces: 3 })).toThrow(MetalLedgerError);
     expect(() => updateMetalTransaction(db, 999, {})).toThrow(/not found/);
     deleteMetalTransaction(db, sell.id);
-    expect(position("personal")).toMatchObject({ ounces: 2, avgCostAud: 4500 });
-    expect(db.select().from(schema.metalTransactions).all()).toHaveLength(1);
+    expect(await position("personal")).toMatchObject({ ounces: 2, avgCostAud: 4500 });
+    expect(await db.select().from(schema.metalTransactions)).toHaveLength(1);
   });
 
-  it("edits and deletes Maxwell's transaction together with its personal mirror", () => {
-    add("personal", "buy", "2025-01-10", 5, 4000);
-    const mine = add("maxwell", "buy", "2025-03-01", 1, 4200);
-    const mirror = add("personal", "sell", "2025-03-01", 1, 4200, "Internal transfer to Maxwell");
+  it("edits and deletes Maxwell's transaction together with its personal mirror", async () => {
+    await add("personal", "buy", "2025-01-10", 5, 4000);
+    const mine = await add("maxwell", "buy", "2025-03-01", 1, 4200);
+    const mirror = await add("personal", "sell", "2025-03-01", 1, 4200, "Internal transfer to Maxwell");
     expect(findMirror(db, mine)?.id).toBe(mirror.id);
     expect(() => deleteMetalTransaction(db, mirror.id)).toThrow(/mirrors Maxwell/);
     expect(updateMetalTransaction(db, mine.id, { ounces: 2, date: "2025-03-02" })).toEqual({ id: mine.id, mirrorId: mirror.id });
-    expect(db.select().from(schema.metalTransactions).all().find(t => t.id === mirror.id)).toMatchObject({ ounces: -2, date: "2025-03-02", type: "sell", totalAud: 8400 });
-    expect(position("personal")!.ounces).toBe(3);
-    expect(position("maxwell")!.ounces).toBe(2);
+    expect((await db.select().from(schema.metalTransactions)).find(t => t.id === mirror.id)).toMatchObject({ ounces: -2, date: "2025-03-02", type: "sell", totalAud: 8400 });
+    expect((await position("personal"))!.ounces).toBe(3);
+    expect((await position("maxwell"))!.ounces).toBe(2);
     // Maxwell cannot be given more than the personal balance holds.
     expect(() => updateMetalTransaction(db, mine.id, { ounces: 6 })).toThrow(/personal holding/);
     deleteMetalTransaction(db, mine.id);
-    expect(position("personal")!.ounces).toBe(5);
-    expect(position("maxwell")).toBeUndefined();
+    expect((await position("personal"))!.ounces).toBe(5);
+    expect(await position("maxwell")).toBeUndefined();
   });
 });

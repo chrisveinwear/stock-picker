@@ -3,9 +3,9 @@ import { getPortfolioNewsDigest, buildNewsDigest, getNewsHealth } from "@/lib/ne
 import { classifierAvailable } from "@/lib/ai/classifier";
 
 /** Unrated headlines and the last classifier error, for the dashboard warning. */
-function health() {
+async function health() {
   try {
-    const { unclassified, classifierError } = getNewsHealth(0);
+    const { unclassified, classifierError } = await getNewsHealth(0);
     return { unclassified, classifierError };
   } catch {
     return null;
@@ -19,9 +19,9 @@ export const maxDuration = 300;
 // Read the cached digest — no live fetching.
 export async function GET() {
   return NextResponse.json({
-    groups: getPortfolioNewsDigest(),
+    groups: await getPortfolioNewsDigest(),
     classifierAvailable: classifierAvailable(),
-    health: health(),
+    health: await health(),
   });
 }
 
@@ -33,8 +33,8 @@ export async function POST() {
     added: run.added,
     classified: run.classified,
     results: run.results,
-    groups: getPortfolioNewsDigest(),
+    groups: await getPortfolioNewsDigest(),
     classifierAvailable: classifierAvailable(),
-    health: health(),
+    health: await health(),
   });
 }

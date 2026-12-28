@@ -17,8 +17,8 @@ export async function GET(req: NextRequest) {
   if (metal) conditions.push(eq(metalTransactions.metal, metal.toLowerCase()));
 
   const items = conditions.length
-    ? db.select().from(metalTransactions).where(and(...conditions)).orderBy(desc(metalTransactions.date), desc(metalTransactions.id)).all()
-    : db.select().from(metalTransactions).orderBy(desc(metalTransactions.date), desc(metalTransactions.id)).all();
+    ? await db.select().from(metalTransactions).where(and(...conditions)).orderBy(desc(metalTransactions.date), desc(metalTransactions.id))
+    : await db.select().from(metalTransactions).orderBy(desc(metalTransactions.date), desc(metalTransactions.id));
 
   return NextResponse.json(items);
 }
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
     throw err;
   }
 
-  const result = db.insert(metalTransactions).values({
+  const result = (await db.insert(metalTransactions).values({
     metal: metalLower,
     type,
     date,
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
     source: source ?? "Manual entry",
     orderId: orderId ?? null,
     notes: notes ?? null,
-  }).returning().get();
+  }).returning())[0];
 
   recomputeMetalLedger(db, acct, metalLower);
 

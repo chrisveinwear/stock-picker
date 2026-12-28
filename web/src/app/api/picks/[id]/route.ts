@@ -11,13 +11,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const parsed = parsePickUpdate(await readJson(req));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const db = getDb();
-  db.update(stockPicks).set({ ...parsed.values, updatedAt: new Date().toISOString() }).where(eq(stockPicks.id, pickId)).run();
+  await db.update(stockPicks).set({ ...parsed.values, updatedAt: new Date().toISOString() }).where(eq(stockPicks.id, pickId));
   return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const db = getDb();
-  db.delete(stockPicks).where(eq(stockPicks.id, parseInt(id))).run();
+  await db.delete(stockPicks).where(eq(stockPicks.id, parseInt(id)));
   return NextResponse.json({ ok: true });
 }

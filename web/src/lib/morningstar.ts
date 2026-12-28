@@ -273,7 +273,7 @@ export function parseMorningstarCsv(text: string, opts?: { asOf?: string; filena
 /* ------------------------------------------------------------------ */
 
 /** Upsert parsed rows as a dated snapshot. Returns count written. */
-export function saveMorningstarRows(rows: ParsedMorningstarRow[], asOfDate: string): number {
+export async function saveMorningstarRows(rows: ParsedMorningstarRow[], asOfDate: string): Promise<number> {
   const db = getDb();
   const importedAt = new Date().toISOString();
   let n = 0;
@@ -292,13 +292,12 @@ export function saveMorningstarRows(rows: ParsedMorningstarRow[], asOfDate: stri
       asOfDate,
       importedAt,
     };
-    db.insert(morningstarData)
+    await db.insert(morningstarData)
       .values(values)
       .onConflictDoUpdate({
         target: [morningstarData.ticker, morningstarData.asOfDate],
         set: values,
-      })
-      .run();
+      });
     n++;
   }
   return n;
@@ -307,23 +306,22 @@ export function saveMorningstarRows(rows: ParsedMorningstarRow[], asOfDate: stri
 export type MorningstarSnapshot = typeof morningstarData.$inferSelect;
 
 /** Latest snapshot for a ticker (most recent asOfDate), or null. */
-export function getMorningstar(ticker: string): MorningstarSnapshot | null {
+export async function getMorningstar(ticker: string): Promise<MorningstarSnapshot | null> {
   const db = getDb();
   const t = ticker.toUpperCase();
-  const row = db
+  const row = (await db
     .select()
     .from(morningstarData)
     .where(eq(morningstarData.ticker, t))
     .orderBy(desc(morningstarData.asOfDate))
-    .limit(1)
-    .get();
+    .limit(1))[0];
   return row ?? null;
 }
 
 /** All tickers' latest snapshots (for a dashboard/list view). */
-export function getAllLatestMorningstar(): MorningstarSnapshot[] {
+export async function getAllLatestMorningstar(): Promise<MorningstarSnapshot[]> {
   const db = getDb();
-  const all = db.select().from(morningstarData).orderBy(desc(morningstarData.asOfDate)).all();
+  const all = await db.select().from(morningstarData).orderBy(desc(morningstarData.asOfDate));
   const seen = new Set<string>();
   const latest: MorningstarSnapshot[] = [];
   for (const r of all) {

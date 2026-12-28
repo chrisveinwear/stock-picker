@@ -39,9 +39,9 @@ const IMPACT_RANK: Record<string, number> = { high: 3, medium: 2, low: 1 };
  * portfolio holdings across all accounts first, then names being watched
  * (the watchlist table and picks that have not been sold).
  */
-export function trackedEquityTickers(): { ticker: string; companyName: string | null }[] {
+export async function trackedEquityTickers(): Promise<{ ticker: string; companyName: string | null }[]> {
   const db = getDb();
-  const reportNames = reportCompanyNames(db);
+  const reportNames = await reportCompanyNames(db);
   const seen = new Map<string, string | null>();
   const add = (raw: string, companyName: string | null) => {
     const upper = raw.trim().toUpperCase();
@@ -49,22 +49,22 @@ export function trackedEquityTickers(): { ticker: string; companyName: string | 
     const ticker = trackedSymbol(upper);
     if (ticker && !seen.has(ticker)) seen.set(ticker, reportNames.get(upper) ?? companyName);
   };
-  for (const h of db.select().from(portfolioHoldings).all()) add(h.ticker, h.companyName);
-  for (const w of db.select().from(watchlist).all()) add(w.ticker, w.companyName);
-  for (const p of db.select().from(stockPicks).all()) if (p.status !== "sold") add(p.ticker, p.companyName);
+  for (const h of await db.select().from(portfolioHoldings)) add(h.ticker, h.companyName);
+  for (const w of await db.select().from(watchlist)) add(w.ticker, w.companyName);
+  for (const p of await db.select().from(stockPicks)) if (p.status !== "sold") add(p.ticker, p.companyName);
   return [...seen.entries()].map(([ticker, companyName]) => ({ ticker, companyName }));
 }
 
 /** Row in news_fetch_state that records the classifier's last outcome (not a ticker). */
 const CLASSIFIER_STATE = "__classifier__";
 
-function unclassifiedRows(tickers: string[]) {
+async function unclassifiedRows(tickers: string[]) {
   if (!tickers.length) return [];
-  return getDb().select().from(newsItems).where(and(
+  return await getDb().select().from(newsItems).where(and(
     inArray(newsItems.ticker, tickers),
     isNull(newsItems.sentiment),
     gte(newsItems.fetchedAt, isoDaysAgo(MAX_LOOKBACK_DAYS)),
-  )).orderBy(desc(newsItems.fetchedAt)).all();
+  )).orderBy(desc(newsItems.fetchedAt));
 }
 
 export type NewsHealth = {
@@ -83,10 +83,10 @@ export type NewsHealth = {
  * list (it shows high-impact and thesis-relevant items only), so the pages
  * that show news use this to say so instead of looking quietly empty.
  */
-export function getNewsHealth(maxItems = 25): NewsHealth {
+export async function getNewsHealth(maxItems = 25): Promise<NewsHealth> {
   const db = getDb();
-  const rows = unclassifiedRows(trackedEquityTickers().map(({ ticker }) => ticker));
-  const state = db.select().from(newsFetchState).where(eq(newsFetchState.ticker, CLASSIFIER_STATE)).get();
+  const rows = await unclassifiedRows((await trackedEquityTickers()).map(({ ticker }) => ticker));
+  const state = (await db.select().from(newsFetchState).where(eq(newsFetchState.ticker, CLASSIFIER_STATE)).limit(1))[0];
   return {
     unclassified: rows.length,
     // An old failure with nothing left unrated has since been made good.
@@ -97,15 +97,14 @@ export function getNewsHealth(maxItems = 25): NewsHealth {
 }
 
 /** Short thesis context for the classifier: latest report verdict/IV + any pick thesis. */
-function getThesisContext(ticker: string): string {
+async function getThesisContext(ticker: string): Promise<string> {
   const db = getDb();
-  const report = db
+  const report = (await db
     .select()
     .from(researchReports)
     .where(eq(researchReports.ticker, ticker))
-    .orderBy(desc(researchReports.reportDate))
-    .get();
-  const pick = db.select().from(stockPicks).where(eq(stockPicks.ticker, ticker)).get();
+    .orderBy(desc(researchReports.reportDate)).limit(1))[0];
+  const pick = (await db.select().from(stockPicks).where(eq(stockPicks.ticker, ticker)).limit(1))[0];
 
   const parts: string[] = [];
   if (report?.verdict) {
@@ -149,7 +148,7 @@ type Collected = {
 export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs?: number }): Promise<DigestRunResult> {
   const db = getDb();
   const nowISO = new Date().toISOString();
-  const held = trackedEquityTickers().filter(({ ticker }) => !options?.tickers || options.tickers.has(ticker));
+  const held = (await trackedEquityTickers()).filter(({ ticker }) => !options?.tickers || options.tickers.has(ticker));
 
   // 1. Collect novel items per ticker (no classification yet).
   const collected: Collected[] = [];
@@ -157,7 +156,7 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
     if (collected.length && options?.pauseMs) {
       await new Promise((resolve) => setTimeout(resolve, options.pauseMs));
     }
-    const state = db.select().from(newsFetchState).where(eq(newsFetchState.ticker, ticker)).get();
+    const state = (await db.select().from(newsFetchState).where(eq(newsFetchState.ticker, ticker)).limit(1))[0];
     const floor = isoDaysAgo(MAX_LOOKBACK_DAYS);
     const since = state?.lastFetchedAt && state.lastFetchedAt > floor ? state.lastFetchedAt : floor;
 
@@ -179,7 +178,7 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
         if (result.warning) entry.error = result.warning;
         const fresh = result.items.filter((it) => isAfter(it.publishedAt, since));
         const existing = new Set(
-          db.select({ url: newsItems.url }).from(newsItems).where(eq(newsItems.ticker, ticker)).all().map((r) => r.url)
+          (await db.select({ url: newsItems.url }).from(newsItems).where(eq(newsItems.ticker, ticker))).map((r) => r.url)
         );
         entry.novel = fresh
           .filter((it) => it.url && !existing.has(it.url))
@@ -196,11 +195,11 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
   const flat: ClassifyInput[] = collected.flatMap((c) =>
     c.novel.map((it) => ({ ticker: c.ticker, companyName: c.companyName, title: it.title, summary: it.summary, publishedAt: it.publishedAt }))
   );
-  const previouslyUnclassified = held.length ? db.select().from(newsItems).where(and(
+  const previouslyUnclassified = held.length ? await db.select().from(newsItems).where(and(
     inArray(newsItems.ticker, held.map(({ ticker }) => ticker)),
     isNull(newsItems.sentiment),
     gte(newsItems.fetchedAt, isoDaysAgo(MAX_LOOKBACK_DAYS)),
-  )).orderBy(desc(newsItems.fetchedAt)).limit(30).all() : [];
+  )).orderBy(desc(newsItems.fetchedAt)).limit(30) : [];
   const batch = [...flat, ...previouslyUnclassified.map((item) => ({
     ticker: item.ticker,
     companyName: held.find(({ ticker }) => ticker === item.ticker)?.companyName ?? null,
@@ -213,7 +212,7 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
   let classifyError: string | null = null;
   if (batch.length && classifierAvailable()) {
     const thesisByTicker: Record<string, string> = {};
-    for (const ticker of new Set(batch.map((item) => item.ticker))) thesisByTicker[ticker] = getThesisContext(ticker);
+    for (const ticker of new Set(batch.map((item) => item.ticker))) thesisByTicker[ticker] = await getThesisContext(ticker);
     try {
       classifications = await classifyNews(batch, thesisByTicker);
       classified = true;
@@ -226,13 +225,12 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
   // Record the outcome whenever classification was needed, so the News page and
   // Refresh Status can say that items are sitting unrated, and why.
   if (batch.length) {
-    db.insert(newsFetchState)
+    await db.insert(newsFetchState)
       .values({ ticker: CLASSIFIER_STATE, lastFetchedAt: classified ? nowISO : null, lastError: classifyError, updatedAt: nowISO })
       .onConflictDoUpdate({
         target: newsFetchState.ticker,
         set: { ...(classified ? { lastFetchedAt: nowISO } : {}), lastError: classifyError, updatedAt: nowISO },
-      })
-      .run();
+      });
   }
 
   if (classified && previouslyUnclassified.length) {
@@ -267,7 +265,7 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
           fetchedAt: nowISO,
         };
       });
-      db.insert(newsItems).values(rows).onConflictDoNothing().run();
+      await db.insert(newsItems).values(rows).onConflictDoNothing();
       added += rows.length;
     }
 
@@ -275,17 +273,16 @@ export async function buildNewsDigest(options?: { tickers?: Set<string>; pauseMs
     const err = [c.error, classificationNeeded && !classified ? classifyError ?? "News classifier unavailable" : null]
       .filter(Boolean).join(" · ") || null;
     const pointer = c.advance ? nowISO : c.prevPointer;
-    db.insert(newsFetchState)
+    await db.insert(newsFetchState)
       .values({ ticker: c.ticker, lastFetchedAt: pointer, lastError: err, updatedAt: nowISO })
       .onConflictDoUpdate({
         target: newsFetchState.ticker,
         set: { lastFetchedAt: pointer, lastError: err, updatedAt: nowISO },
-      })
-      .run();
+      });
     results.push({ ticker: c.ticker, added: c.novel.length, error: err, retryNeeded: !c.advance });
   }
 
-  const unclassified = unclassifiedRows(trackedEquityTickers().map(({ ticker }) => ticker)).length;
+  const unclassified = (await unclassifiedRows((await trackedEquityTickers()).map(({ ticker }) => ticker))).length;
   return { refreshed: held.length, added, classified, classifyError, unclassified, results };
 }
 
@@ -313,23 +310,22 @@ export type DigestGroup = {
 };
 
 /** Read the cached digest for held equities: recent items grouped by ticker, ranked by impact. */
-export function getPortfolioNewsDigest(opts?: { days?: number; maxPerTicker?: number }): DigestGroup[] {
+export async function getPortfolioNewsDigest(opts?: { days?: number; maxPerTicker?: number }): Promise<DigestGroup[]> {
   const db = getDb();
   const days = opts?.days ?? DIGEST_WINDOW_DAYS;
   const maxPerTicker = opts?.maxPerTicker ?? 5;
   const cutoff = isoDaysAgo(days);
 
-  const held = trackedEquityTickers();
+  const held = await trackedEquityTickers();
   if (!held.length) return [];
   const nameByTicker = new Map(held.map((h) => [h.ticker, h.companyName]));
   const tickers = held.map((h) => h.ticker);
 
-  const rows = db
+  const rows = (await db
     .select()
     .from(newsItems)
     .where(inArray(newsItems.ticker, tickers))
-    .orderBy(desc(newsItems.publishedAt))
-    .all()
+    .orderBy(desc(newsItems.publishedAt)))
     .filter((r) => {
       // Only ISO dates can be compared to the cutoff; relative ("1 month ago") or
       // undated items fall back to fetch time so they aren't wrongly excluded.
@@ -389,10 +385,10 @@ export function getPortfolioNewsDigest(opts?: { days?: number; maxPerTicker?: nu
 }
 
 /** Mark news items as seen (all held, or a specific ticker). */
-export function markNewsSeen(ticker?: string): number {
+export async function markNewsSeen(ticker?: string): Promise<number> {
   const db = getDb();
   const q = db.update(newsItems).set({ seen: true });
-  const res = ticker ? q.where(eq(newsItems.ticker, ticker)).run() : q.where(eq(newsItems.seen, false)).run();
+  const res = ticker ? await q.where(eq(newsItems.ticker, ticker)) : await q.where(eq(newsItems.seen, false));
   return res.changes ?? 0;
 }
 
@@ -415,19 +411,18 @@ export type MaterialAnnouncement = {
  * equities that hasn't been acknowledged (seen). These are the price-sensitive
  * items (results, guidance, M&A, dividends…) worth surfacing in Action Alerts.
  */
-export function getMaterialAnnouncements(opts?: { days?: number }): MaterialAnnouncement[] {
+export async function getMaterialAnnouncements(opts?: { days?: number }): Promise<MaterialAnnouncement[]> {
   const db = getDb();
   const cutoff = isoDaysAgo(opts?.days ?? DIGEST_WINDOW_DAYS);
-  const held = trackedEquityTickers();
+  const held = await trackedEquityTickers();
   if (!held.length) return [];
   const nameByTicker = new Map(held.map((h) => [h.ticker, h.companyName]));
 
-  return db
+  return (await db
     .select()
     .from(newsItems)
     .where(inArray(newsItems.ticker, held.map((h) => h.ticker)))
-    .orderBy(desc(newsItems.publishedAt))
-    .all()
+    .orderBy(desc(newsItems.publishedAt)))
     .filter((r) => {
       if (r.seen) return false;
       if (r.impact !== "high" && !r.thesisFlag) return false;
@@ -450,7 +445,7 @@ export function getMaterialAnnouncements(opts?: { days?: number }): MaterialAnno
 }
 
 /** Acknowledge (dismiss) a single announcement alert by news item id. */
-export function dismissNewsItem(id: number): number {
+export async function dismissNewsItem(id: number): Promise<number> {
   const db = getDb();
-  return db.update(newsItems).set({ seen: true }).where(eq(newsItems.id, id)).run().changes ?? 0;
+  return (await db.update(newsItems).set({ seen: true }).where(eq(newsItems.id, id))).changes ?? 0;
 }

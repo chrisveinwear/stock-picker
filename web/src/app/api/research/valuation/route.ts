@@ -18,15 +18,15 @@ export async function GET(req: NextRequest) {
   if (!validTicker(ticker)) return NextResponse.json({ error: "Valid ticker required" }, { status: 400 });
   const runId = req.nextUrl.searchParams.get("run");
   if (runId) {
-    const row = getDb().select().from(valuationRuns).where(and(eq(valuationRuns.id, runId), eq(valuationRuns.ticker, ticker))).get();
+    const row = (await getDb().select().from(valuationRuns).where(and(eq(valuationRuns.id, runId), eq(valuationRuns.ticker, ticker))).limit(1))[0];
     if (!row) return NextResponse.json({ error: "Revision unavailable" }, {status:404});
     const { markdown, replayJson, sidecarJson, ...identity } = row;
     return NextResponse.json({ ...identity, markdown, replay: replayJson && JSON.parse(replayJson), sidecar: sidecarJson && JSON.parse(sidecarJson) });
   }
   if (req.nextUrl.searchParams.get("revisions") === "1") {
-    return NextResponse.json(getDb().select({ id: valuationRuns.id, parentId: valuationRuns.parentId, reportDate: valuationRuns.reportDate,
+    return NextResponse.json(await getDb().select({ id: valuationRuns.id, parentId: valuationRuns.parentId, reportDate: valuationRuns.reportDate,
       createdAt: valuationRuns.createdAt, modelVersion: valuationRuns.modelVersion }).from(valuationRuns)
-      .where(eq(valuationRuns.ticker,ticker)).orderBy(desc(valuationRuns.reportDate),desc(valuationRuns.createdAt)).all());
+      .where(eq(valuationRuns.ticker,ticker)).orderBy(desc(valuationRuns.reportDate),desc(valuationRuns.createdAt)));
   }
 
   if (!date) {
@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   }
   if (!date) return NextResponse.json({ error: "no report date found" }, { status: 404 });
 
-  const sidecar = readValuationSidecar(ticker, date);
+  const sidecar = await readValuationSidecar(ticker, date);
   if (!sidecar) return NextResponse.json({ error: "no valuation sidecar for this report" }, { status: 404 });
   return NextResponse.json(sidecar);
 }

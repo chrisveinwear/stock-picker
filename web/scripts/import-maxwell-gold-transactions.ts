@@ -50,49 +50,55 @@ if (dryRun) {
   process.exit(0);
 }
 
-const db = getDb();
+async function main() {
+  const db = getDb();
 
-const existingMaxwell = db.select().from(metalTransactions)
-  .where(and(eq(metalTransactions.account, "maxwell"), eq(metalTransactions.metal, "gold")))
-  .all();
-if (existingMaxwell.length > 0) {
-  console.error(`Found ${existingMaxwell.length} existing maxwell/gold rows in metal_transactions — refusing to duplicate. Delete them first to re-import.`);
+  const existingMaxwell = await db.select().from(metalTransactions)
+    .where(and(eq(metalTransactions.account, "maxwell"), eq(metalTransactions.metal, "gold")));
+  if (existingMaxwell.length > 0) {
+    console.error(`Found ${existingMaxwell.length} existing maxwell/gold rows in metal_transactions — refusing to duplicate. Delete them first to re-import.`);
+    process.exit(1);
+  }
+
+  for (const r of rows) {
+    await db.insert(metalTransactions).values({
+      metal: "gold",
+      type: "buy",
+      date: r.date,
+      ounces: r.ounces,
+      pricePerOzAud: r.price,
+      feeAud: 0,
+      totalAud: -r.total,
+      account: "maxwell",
+      source: "Maxwell Gold and Savings Register",
+      notes: "Bought from the personal Perth Mint holding (virtual sub-portfolio, no separate custodial account)",
+    });
+
+    // Mirrored personal sell — identical date, quantity, price (standing rule)
+    await db.insert(metalTransactions).values({
+      metal: "gold",
+      type: "sell",
+      date: r.date,
+      ounces: -r.ounces,
+      pricePerOzAud: r.price,
+      feeAud: 0,
+      totalAud: r.total,
+      account: "personal",
+      source: "Internal transfer to Maxwell",
+      notes: "Mirror of Maxwell's buy on the same date — an internal allocation out of the shared Perth Mint balance, not a market sale",
+    });
+  }
+  console.log(`Inserted ${rows.length} Maxwell buys + ${rows.length} mirrored personal sells.`);
+
+  // Current position is always derived from the ledger — no separate holdings
+  // table to reconcile (the metal_holdings table itself was later removed).
+  const maxwellResult = recomputeMetalLedger(db, "maxwell", "gold");
+  const personalResult = recomputeMetalLedger(db, "personal", "gold");
+  console.log(`Maxwell: ${maxwellResult.ounces} toz @ $${maxwellResult.avgCostAud}/oz`);
+  console.log(`Personal: ${personalResult.ounces} toz @ $${personalResult.avgCostAud}/oz (expected ${(5.132 - netOunces).toFixed(3)} toz — physical 5.132 toz minus Maxwell's share)`);
+}
+
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
-}
-
-for (const r of rows) {
-  db.insert(metalTransactions).values({
-    metal: "gold",
-    type: "buy",
-    date: r.date,
-    ounces: r.ounces,
-    pricePerOzAud: r.price,
-    feeAud: 0,
-    totalAud: -r.total,
-    account: "maxwell",
-    source: "Maxwell Gold and Savings Register",
-    notes: "Bought from the personal Perth Mint holding (virtual sub-portfolio, no separate custodial account)",
-  }).run();
-
-  // Mirrored personal sell — identical date, quantity, price (standing rule)
-  db.insert(metalTransactions).values({
-    metal: "gold",
-    type: "sell",
-    date: r.date,
-    ounces: -r.ounces,
-    pricePerOzAud: r.price,
-    feeAud: 0,
-    totalAud: r.total,
-    account: "personal",
-    source: "Internal transfer to Maxwell",
-    notes: "Mirror of Maxwell's buy on the same date — an internal allocation out of the shared Perth Mint balance, not a market sale",
-  }).run();
-}
-console.log(`Inserted ${rows.length} Maxwell buys + ${rows.length} mirrored personal sells.`);
-
-// Current position is always derived from the ledger — no separate holdings
-// table to reconcile (the metal_holdings table itself was later removed).
-const maxwellResult = recomputeMetalLedger(db, "maxwell", "gold");
-const personalResult = recomputeMetalLedger(db, "personal", "gold");
-console.log(`Maxwell: ${maxwellResult.ounces} toz @ $${maxwellResult.avgCostAud}/oz`);
-console.log(`Personal: ${personalResult.ounces} toz @ $${personalResult.avgCostAud}/oz (expected ${(5.132 - netOunces).toFixed(3)} toz — physical 5.132 toz minus Maxwell's share)`);
+});

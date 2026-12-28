@@ -70,11 +70,11 @@ async function main() {
     }
 
     const db = getDb();
-    const targets = buildRefreshTargets();
+    const targets = await buildRefreshTargets();
     const symbols = new Set([
       ...targets.filter((target) => target.type === "stock").map((target) => target.ticker),
-      ...db.select().from(portfolioHoldings).all().filter((row) => row.priceType !== "manual").map((row) => row.ticker),
-      ...db.select().from(stockPicks).all().filter((row) => row.status !== "sold").map((row) => row.ticker),
+      ...(await db.select().from(portfolioHoldings)).filter((row) => row.priceType !== "manual").map((row) => row.ticker),
+      ...(await db.select().from(stockPicks)).filter((row) => row.status !== "sold").map((row) => row.ticker),
     ]);
     for (const ticker of new Set([...symbols].map(trackedSymbol))) {
       if (!ticker) continue;

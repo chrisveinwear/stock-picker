@@ -17,15 +17,15 @@ function createTable(table: Table) {
   sqlite.exec(`CREATE TABLE ${getTableName(table)} (${columns.join(", ")})`);
 }
 
-const report = (ticker: string, reportDate: string) => db.insert(schema.researchReports).values({ ticker, reportDate }).run();
-const watch = (ticker: string, companyName: string | null = null) => db.insert(schema.watchlist).values({ ticker, companyName }).run();
-const hold = (ticker: string, account = "personal", companyName: string | null = null) =>
-  db.insert(schema.portfolioHoldings).values({ ticker, account, companyName, shares: 10, avgCost: 1 }).run();
-const pick = (ticker: string, status = "watching") => db.insert(schema.stockPicks).values({ ticker, status }).run();
-const metal = (name: string, ounces: number) => db.insert(schema.metalTransactions).values({
+const report = async (ticker: string, reportDate: string) => await db.insert(schema.researchReports).values({ ticker, reportDate });
+const watch = async (ticker: string, companyName: string | null = null) => await db.insert(schema.watchlist).values({ ticker, companyName });
+const hold = async (ticker: string, account = "personal", companyName: string | null = null) =>
+  await db.insert(schema.portfolioHoldings).values({ ticker, account, companyName, shares: 10, avgCost: 1 });
+const pick = async (ticker: string, status = "watching") => await db.insert(schema.stockPicks).values({ ticker, status });
+const metal = async (name: string, ounces: number) => await db.insert(schema.metalTransactions).values({
   metal: name, account: "personal", date: "2026-01-05", type: "buy", ounces,
   ouncesAfter: ounces, avgCostAudAfter: 3000, costBaseAudAfter: 3000 * ounces,
-} as typeof schema.metalTransactions.$inferInsert).run();
+} as typeof schema.metalTransactions.$inferInsert);
 
 beforeEach(() => {
   sqlite = new Database(":memory:");
@@ -44,38 +44,38 @@ afterEach(() => {
 const tickers = (targets: { ticker: string }[]) => targets.map((t) => t.ticker);
 
 describe("buildRefreshTargets", () => {
-  it("merges the watchlist and every portfolio account into one entry per ticker", () => {
-    watch("CBA.AX", "Commonwealth Bank");
-    hold("CBA.AX", "personal");
-    hold("CBA.AX", "maxwell");
-    hold("WOW", "personal", "Woolworths");
-    const targets = buildRefreshTargets();
+  it("merges the watchlist and every portfolio account into one entry per ticker", async () => {
+    await watch("CBA.AX", "Commonwealth Bank");
+    await hold("CBA.AX", "personal");
+    await hold("CBA.AX", "maxwell");
+    await hold("WOW", "personal", "Woolworths");
+    const targets = await buildRefreshTargets();
     expect(tickers(targets).sort()).toEqual(["CBA.AX", "WOW.AX"]);
     const cba = targets.find((t) => t.ticker === "CBA.AX")!;
     expect(cba).toMatchObject({ type: "stock", name: "Commonwealth Bank", source: ["watchlist", "portfolio"] });
   });
 
-  it("leaves out what cannot be researched as an ASX company", () => {
-    hold("FSF0581AU");      // managed fund code
-    hold("CMX.AX");         // suspended
-    watch("URW.AX");        // delisted
-    hold("TLS.AX");
-    expect(tickers(buildRefreshTargets())).toEqual(["TLS.AX"]);
+  it("leaves out what cannot be researched as an ASX company", async () => {
+    await hold("FSF0581AU");      // managed fund code
+    await hold("CMX.AX");         // suspended
+    await watch("URW.AX");        // delisted
+    await hold("TLS.AX");
+    expect(tickers(await buildRefreshTargets())).toEqual(["TLS.AX"]);
   });
 
-  it("follows a renamed listing under its current code", () => {
-    hold("NIB");
-    report("NHF.AX", "2026-12-01");
-    expect(buildRefreshTargets()).toMatchObject([{ ticker: "NHF.AX", lastReportDate: "2026-12-01" }]);
+  it("follows a renamed listing under its current code", async () => {
+    await hold("NIB");
+    await report("NHF.AX", "2026-12-01");
+    expect(await buildRefreshTargets()).toMatchObject([{ ticker: "NHF.AX", lastReportDate: "2026-12-01" }]);
   });
 
-  it("treats metals and commodities as such, never as the look-alike ASX code", () => {
-    watch("GOLD");
-    watch("Copper");
-    metal("silver", 5);
-    metal("platinum", 2);
-    metal("platinum", -2); // fully sold — no position left
-    const targets = buildRefreshTargets();
+  it("treats metals and commodities as such, never as the look-alike ASX code", async () => {
+    await watch("GOLD");
+    await watch("Copper");
+    await metal("silver", 5);
+    await metal("platinum", 2);
+    await metal("platinum", -2); // fully sold — no position left
+    const targets = await buildRefreshTargets();
     expect(targets.find((t) => t.ticker === "GOLD")).toMatchObject({ type: "metal", source: ["watchlist"] });
     expect(targets.find((t) => t.ticker === "COPPER")).toMatchObject({ type: "commodity" });
     expect(targets.find((t) => t.ticker === "SILVER")).toMatchObject({ type: "metal", source: ["metals"] });
@@ -83,34 +83,34 @@ describe("buildRefreshTargets", () => {
     expect(tickers(targets)).not.toContain("GOLD.AX");
   });
 
-  it("orders never-researched first, then oldest report first, and ages from the latest report", () => {
-    hold("AAA.AX"); hold("BBB.AX"); hold("CCC.AX"); hold("DDD.AX");
-    report("BBB.AX", "2026-11-01");
-    report("BBB.AX", "2026-12-08"); // the newer one counts
-    report("CCC.AX", "2026-11-20");
-    const targets = buildRefreshTargets();
+  it("orders never-researched first, then oldest report first, and ages from the latest report", async () => {
+    await hold("AAA.AX"); await hold("BBB.AX"); await hold("CCC.AX"); await hold("DDD.AX");
+    await report("BBB.AX", "2026-11-01");
+    await report("BBB.AX", "2026-12-08"); // the newer one counts
+    await report("CCC.AX", "2026-11-20");
+    const targets = await buildRefreshTargets();
     expect(tickers(targets)).toEqual(["AAA.AX", "DDD.AX", "CCC.AX", "BBB.AX"]);
     expect(targets[0]).toMatchObject({ lastReportDate: null, ageDays: null });
     expect(targets[2]).toMatchObject({ lastReportDate: "2026-11-20", ageDays: 19 });
     expect(targets[3]).toMatchObject({ lastReportDate: "2026-12-08", ageDays: 1 });
   });
 
-  it("counts age by the Brisbane calendar day, not UTC", () => {
-    hold("AAA.AX");
-    report("AAA.AX", "2026-12-09");
+  it("counts age by the Brisbane calendar day, not UTC", async () => {
+    await hold("AAA.AX");
+    await report("AAA.AX", "2026-12-09");
     // 00:30 on the 10th in Brisbane is still the 9th in UTC.
     vi.setSystemTime(new Date("2026-12-09T14:30:00Z"));
-    expect(buildRefreshTargets()[0].ageDays).toBe(1);
+    expect((await buildRefreshTargets())[0].ageDays).toBe(1);
   });
 
-  it("adds saved reports and open picks only when asked", () => {
-    hold("AAA.AX");
-    report("ZZZ.AX", "2026-10-01"); // a report for something no longer held or watched
-    report("OIL", "2026-10-01");
-    pick("PPP");
-    pick("SSS.AX", "sold");
-    expect(tickers(buildRefreshTargets())).toEqual(["AAA.AX"]);
-    const all = buildRefreshTargets(true);
+  it("adds saved reports and open picks only when asked", async () => {
+    await hold("AAA.AX");
+    await report("ZZZ.AX", "2026-10-01"); // a report for something no longer held or watched
+    await report("OIL", "2026-10-01");
+    await pick("PPP");
+    await pick("SSS.AX", "sold");
+    expect(tickers(await buildRefreshTargets())).toEqual(["AAA.AX"]);
+    const all = await buildRefreshTargets(true);
     expect(tickers(all).sort()).toEqual(["AAA.AX", "OIL", "PPP.AX", "ZZZ.AX"]);
     expect(all.find((t) => t.ticker === "OIL")).toMatchObject({ type: "commodity", source: ["report"] });
     expect(all.find((t) => t.ticker === "PPP.AX")).toMatchObject({ source: ["pick"] });
@@ -129,28 +129,28 @@ describe("dailyQuota", () => {
 });
 
 describe("selectDueTargets", () => {
-  beforeEach(() => {
-    hold("NEW.AX");                                  // never researched
-    hold("OLD.AX"); report("OLD.AX", "2026-10-01");  // 69 days
-    hold("EDGE.AX"); report("EDGE.AX", "2026-11-14"); // exactly 25 days
-    hold("FRESH.AX"); report("FRESH.AX", "2026-12-01"); // 8 days
+  beforeEach(async () => {
+    await hold("NEW.AX");                                  // never researched
+    await hold("OLD.AX"); await report("OLD.AX", "2026-10-01");  // 69 days
+    await hold("EDGE.AX"); await report("EDGE.AX", "2026-11-14"); // exactly 25 days
+    await hold("FRESH.AX"); await report("FRESH.AX", "2026-12-01"); // 8 days
   });
 
-  it("selects what is past the minimum age, stalest first, up to the quota", () => {
+  it("selects what is past the minimum age, stalest first, up to the quota", async () => {
     expect(DEFAULT_MIN_AGE_DAYS).toBe(25);
-    const selection = selectDueTargets();
+    const selection = await selectDueTargets();
     expect(selection).toMatchObject({ total: 4, quota: 1, dueCount: 3 });
     expect(tickers(selection.targets)).toEqual(["NEW.AX"]);
   });
 
-  it("honours overrides for the quota and the minimum age", () => {
-    expect(tickers(selectDueTargets({ perDay: 10 }).targets)).toEqual(["NEW.AX", "OLD.AX", "EDGE.AX"]);
-    expect(tickers(selectDueTargets({ perDay: 10, minAgeDays: 7 }).targets)).toEqual(["NEW.AX", "OLD.AX", "EDGE.AX", "FRESH.AX"]);
-    expect(selectDueTargets({ perDay: 10, minAgeDays: 100 })).toMatchObject({ dueCount: 1 });
+  it("honours overrides for the quota and the minimum age", async () => {
+    expect(tickers((await selectDueTargets({ perDay: 10 })).targets)).toEqual(["NEW.AX", "OLD.AX", "EDGE.AX"]);
+    expect(tickers((await selectDueTargets({ perDay: 10, minAgeDays: 7 })).targets)).toEqual(["NEW.AX", "OLD.AX", "EDGE.AX", "FRESH.AX"]);
+    expect(await selectDueTargets({ perDay: 10, minAgeDays: 100 })).toMatchObject({ dueCount: 1 });
   });
 
-  it("reports nothing due for an empty list", () => {
+  it("reports nothing due for an empty list", async () => {
     sqlite.exec("DELETE FROM portfolio_holdings");
-    expect(selectDueTargets()).toEqual({ targets: [], total: 0, quota: 0, dueCount: 0 });
+    expect(await selectDueTargets()).toEqual({ targets: [], total: 0, quota: 0, dueCount: 0 });
   });
 });
