@@ -10,11 +10,10 @@ import { researchReports } from "@/db/schema";
  * "Unibailrodawestfield"). Reports use the issuer's own name from the quote
  * source, so prefer those for display and fall back to the stored name.
  */
-export function reportCompanyNames(db: ReturnType<typeof getDb>): Map<string, string> {
-  const rows = db.select({ ticker: researchReports.ticker, companyName: researchReports.companyName })
+export async function reportCompanyNames(db: ReturnType<typeof getDb>): Promise<Map<string, string>> {
+  const rows = await db.select({ ticker: researchReports.ticker, companyName: researchReports.companyName })
     .from(researchReports)
-    .orderBy(desc(researchReports.reportDate))
-    .all();
+    .orderBy(desc(researchReports.reportDate));
   const names = new Map<string, string>();
   for (const r of rows) {
     if (r.companyName && !names.has(r.ticker)) names.set(r.ticker, r.companyName);

@@ -174,12 +174,12 @@ describe("model thresholds and verdicts", () => {
 });
 
 const live = (price: number) => ({ price, currency: "AUD", asOf: TODAY + "T01:00:00Z" });
-function publish(fm: ReportFrontmatter, values: Partial<typeof schema.researchReports.$inferInsert> = {}) {
-  db.insert(schema.researchReports).values({
+async function publish(fm: ReportFrontmatter, values: Partial<typeof schema.researchReports.$inferInsert> = {}) {
+  await db.insert(schema.researchReports).values({
     ticker: fm.ticker, reportDate: fm.reportDate!, generatedBy: String(fm.generatedBy), verdict: fm.verdict ?? null,
     fairValue: fm.generatedBy === VERIFIED_REPORT_SOURCE ? fm.modelFairValue as number : null,
     buyBelow: fm.modelBuyBelow as number | null, sellAbove: fm.modelSellAbove as number | null, ...values,
-  }).run();
+  });
 }
 
 describe("alert set", () => {
@@ -192,16 +192,16 @@ describe("alert set", () => {
     const files: Record<string, ReportFrontmatter> = { "CSL.AX": sourced, "WOW.AX": held, GOLD: gold };
     vi.spyOn(reports, "getLatestReport").mockImplementation(ticker =>
       files[ticker] ? { frontmatter: files[ticker], content: "", filePath: "" } : null);
-    for (const fm of Object.values(files)) publish(fm);
+    for (const fm of Object.values(files)) await publish(fm);
 
-    db.insert(schema.watchlist).values([{ ticker: "CSL.AX", alertEnabled: true }, { ticker: "WOW.AX", alertEnabled: false }]).run();
-    db.insert(schema.portfolioHoldings).values([
+    await db.insert(schema.watchlist).values([{ ticker: "CSL.AX", alertEnabled: true }, { ticker: "WOW.AX", alertEnabled: false }]);
+    await db.insert(schema.portfolioHoldings).values([
       { ticker: "WOW.AX", shares: 10, avgCost: 30, priceType: "live", account: "personal" },
       { ticker: "WOW.AX", shares: 5, avgCost: 31, priceType: "live", account: "super" },
       { ticker: "TLS.AX", shares: 100, avgCost: 4, priceType: "live", account: "personal" },
       { ticker: "FSF0581AU", shares: 100, avgCost: 1, priceType: "manual", manualPrice: 1.2, account: "super" },
-    ]).run();
-    db.insert(schema.metalTransactions).values({ metal: "gold", type: "buy", date: "2024-01-01", ounces: 2, pricePerOzAud: 3000 }).run();
+    ]);
+    await db.insert(schema.metalTransactions).values({ metal: "gold", type: "buy", date: "2024-01-01", ounces: 2, pricePerOzAud: 3000 });
     Object.assign(quotes, { "CSL.AX": live(65), "WOW.AX": live(100), "TLS.AX": live(4), GOLD: { ...live(3700), currency: "USD" } });
 
     const rows = await getResearchAlerts();
@@ -226,8 +226,8 @@ describe("alert set", () => {
       modelVersion: "commodity-v1", modelCurrency: "AUD/bbl", modelFairValue: 110, modelBuyBelow: 95, modelSellAbove: 140, costCurveAsOf: "2026-10",
     };
     vi.spyOn(reports, "getLatestReport").mockReturnValue({ frontmatter: oil, content: "", filePath: "" });
-    publish(oil);
-    db.insert(schema.watchlist).values({ ticker: "OIL", alertEnabled: true }).run();
+    await publish(oil);
+    await db.insert(schema.watchlist).values({ ticker: "OIL", alertEnabled: true });
     quotes.OIL = { ...live(60), currency: "USD" };
     expect((await getResearchAlerts())[0]).toMatchObject({ ticker: "OIL", zone: "buy", currentPrice: 90, buyBelow: 95, fairValue: 110, thresholdConfidence: "verified" });
   });
@@ -253,49 +253,49 @@ describe("in-app notifications", () => {
     ticker: "CSL.AX", companyName: "CSL", alertEnabled: true, source: "research", zone, currentPrice, buyBelow: 7, sellAbove: 13,
     fairValue: 10, thresholdConfidence: "provisional", ...extra,
   }) as ResearchAlert;
-  const log = () => db.select().from(schema.alertLog).orderBy(schema.alertLog.id).all();
+  const log = async () => await db.select().from(schema.alertLog).orderBy(schema.alertLog.id);
 
   it("records zone transitions once instead of re-logging a name that stays in its zone", async () => {
     expect(await checkAlerts([at("hold")])).toEqual([]);
-    expect(log()).toEqual([]);
+    expect(await log()).toEqual([]);
 
     expect(await checkAlerts([at("buy")])).toMatchObject([{ alertType: "buy_zone", isNew: true, confidence: "provisional" }]);
     vi.setSystemTime(new Date("2026-12-12T02:00:00Z"));
     // Three days later and still in the buy zone: reported as current, but not logged again.
     expect(await checkAlerts([at("buy")])).toMatchObject([{ alertType: "buy_zone", isNew: false }]);
-    expect(log()).toMatchObject([{ alertType: "buy_zone", triggerPrice: 6, targetPrice: 7, marginOfSafety: 40, confidence: "provisional" }]);
+    expect(await log()).toMatchObject([{ alertType: "buy_zone", triggerPrice: 6, targetPrice: 7, marginOfSafety: 40, confidence: "provisional" }]);
 
     // No price or no thresholds is not an exit.
     await checkAlerts([at("unknown", null)]);
-    expect(log()).toHaveLength(1);
+    expect(await log()).toHaveLength(1);
 
     await checkAlerts([at("hold")]);
     await checkAlerts([at("hold")]);
     await checkAlerts([at("sell")]);
     await checkAlerts([at("sell")]);
     await checkAlerts([at("buy")]);
-    expect(log().map(e => [e.alertType, e.detail, e.targetPrice])).toEqual([
+    expect((await log()).map(e => [e.alertType, e.detail, e.targetPrice])).toEqual([
       ["buy_zone", null, 7], ["zone_exit", "buy", 7], ["sell_zone", null, 13], ["buy_zone", null, 7],
     ]);
-    expect(log().every(e => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(e.triggeredAt!))).toBe(true);
+    expect((await log()).every(e => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(e.triggeredAt!))).toBe(true);
   });
 
   it("tracks each instrument separately and skips names with alerts switched off", async () => {
     await checkAlerts([at("buy"), at("sell", 14, { ticker: "COPPER" }), at("buy", 6, { ticker: "OFF.AX", alertEnabled: false })]);
     await checkAlerts([at("buy"), at("hold", 10, { ticker: "COPPER" })]);
-    expect(log().map(e => [e.ticker, e.alertType, e.detail])).toEqual([
+    expect((await log()).map(e => [e.ticker, e.alertType, e.detail])).toEqual([
       ["CSL.AX", "buy_zone", null], ["COPPER", "sell_zone", null], ["COPPER", "zone_exit", "sell"],
     ]);
   });
 
   it("never records a sell-zone entry or exit for gold or silver", async () => {
     // A sell entry logged before the monetary-metal sell level was withdrawn.
-    db.insert(schema.alertLog).values({ ticker: "SILVER", alertType: "sell_zone", triggerPrice: 90, targetPrice: 80, triggeredAt: sqliteTimestamp() }).run();
+    await db.insert(schema.alertLog).values({ ticker: "SILVER", alertType: "sell_zone", triggerPrice: 90, targetPrice: 80, triggeredAt: sqliteTimestamp() });
     await checkAlerts([at("hold", 85, { ticker: "SILVER", sellAbove: null }), at("sell", 9000, { ticker: "GOLD" })]);
-    expect(log().map(e => [e.ticker, e.alertType])).toEqual([["SILVER", "sell_zone"]]);
+    expect((await log()).map(e => [e.ticker, e.alertType])).toEqual([["SILVER", "sell_zone"]]);
     // A real buy-zone move is still recorded.
     await checkAlerts([at("buy", 50, { ticker: "SILVER", buyBelow: 60, sellAbove: null })]);
-    expect(log().map(e => [e.ticker, e.alertType])).toEqual([["SILVER", "sell_zone"], ["SILVER", "buy_zone"]]);
+    expect((await log()).map(e => [e.ticker, e.alertType])).toEqual([["SILVER", "sell_zone"], ["SILVER", "buy_zone"]]);
   });
 
   it("words a zone exit whose threshold has been withdrawn", () => {
@@ -311,12 +311,12 @@ describe("in-app notifications", () => {
     previousFairValue: 10, newFairValue: 12, changePct: 20,
   });
 
-  it("records a fair-value or verdict change once per day, comparing dates in SQLite's own format", () => {
+  it("records a fair-value or verdict change once per day, comparing dates in SQLite's own format", async () => {
     expect(recordMaterialChanges(db, "OIL", [change("fv_change"), change("verdict_change")])).toHaveLength(2);
     // The commodity path used an ISO cutoff with "T", which never matched and logged duplicates.
     expect(recordMaterialChanges(db, "OIL", [change("fv_change")])).toEqual([]);
     expect(recordMaterialChanges(db, "COPPER", [change("fv_change")])).toHaveLength(1);
-    expect(log().filter(e => e.ticker === "OIL")).toMatchObject([
+    expect((await log()).filter(e => e.ticker === "OIL")).toMatchObject([
       { alertType: "fv_change", triggerPrice: 12, targetPrice: 10, marginOfSafety: 20, detail: "Fair value up 20.0% (10.00 → 12.00)" },
       { alertType: "verdict_change", detail: "Verdict changed hold → buy" },
     ]);
@@ -331,36 +331,36 @@ describe("in-app notifications", () => {
   it("serves the inbox with unread counts, mark-read and dismiss", async () => {
     await checkAlerts([at("buy"), at("sell", 14, { ticker: "COPPER" })]);
     recordMaterialChanges(db, "OIL", [change("fv_change")]);
-    expect(unreadAlertCount()).toBe(3);
-    const [first, second, third] = getAlertLog();
+    expect(await unreadAlertCount()).toBe(3);
+    const [first, second, third] = await getAlertLog();
     expect(first).toMatchObject({ read: false, dismissed: false });
 
-    markAlertRead(first.id);
-    expect(unreadAlertCount()).toBe(2);
-    dismissAlert(second.id);
-    expect(unreadAlertCount()).toBe(1);
-    expect(getAlertLog().map(e => e.id).sort()).toEqual([first.id, third.id].sort());
-    expect(getAlertLog({ includeDismissed: true })).toHaveLength(3);
+    await markAlertRead(first.id);
+    expect(await unreadAlertCount()).toBe(2);
+    await dismissAlert(second.id);
+    expect(await unreadAlertCount()).toBe(1);
+    expect((await getAlertLog()).map(e => e.id).sort()).toEqual([first.id, third.id].sort());
+    expect(await getAlertLog({ includeDismissed: true })).toHaveLength(3);
 
-    markAlertRead();
-    expect(unreadAlertCount()).toBe(0);
-    dismissAlert();
-    expect(getAlertLog()).toEqual([]);
+    await markAlertRead();
+    expect(await unreadAlertCount()).toBe(0);
+    await dismissAlert();
+    expect(await getAlertLog()).toEqual([]);
     // Dismissing an entry does not reset zone tracking: the name is still in its zone.
     await checkAlerts([at("buy")]);
-    expect(getAlertLog()).toEqual([]);
+    expect(await getAlertLog()).toEqual([]);
   });
 
-  it("adds the inbox columns to a database created before them and reads old rows as unread", () => {
+  it("adds the inbox columns to a database created before them and reads old rows as unread", async () => {
     sqlite.close();
     sqlite = new Database(":memory:");
     db = drizzle(sqlite, { schema });
     sqlite.exec(`CREATE TABLE alert_log (id INTEGER PRIMARY KEY, ticker TEXT NOT NULL, alert_type TEXT, trigger_price REAL,
       target_price REAL, margin_of_safety REAL, triggered_at TEXT DEFAULT (datetime('now')), dismissed INTEGER DEFAULT 0);
       INSERT INTO alert_log (ticker, alert_type, trigger_price, target_price) VALUES ('CSL.AX', 'buy_zone', 6, 7)`);
-    expect(getAlertLog()).toMatchObject([{ ticker: "CSL.AX", read: false, dismissed: false, confidence: null, detail: null }]);
-    expect(unreadAlertCount()).toBe(1);
+    expect(await getAlertLog()).toMatchObject([{ ticker: "CSL.AX", read: false, dismissed: false, confidence: null, detail: null }]);
+    expect(await unreadAlertCount()).toBe(1);
     recordMaterialChanges(db, "CSL.AX", [change("verdict_change")]);
-    expect(unreadAlertCount()).toBe(2);
+    expect(await unreadAlertCount()).toBe(2);
   });
 });

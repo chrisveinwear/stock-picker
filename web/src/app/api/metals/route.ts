@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const db = getDb();
-  return NextResponse.json(getMetalPositions(db));
+  return NextResponse.json(await getMetalPositions(db));
 }

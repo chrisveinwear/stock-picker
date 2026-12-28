@@ -35,6 +35,6 @@ export function currentReports(): ReportRef[] {
 export async function loadEntryRows(alerts: ResearchAlert[], today = new Date(), reports = currentReports()): Promise<EntryRow[]> {
   return buildEntryRows({
     reports, alerts, amounts: reportAmounts, livePrice, today,
-    threshold: reportThresholdLookup(getDb()),
+    threshold: await reportThresholdLookup(getDb()),
   });
 }

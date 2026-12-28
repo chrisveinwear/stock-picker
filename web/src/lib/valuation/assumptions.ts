@@ -112,6 +112,6 @@ export function resolveAssumptionsFromRows(ticker:string,sector:string|null|unde
 
 /** A database failure must abort the run. Otherwise a retry could silently value
  * the same security under different assumptions. */
-export function resolveAssumptions(ticker:string,sector?:string|null):ResolvedAssumptions {
-  return resolveAssumptionsFromRows(ticker,sector,getDb().select().from(valuationAssumptions).all());
+export async function resolveAssumptions(ticker:string,sector?:string|null):Promise<ResolvedAssumptions> {
+  return resolveAssumptionsFromRows(ticker,sector,await getDb().select().from(valuationAssumptions));
 }

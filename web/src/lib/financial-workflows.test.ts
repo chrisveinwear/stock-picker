@@ -65,9 +65,9 @@ describe("valuation settings",() => {
     expect((await putAssumption(request({scope:"global",key:"discountRateCeiling",value:0.05}))).status).toBe(400);
     expect((await putAssumption(request({scope:"global",key:"unknown",value:1}))).status).toBe(400);
     expect((await putAssumption(request({scope:"GOLD",key:"aisc50",value:100000}))).status).toBe(400);
-    expect(db.select().from(schema.valuationAssumptions).all()).toMatchObject([{scope:"global",key:"riskFreeRate",value:0.045,note:"as reviewed"}]);
+    expect(await db.select().from(schema.valuationAssumptions)).toMatchObject([{scope:"global",key:"riskFreeRate",value:0.045,note:"as reviewed"}]);
     expect((await deleteAssumption(request({scope:"global",key:"riskFreeRate"}))).status).toBe(200);
-    expect(db.select().from(schema.valuationAssumptions).all()).toEqual([]);
+    expect(await db.select().from(schema.valuationAssumptions)).toEqual([]);
   });
 });
 
@@ -92,7 +92,7 @@ describe("AUD reporting", () => {
       intrinsicValueLow: low, intrinsicValueHigh: high, marginOfSafety: archived };
     vi.spyOn(reports, "getReportsByTicker").mockReturnValue([{ frontmatter: fm, content: "", filePath: "" }]);
     vi.spyOn(reports, "getLatestReport").mockReturnValue({ frontmatter: fm, content: "", filePath: "" });
-    db.insert(schema.researchReports).values({ ...fm, fairValue }).run();
+    await db.insert(schema.researchReports).values({ ...fm, fairValue });
     addReportToWatchlist({ ticker: fm.ticker, fairValue });
     const amounts = await reportAmounts(fm);
     expect(amounts.fairValueBasis).toBe("model");
@@ -100,7 +100,7 @@ describe("AUD reporting", () => {
     const [history] = await getFairValueSeries(fm.ticker);
     expect(history.fairValue).toBe(fairValue);
     expect(history.marginOfSafety).toBeCloseTo(margin, 2);
-    expect(db.select().from(schema.watchlist).get()?.intrinsicValue).toBe(fairValue);
+    expect((await db.select().from(schema.watchlist).limit(1))[0]?.intrinsicValue).toBe(fairValue);
     expect((await getResearchAlerts())[0].fairValue).toBe(fairValue);
     const old = { ...history, verdict: "watch", reportDate: date };
     expect(detectMaterialChange(old, { modelFairValue: fairValue, verdict: "watch" })).toEqual([]);
@@ -127,16 +127,16 @@ describe("AUD reporting", () => {
     const fm = {ticker:"OLD.AX",reportDate:"2020-03-31",currency:"AUD",modelCurrency:"AUD",modelFairValue:10,
       generatedBy:VERIFIED_REPORT_SOURCE,modelBuyBelow:7,modelSellAbove:13};
     vi.spyOn(reports,"getLatestReport").mockReturnValue({content:"",filePath:"",frontmatter:fm});
-    db.insert(schema.researchReports).values({ticker:fm.ticker,reportDate:fm.reportDate,generatedBy:fm.generatedBy,
-      fairValue:10,buyBelow:7,sellAbove:13}).run();
-    db.insert(schema.watchlist).values({ticker:fm.ticker,alertEnabled:true}).run();
+    await db.insert(schema.researchReports).values({ticker:fm.ticker,reportDate:fm.reportDate,generatedBy:fm.generatedBy,
+      fairValue:10,buyBelow:7,sellAbove:13});
+    await db.insert(schema.watchlist).values({ticker:fm.ticker,alertEnabled:true});
     const [watch] = await getResearchAlerts();
     expect(watch).toMatchObject({zone:"unknown",buyBelow:null,sellAbove:null,fairValue:10});
     const portfolio = await (await getPortfolioValuations()).json();
     expect(portfolio[fm.ticker]).toMatchObject({consensusBuyBelow:null,consensusSellAbove:null,fairValue:10,
       thresholdWithheldReason:watch.thresholdWithheldReason});
     await checkAlerts([{...watch,currentPrice:1}]);
-    expect(db.select().from(schema.alertLog).all()).toEqual([]);
+    expect(await db.select().from(schema.alertLog)).toEqual([]);
   });
 
   it("does not use a stale reference rate or a future rate for a history point", async () => {
@@ -165,12 +165,12 @@ describe("AUD reporting", () => {
       ticker: "COPPER", commodity: "Copper", unit: "AUD/lb", currency: "AUD", reportDate: date, costCurveAsOf: date.slice(0,7),
       modelBuyBelow: 7.5, modelSellAbove: 9.75, modelCurrency: "AUD", modelFairValue: 8.75, generatedBy: VERIFIED_REPORT_SOURCE,
     } });
-    db.insert(schema.watchlist).values({ ticker: "COPPER", alertEnabled: true }).run();
-    db.insert(schema.researchReports).values({ ticker: "COPPER", reportDate: date, buyBelow: 7.5, sellAbove: 9.75, generatedBy: VERIFIED_REPORT_SOURCE }).run();
+    await db.insert(schema.watchlist).values({ ticker: "COPPER", alertEnabled: true });
+    await db.insert(schema.researchReports).values({ ticker: "COPPER", reportDate: date, buyBelow: 7.5, sellAbove: 9.75, generatedBy: VERIFIED_REPORT_SOURCE });
     const rows = await getResearchAlerts();
     expect(rows[0]).toMatchObject({ currentPrice: 6, buyBelow: 7.5, zone: "buy", currency: "A$" });
     await checkAlerts(rows);
-    expect(db.select().from(schema.alertLog).get()).toMatchObject({ triggerPrice: 6, targetPrice: 7.5,
+    expect((await db.select().from(schema.alertLog).limit(1))[0]).toMatchObject({ triggerPrice: 6, targetPrice: 7.5,
       marginOfSafety: marginOfSafetyPct(8.75, 6) });
   });
 });
@@ -182,7 +182,7 @@ describe("report history and publication", () => {
     expect(filesForTicker("OIL").map(f => f.filePath)).not.toContain(getLatestReport("OIL.AX")?.filePath);
     expect(getReportPath("OIL", "2026-07-27")).not.toBe(getReportPath("OIL.AX", "2026-07-27"));
   });
-  it("restores the last report, sidecar and database row if publication fails", () => {
+  it("restores the last report, sidecar and database row if publication fails", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "report-publish-"));
     const file = path.join(dir, "report.md"), sidecar = path.join(dir, "value.json");
     fs.writeFileSync(file, "previous");
@@ -195,7 +195,7 @@ describe("report history and publication", () => {
         }))).toThrow("commit failed");
       expect(fs.readFileSync(file, "utf8")).toBe("previous");
       expect(fs.existsSync(sidecar)).toBe(false);
-      expect(db.select().from(schema.researchReports).all()).toEqual([]);
+      expect(await db.select().from(schema.researchReports)).toEqual([]);
     } finally { fs.rmSync(dir, { recursive: true }); }
   });
 });
@@ -203,26 +203,26 @@ describe("report history and publication", () => {
 const holding: SharesightHolding = { id: 1, symbol: "ABC", market: "ASX", name: "ABC", value: 12,
   quantity: 1, capital_gain: 2, capital_gain_percent: 20, payout_gain: 0 };
 describe("Sharesight reconciliation", () => {
-  it("rejects a partial snapshot before pruning holdings", () => {
+  it("rejects a partial snapshot before pruning holdings", async () => {
     expect(() => validateSnapshot("1", { portfolio_id: 1, holdings: [] }, { portfolio_id: 1, holdings: [holding] })).toThrow();
     // An empty snapshot is internally consistent, so it validates; the wipe is refused at reconciliation.
     expect(() => validateSnapshot("1", { portfolio_id: 1, holdings: [] }, { portfolio_id: 1, holdings: [] })).not.toThrow();
-    db.insert(schema.portfolioHoldings).values({ ticker: "KEEP.AX", account: "personal", source: "sharesight", shares: 1, avgCost: 10 }).run();
+    await db.insert(schema.portfolioHoldings).values({ ticker: "KEEP.AX", account: "personal", source: "sharesight", shares: 1, avgCost: 10 });
     expect(() => reconcileHoldings(db, "personal", [])).toThrow(/no open holdings/);
-    expect(db.select().from(schema.portfolioHoldings).all()).toHaveLength(1);
+    expect(await db.select().from(schema.portfolioHoldings)).toHaveLength(1);
   });
-  it("closes only synced positions owned by this account and is safe to retry", () => {
+  it("closes only synced positions owned by this account and is safe to retry", async () => {
     for (const [ticker, account, source] of [["SOLD.AX","personal","sharesight"],["SOLD.AX","maxwell","sharesight"],
       ["LEDGER","super","super"],["MANUAL.AX","personal","manual"]]) {
-      db.insert(schema.portfolioHoldings).values({ ticker, account, source, shares: 1, avgCost: 10 }).run();
+      await db.insert(schema.portfolioHoldings).values({ ticker, account, source, shares: 1, avgCost: 10 });
     }
-    db.insert(schema.fundTransactions).values({ ticker: "LEDGER", account: "super", date: "2026-01-01", type: "buy", units: 1 }).run();
+    await db.insert(schema.fundTransactions).values({ ticker: "LEDGER", account: "super", date: "2026-01-01", type: "buy", units: 1 });
     reconcileHoldings(db, "personal", [holding]);
     reconcileHoldings(db, "personal", [holding]);
-    expect(db.select().from(schema.portfolioHoldings).all().map(h => [h.ticker,h.account])).toEqual([
+    expect((await db.select().from(schema.portfolioHoldings)).map(h => [h.ticker,h.account])).toEqual([
       ["SOLD.AX","maxwell"], ["LEDGER","super"], ["MANUAL.AX","personal"], ["ABC.AX","personal"],
     ]);
     expect(() => reconcileHoldings(db, "personal", [{ ...holding, quantity: 2 }, holding])).toThrow();
-    expect(db.select().from(schema.portfolioHoldings).all().at(-1)?.shares).toBe(1);
+    expect((await db.select().from(schema.portfolioHoldings)).at(-1)?.shares).toBe(1);
   });
 });

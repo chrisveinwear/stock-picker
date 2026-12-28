@@ -182,13 +182,13 @@ export function recordActivity(database: Db, account: string, activity: Sharesig
 
 /** Fill in missing sectors. The lookup is injected so the sync can run without a network in tests. */
 export async function populateSectors(database: Db, lookup: (ticker: string) => Promise<string | null>) {
-  const missing = database.select().from(portfolioHoldings).where(isNull(portfolioHoldings.sector)).all()
+  const missing = (await database.select().from(portfolioHoldings).where(isNull(portfolioHoldings.sector)))
     .filter(h => h.priceType !== "manual" && !isApirCode(h.ticker));
   let filled = 0;
   const found = await Promise.all(missing.map(async h => ({ h, sector: await lookup(h.ticker).catch(() => null) })));
   for (const { h, sector } of found) {
     if (!sector) continue;
-    database.update(portfolioHoldings).set({ sector }).where(eq(portfolioHoldings.id, h.id)).run();
+    await database.update(portfolioHoldings).set({ sector }).where(eq(portfolioHoldings.id, h.id));
     filled++;
   }
   return { filled, stillMissing: missing.length - filled };

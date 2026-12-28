@@ -77,14 +77,14 @@ function PortfolioTile({ href, title, titleClass = "text-zinc-200", tile, sub, s
 
 export default async function DashboardPage() {
   const db = getDb();
-  const allWatchItems = db.select().from(watchlist).all();
-  const recentReports = db.select().from(researchReports).orderBy(desc(researchReports.createdAt)).limit(5).all();
+  const allWatchItems = await db.select().from(watchlist);
+  const recentReports = await db.select().from(researchReports).orderBy(desc(researchReports.createdAt)).limit(5);
   // Headline count = tickers covered (matches the /research page badge), not
   // the length of the 5-row "recent" preview query.
   const researchedTickers = new Set(
-    db.select({ ticker: researchReports.ticker }).from(researchReports).all().map((r) => r.ticker)
+    (await db.select({ ticker: researchReports.ticker }).from(researchReports)).map((r) => r.ticker)
   ).size;
-  const allPicks     = db.select().from(stockPicks).all();
+  const allPicks     = await db.select().from(stockPicks);
   const activePicks  = allPicks.filter(p => p.status === "bought");
 
   // ── Portfolio totals: the same report the Portfolio page uses ────────────

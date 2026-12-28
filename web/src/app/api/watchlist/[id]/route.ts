@@ -10,12 +10,12 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 
   // Look up the ticker first so we can also clear its action alerts.
   // The research report is intentionally left intact.
-  const row = db.select({ ticker: watchlist.ticker }).from(watchlist).where(eq(watchlist.id, watchId)).get();
+  const row = (await db.select({ ticker: watchlist.ticker }).from(watchlist).where(eq(watchlist.id, watchId)).limit(1))[0];
 
-  db.delete(watchlist).where(eq(watchlist.id, watchId)).run();
+  await db.delete(watchlist).where(eq(watchlist.id, watchId));
 
   if (row?.ticker) {
-    db.delete(alertLog).where(eq(alertLog.ticker, row.ticker)).run();
+    await db.delete(alertLog).where(eq(alertLog.ticker, row.ticker));
   }
 
   return NextResponse.json({ ok: true });

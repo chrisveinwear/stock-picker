@@ -32,7 +32,7 @@ const verdictStyles: Record<string, string> = {
 export default async function ResearchPage() {
   // Merge DB metadata with filesystem reports
   const db = getDb();
-  const dbReports = db.select().from(researchReports).orderBy(desc(researchReports.reportDate)).all();
+  const dbReports = await db.select().from(researchReports).orderBy(desc(researchReports.reportDate));
   const fsReports = listReports();
 
   // Build unified list — prefer DB metadata, fall back to frontmatter

@@ -49,9 +49,9 @@ function isCacheStale(fetchedAt: string): boolean {
   return age > CACHE_TTL_MINUTES * 60 * 1000;
 }
 
-function saveMarketTime(ticker: string, marketTime: string | null) {
-  getDb().insert(priceMarketTimes).values({ ticker, marketTime })
-    .onConflictDoUpdate({ target: priceMarketTimes.ticker, set: { marketTime } }).run();
+async function saveMarketTime(ticker: string, marketTime: string | null) {
+  await getDb().insert(priceMarketTimes).values({ ticker, marketTime })
+    .onConflictDoUpdate({ target: priceMarketTimes.ticker, set: { marketTime } });
 }
 
 /** A quote whose last trade is days old is a suspended or delisted stock, not a current price. */
@@ -65,8 +65,8 @@ async function getNativeQuote(normTicker: string): Promise<StockQuote> {
   const db = getDb();
   ensurePortfolioSchema(db);
 
-  const cached = db.select().from(priceCache).where(eq(priceCache.ticker, normTicker)).get();
-  const cachedQuote = (): StockQuote | null => cached?.fetchedAt && (cached.lastPrice ?? 0) > 0 ? {
+  const cached = (await db.select().from(priceCache).where(eq(priceCache.ticker, normTicker)).limit(1))[0];
+  const cachedQuote = async (): Promise<StockQuote | null> => cached?.fetchedAt && (cached.lastPrice ?? 0) > 0 ? {
     ticker: normTicker,
     lastPrice: cached.lastPrice ?? 0,
     previousClose: cached.previousClose,
@@ -80,13 +80,13 @@ async function getNativeQuote(normTicker: string): Promise<StockQuote> {
     fiftyTwoWeekLow: cached.fiftyTwoWeekLow,
     fetchedAt: cached.fetchedAt,
     fromCache: true,
-    marketTime: db.select().from(priceMarketTimes).where(eq(priceMarketTimes.ticker, normTicker)).get()?.marketTime ?? null,
+    marketTime: (await db.select().from(priceMarketTimes).where(eq(priceMarketTimes.ticker, normTicker)).limit(1))[0]?.marketTime ?? null,
     stale: false,
   } : null;
 
   // Check cache first
   if (cached?.fetchedAt && !isCacheStale(cached.fetchedAt)) {
-    const hit = cachedQuote();
+    const hit = await cachedQuote();
     if (hit) return flagOldTrade(hit);
   }
 
@@ -99,7 +99,7 @@ async function getNativeQuote(normTicker: string): Promise<StockQuote> {
   } catch (err) {
     // Keep the position in the totals at its last known price, clearly flagged,
     // rather than letting it vanish.
-    const last = cachedQuote();
+    const last = await cachedQuote();
     if (!last) throw err;
     return { ...last, stale: true, staleSince: last.marketTime ?? last.fetchedAt,
       staleReason: "Yahoo Finance returned no current price. Showing the last price fetched." };
@@ -120,11 +120,11 @@ async function getNativeQuote(normTicker: string): Promise<StockQuote> {
   };
 
   // Upsert cache
-  db.insert(priceCache).values(row).onConflictDoUpdate({
+  await db.insert(priceCache).values(row).onConflictDoUpdate({
     target: priceCache.ticker,
     set: row,
-  }).run();
-  saveMarketTime(normTicker, marketTime);
+  });
+  await saveMarketTime(normTicker, marketTime);
 
   return flagOldTrade({
     ...row,
@@ -458,13 +458,12 @@ export async function getMetalPrices(): Promise<MetalPrices> {
 
   // Check cache — stored as a single JSON blob in the lastPrice field won't work,
   // so we cache each synthetic ticker separately
-  const goldCache  = db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_GOLD")).get();
-  const silverCache = db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_SILVER")).get();
+  const goldCache  = (await db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_GOLD")).limit(1))[0];
+  const silverCache = (await db.select().from(priceCache).where(eq(priceCache.ticker, "METAL_SILVER")).limit(1))[0];
   ensurePortfolioSchema(db);
-  const upsertPrice = (ticker: string, price: number, prevClose: number | null) =>
-    db.insert(priceCache).values({ ticker, lastPrice: price, previousClose: prevClose, currency: "USD", fetchedAt: now })
-      .onConflictDoUpdate({ target: priceCache.ticker, set: { lastPrice: price, previousClose: prevClose, fetchedAt: now } })
-      .run();
+  const upsertPrice = async (ticker: string, price: number, prevClose: number | null) =>
+    await db.insert(priceCache).values({ ticker, lastPrice: price, previousClose: prevClose, currency: "USD", fetchedAt: now })
+      .onConflictDoUpdate({ target: priceCache.ticker, set: { lastPrice: price, previousClose: prevClose, fetchedAt: now } });
 
   // Exchange rate: live if possible, otherwise the last rate we stored, flagged.
   const stale: { since: string; reason: string }[] = [];
@@ -472,12 +471,12 @@ export async function getMetalPrices(): Promise<MetalPrices> {
   const liveFx = await getReferenceRate("USD").catch(() => null);
   if (liveFx) {
     fx = liveFx;
-    upsertPrice(FX_CACHE_KEY, liveFx.rate, null);
-    saveMarketTime(FX_CACHE_KEY, liveFx.date);
+    await upsertPrice(FX_CACHE_KEY, liveFx.rate, null);
+    await saveMarketTime(FX_CACHE_KEY, liveFx.date);
   } else {
-    const lastFx = db.select().from(priceCache).where(eq(priceCache.ticker, FX_CACHE_KEY)).get();
+    const lastFx = (await db.select().from(priceCache).where(eq(priceCache.ticker, FX_CACHE_KEY)).limit(1))[0];
     if (!lastFx?.lastPrice || !(lastFx.lastPrice > 0)) throw new Error("USD/AUD reference rate unavailable and no earlier rate is stored");
-    const date = db.select().from(priceMarketTimes).where(eq(priceMarketTimes.ticker, FX_CACHE_KEY)).get()?.marketTime
+    const date = (await db.select().from(priceMarketTimes).where(eq(priceMarketTimes.ticker, FX_CACHE_KEY)).limit(1))[0]?.marketTime
       ?? (lastFx.fetchedAt ?? now).slice(0, 10);
     fx = { rate: lastFx.lastPrice, date };
     stale.push({ since: date, reason: `USD/AUD rate unavailable. Using the rate from ${date}.` });
@@ -531,8 +530,8 @@ export async function getMetalPrices(): Promise<MetalPrices> {
   const goldAud   = audUsd > 0 ? goldUsd / audUsd : 0;
   const silverAud = audUsd > 0 ? silverUsd / audUsd : 0;
 
-  upsertPrice("METAL_GOLD",   goldUsd,   gold.prevClose);
-  upsertPrice("METAL_SILVER", silverUsd, silver.prevClose);
+  await upsertPrice("METAL_GOLD",   goldUsd,   gold.prevClose);
+  await upsertPrice("METAL_SILVER", silverUsd, silver.prevClose);
 
 
   return {

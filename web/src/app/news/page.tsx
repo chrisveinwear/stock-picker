@@ -3,16 +3,16 @@ import { getNewsHealth, type NewsHealth } from "@/lib/news-intel";
 
 export const dynamic = "force-dynamic";
 
-function readHealth(): NewsHealth | null {
+async function readHealth(): Promise<NewsHealth | null> {
   try {
-    return getNewsHealth();
+    return await getNewsHealth();
   } catch {
     return null; // the list below still loads on its own
   }
 }
 
-export default function NewsPage() {
-  const health = readHealth();
+export default async function NewsPage() {
+  const health = await readHealth();
   return (
     <div className="space-y-6 max-w-5xl">
       <div>

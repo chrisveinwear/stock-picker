@@ -28,8 +28,8 @@ vi.mock("@/db", () => ({ getDb: () => db }));
 import { getAdjustedHistory, getMetalPrices, getObservedQuote, getQuotes, getQuotesDetailed } from "./yahoo-finance";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
-const cache = (ticker: string, lastPrice: number, fetchedAt: string) =>
-  db.insert(schema.priceCache).values({ ticker, lastPrice, previousClose: lastPrice, currency: ticker.startsWith("METAL") ? "USD" : "AUD", fetchedAt }).run();
+const cache = async (ticker: string, lastPrice: number, fetchedAt: string) =>
+  await db.insert(schema.priceCache).values({ ticker, lastPrice, previousClose: lastPrice, currency: ticker.startsWith("METAL") ? "USD" : "AUD", fetchedAt });
 
 beforeEach(() => {
   sqlite = new Database(":memory:");
@@ -42,12 +42,12 @@ afterEach(() => sqlite.close());
 
 describe("share quotes", () => {
   it("keeps the last known price, flagged stale, when Yahoo fails, and lists what has no price at all", async () => {
-    cache("AAA.AX", 10, hoursAgo(3));
+    await cache("AAA.AX", 10, hoursAgo(3));
     yahoo.quote.mockRejectedValue(new Error("Quote not found"));
     const { quotes, unpriced } = await getQuotesDetailed(["AAA.AX", "BBB.AX"], true);
     expect(quotes).toHaveLength(1);
     expect(quotes[0]).toMatchObject({ ticker: "AAA.AX", lastPrice: 10, stale: true, fromCache: true });
-    expect(quotes[0].staleSince).toBe(db.select().from(schema.priceCache).get()!.fetchedAt);
+    expect(quotes[0].staleSince).toBe((await db.select().from(schema.priceCache).limit(1))[0]!.fetchedAt);
     expect(quotes[0].staleReason).toMatch(/last price fetched/);
     expect(unpriced).toEqual([{ ticker: "BBB.AX", reason: "Quote not found" }]);
     // Existing callers still receive the position instead of losing it.
@@ -112,8 +112,8 @@ describe("metal prices", () => {
   it("uses the last stored metal prices, flagged, when the spot fetch fails", async () => {
     fxUp();
     const since = hoursAgo(30);
-    cache("METAL_GOLD", 4000, since);
-    cache("METAL_SILVER", 50, since);
+    await cache("METAL_GOLD", 4000, since);
+    await cache("METAL_SILVER", 50, since);
     yahoo.quote.mockRejectedValue(new Error("Yahoo down"));
     const prices = await getMetalPrices();
     expect(prices).toMatchObject({ goldAud: 6000, silverAud: 75, stale: true, staleSince: since, fromCache: true });

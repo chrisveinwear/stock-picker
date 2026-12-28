@@ -20,11 +20,11 @@ it("applies global, sector and ticker overrides deterministically with original 
   expect(resolveAssumptionsFromRows("A.AX","Industrials",[...rows].reverse())).toEqual(a);
 });
 
-it("rejects malformed or contradictory effective policies and propagates storage failures",() => {
+it("rejects malformed or contradictory effective policies and propagates storage failures",async () => {
   for (const [key,value] of [["unknown",1],["marginOfSafety",1],["riskFreeRate",NaN],
     ["discountRateFloor",0.2],["terminalRoe",0.01],["stage1GrowthMin",0.12],["betaFloor",3]] as const) {
     expect(() => resolveAssumptionsFromRows("A.AX",null,[{scope:"global",key,value}])).toThrow();
   }
   expect(resolveAssumptionsFromRows("A.AX",null,[]).terminalRoe.value).toBe(DEFAULTS.terminalRoe);
-  expect(() => resolveAssumptions("A.AX")).toThrow("database unavailable");
+  await expect(resolveAssumptions("A.AX")).rejects.toThrow("database unavailable");
 });

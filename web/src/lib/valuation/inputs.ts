@@ -470,5 +470,5 @@ export function normaliseEquityObservations(s: EquityObservations, assumptions: 
 
 export async function getValuationInputs(ticker: string, fundamentals?: EquityFundamentals | null) {
   const snapshot = await captureEquityObservations(ticker,fundamentals);
-  return normaliseEquityObservations(snapshot,resolveAssumptions(ticker,snapshot.fundamentals?.sector));
+  return normaliseEquityObservations(snapshot,await resolveAssumptions(ticker,snapshot.fundamentals?.sector));
 }

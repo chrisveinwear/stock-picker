@@ -26,8 +26,8 @@ export function entryThresholdFor(rows: Row[], ticker: string, fm: ReportFrontma
     : { buyBelow: null, confidence: null, note: null, withheldReason: decision.reason };
 }
 
-export function reportThresholdLookup(db: ReturnType<typeof getDb>) {
-  const rows = db.select().from(researchReports)
-    .orderBy(desc(researchReports.reportDate), desc(researchReports.id)).all();
+export async function reportThresholdLookup(db: ReturnType<typeof getDb>) {
+  const rows = await db.select().from(researchReports)
+    .orderBy(desc(researchReports.reportDate), desc(researchReports.id));
   return (ticker: string, fm: ReportFrontmatter) => entryThresholdFor(rows, ticker, fm);
 }

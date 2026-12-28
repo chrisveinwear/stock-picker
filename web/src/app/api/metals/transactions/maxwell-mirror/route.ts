@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     throw err;
   }
 
-  const maxwellTx = db.insert(metalTransactions).values({
+  const maxwellTx = (await db.insert(metalTransactions).values({
     metal: metalLower,
     type,
     date,
@@ -57,9 +57,9 @@ export async function POST(req: NextRequest) {
     account: "maxwell",
     source: "Manual entry",
     notes: notes ?? null,
-  }).returning().get();
+  }).returning())[0];
 
-  const mirrorTx = db.insert(metalTransactions).values({
+  const mirrorTx = (await db.insert(metalTransactions).values({
     metal: metalLower,
     type: mirrorType,
     date,
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     account: "personal",
     source: "Internal transfer to Maxwell",
     notes: `Mirror of Maxwell's ${type} on ${date}`,
-  }).returning().get();
+  }).returning())[0];
 
   recomputeMetalLedger(db, "maxwell", metalLower);
   const personal = recomputeMetalLedger(db, "personal", metalLower);

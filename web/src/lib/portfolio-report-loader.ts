@@ -11,14 +11,14 @@ import { getAdjustedHistory, getMetalPrices, getQuotesDetailed, type MetalPrices
 export async function loadPortfolioReport(): Promise<PortfolioReport> {
   const db = getDb();
   ensurePortfolioSchema(db);
-  const ledgerKeys = new Set(db.selectDistinct({ ticker: fundTransactions.ticker, account: fundTransactions.account })
-    .from(fundTransactions).all().map(r => `${r.ticker}|${r.account}`));
-  const names = reportCompanyNames(db);
-  const holdings = db.select().from(portfolioHoldings).all().map(h => ({
+  const ledgerKeys = new Set((await db.selectDistinct({ ticker: fundTransactions.ticker, account: fundTransactions.account })
+    .from(fundTransactions)).map(r => `${r.ticker}|${r.account}`));
+  const names = await reportCompanyNames(db);
+  const holdings = (await db.select().from(portfolioHoldings)).map(h => ({
     ...h, companyName: names.get(h.ticker) ?? h.companyName, hasLedger: ledgerKeys.has(`${h.ticker}|${h.account}`),
   }));
-  const cashFlows = db.select().from(portfolioCashFlows).all();
-  const metals = getMetalPositions(db);
+  const cashFlows = await db.select().from(portfolioCashFlows);
+  const metals = await getMetalPositions(db);
 
   const live = holdings.filter(h => h.priceType !== "manual").map(h => h.ticker);
   const firstShareFlow = cashFlows.map(f => f.date).sort()[0];
@@ -30,19 +30,19 @@ export async function loadPortfolioReport(): Promise<PortfolioReport> {
   ]);
 
   let consensus = {};
-  try { consensus = getPortfolioConsensus(); } catch { /* valuations are shown as unavailable */ }
+  try { consensus = await getPortfolioConsensus(); } catch { /* valuations are shown as unavailable */ }
 
   return buildPortfolioReport({
     now: new Date().toISOString(),
     holdings,
-    facts: db.select().from(holdingFacts).all(),
+    facts: await db.select().from(holdingFacts),
     quotes: priced.quotes,
     unpriced: priced.unpriced,
     metals, metalPrices, metalPriceError,
-    metalTransactions: db.select().from(metalTransactions).all(),
-    fundTransactions: db.select().from(fundTransactions).all(),
+    metalTransactions: await db.select().from(metalTransactions),
+    fundTransactions: await db.select().from(fundTransactions),
     cashFlows,
-    closed: db.select().from(closedPositions).all(),
+    closed: await db.select().from(closedPositions),
     consensus,
     benchmark: benchmarkHistory.length ? { symbol: BENCHMARK_SYMBOL, history: benchmarkHistory } : null,
   });

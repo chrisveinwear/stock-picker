@@ -344,9 +344,9 @@ export type MorningstarStockView = Omit<typeof morningstarStocks.$inferSelect, "
   analysis: AnalysisBlock[]; keyMetrics: Record<string, Rows>; valuation: Rows[];
 };
 
-export function latestMorningstarStock(ticker: string, db: Db = getDb()): MorningstarStockView | null {
+export async function latestMorningstarStock(ticker: string, db: Db = getDb()): Promise<MorningstarStockView | null> {
   ensureMorningstarSchema(db);
-  const row = db.select().from(morningstarStocks).where(eq(morningstarStocks.ticker, ticker)).orderBy(desc(morningstarStocks.asOf)).get();
+  const row = (await db.select().from(morningstarStocks).where(eq(morningstarStocks.ticker, ticker)).orderBy(desc(morningstarStocks.asOf)).limit(1))[0];
   if (!row) return null;
   const { analysisJson, keyMetricsJson, valuationJson, ...withDividends } = row;
   const rest: Omit<typeof withDividends, "dividendsJson"> = { ...withDividends };
@@ -354,35 +354,35 @@ export function latestMorningstarStock(ticker: string, db: Db = getDb()): Mornin
   return { ...rest, analysis: JSON.parse(analysisJson ?? "[]"), keyMetrics: JSON.parse(keyMetricsJson ?? "{}"), valuation: JSON.parse(valuationJson ?? "[]") };
 }
 
-export function latestMorningstarForecast(ticker: string, db: Db = getDb()) {
+export async function latestMorningstarForecast(ticker: string, db: Db = getDb()) {
   ensureMorningstarSchema(db);
-  const row = db.select().from(morningstarForecasts).where(eq(morningstarForecasts.ticker, ticker)).orderBy(desc(morningstarForecasts.asOf)).get();
+  const row = (await db.select().from(morningstarForecasts).where(eq(morningstarForecasts.ticker, ticker)).orderBy(desc(morningstarForecasts.asOf)).limit(1))[0];
   return row ? { ...row, tables: JSON.parse(row.tablesJson) as Rows[] } : null;
 }
 
-export function latestScreen(db: Db = getDb()) {
+export async function latestScreen(db: Db = getDb()) {
   ensureMorningstarSchema(db);
-  const latest = db.select({ asOf: morningstarScreen.asOf }).from(morningstarScreen).orderBy(desc(morningstarScreen.asOf)).get();
+  const latest = (await db.select({ asOf: morningstarScreen.asOf }).from(morningstarScreen).orderBy(desc(morningstarScreen.asOf)).limit(1))[0];
   if (!latest) return { asOf: null as string | null, rows: [] as (typeof morningstarScreen.$inferSelect)[] };
-  return { asOf: latest.asOf, rows: db.select().from(morningstarScreen).where(eq(morningstarScreen.asOf, latest.asOf)).all() };
+  return { asOf: latest.asOf, rows: await db.select().from(morningstarScreen).where(eq(morningstarScreen.asOf, latest.asOf)) };
 }
 
-export function recentResearch(limit = 40, ticker?: string, db: Db = getDb()) {
+export async function recentResearch(limit = 40, ticker?: string, db: Db = getDb()) {
   ensureMorningstarSchema(db);
   const q = db.select().from(morningstarResearch);
   const rows = ticker ? q.where(eq(morningstarResearch.ticker, ticker)) : q;
-  return rows.orderBy(desc(morningstarResearch.date), desc(morningstarResearch.id)).limit(limit).all();
+  return await rows.orderBy(desc(morningstarResearch.date), desc(morningstarResearch.id)).limit(limit);
 }
 
 /** Latest stock-page capture per ticker, for comparisons across the tracked list. */
-export function latestStocksByTicker(db: Db = getDb()) {
+export async function latestStocksByTicker(db: Db = getDb()) {
   ensureMorningstarSchema(db);
-  const rows = db.select({
+  const rows = await db.select({
     ticker: morningstarStocks.ticker, asOf: morningstarStocks.asOf, fairValue: morningstarStocks.fairValue,
     stars: morningstarStocks.stars, moat: morningstarStocks.moat, uncertainty: morningstarStocks.uncertainty,
     capitalAllocation: morningstarStocks.capitalAllocation, costOfEquity: morningstarStocks.costOfEquity,
     latestNoteTitle: morningstarStocks.latestNoteTitle, latestNoteDate: morningstarStocks.latestNoteDate,
-  }).from(morningstarStocks).orderBy(desc(morningstarStocks.asOf)).all();
+  }).from(morningstarStocks).orderBy(desc(morningstarStocks.asOf));
   const out = new Map<string, (typeof rows)[number]>();
   for (const r of rows) if (!out.has(r.ticker)) out.set(r.ticker, r);
   return out;
@@ -395,8 +395,8 @@ export function fairValueGap(ours: number | null | undefined, theirs: number | n
   return ours / theirs - 1;
 }
 
-export function hasResearchSince(ticker: string, date: string, db: Db = getDb()) {
+export async function hasResearchSince(ticker: string, date: string, db: Db = getDb()) {
   ensureMorningstarSchema(db);
-  return !!db.select({ id: morningstarResearch.id }).from(morningstarResearch)
-    .where(and(eq(morningstarResearch.ticker, ticker), eq(morningstarResearch.date, date))).get();
+  return !!(await db.select({ id: morningstarResearch.id }).from(morningstarResearch)
+    .where(and(eq(morningstarResearch.ticker, ticker), eq(morningstarResearch.date, date))).limit(1))[0];
 }

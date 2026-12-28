@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 // List material announcement alerts (high-impact / thesis-flagged, unacknowledged).
 export async function GET() {
-  return NextResponse.json({ announcements: getMaterialAnnouncements() });
+  return NextResponse.json({ announcements: await getMaterialAnnouncements() });
 }
 
 // Dismiss one by news item id: { id }.
@@ -14,5 +14,5 @@ export async function POST(req: NextRequest) {
   if (typeof body.id !== "number") {
     return NextResponse.json({ error: "id required" }, { status: 400 });
   }
-  return NextResponse.json({ dismissed: dismissNewsItem(body.id) });
+  return NextResponse.json({ dismissed: await dismissNewsItem(body.id) });
 }

@@ -88,7 +88,7 @@ describe("POST /api/picks", () => {
   it("saves a valid pick and ignores extra fields", async () => {
     const response = await postPick(request("/api/picks", { ticker: "cba", companyName: "CBA", entryPrice: null, id: 77, createdAt: "1999-01-01" }));
     expect(response.status).toBe(200);
-    const rows = db.select().from(schema.stockPicks).all();
+    const rows = await db.select().from(schema.stockPicks);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ ticker: "CBA.AX", companyName: "CBA", status: "watching" });
     expect(rows[0].id).not.toBe(77);
@@ -101,7 +101,7 @@ describe("POST /api/picks", () => {
     expect(await error(bad)).toBe("entryPrice must be a positive number");
     const garbage = await postPick(request("/api/picks", "{ not json"));
     expect(garbage.status).toBe(400);
-    expect(db.select().from(schema.stockPicks).all()).toEqual([]);
+    expect(await db.select().from(schema.stockPicks)).toEqual([]);
   });
 
   it("answers 409 for a ticker already picked, but allows a new pick after a sale", async () => {
@@ -109,9 +109,9 @@ describe("POST /api/picks", () => {
     const again = await postPick(request("/api/picks", { ticker: "cba.ax" }));
     expect(again.status).toBe(409);
     expect(await error(again)).toBe("CBA.AX is already in your picks");
-    db.update(schema.stockPicks).set({ status: "sold" }).run();
+    await db.update(schema.stockPicks).set({ status: "sold" });
     expect((await postPick(request("/api/picks", { ticker: "CBA" }))).status).toBe(200);
-    expect(db.select().from(schema.stockPicks).all()).toHaveLength(2);
+    expect(await db.select().from(schema.stockPicks)).toHaveLength(2);
   });
 });
 
@@ -119,10 +119,10 @@ describe("PATCH /api/picks/[id]", () => {
   const params = (id: string) => ({ params: Promise.resolve({ id }) });
   it("updates only whitelisted fields", async () => {
     await postPick(request("/api/picks", { ticker: "CBA" }));
-    const { id, createdAt } = db.select().from(schema.stockPicks).get()!;
+    const { id, createdAt } = (await db.select().from(schema.stockPicks).limit(1))[0]!;
     const response = await patchPick(request(`/api/picks/${id}`, { status: "bought", boughtDate: "2026-12-09", id: 500, createdAt: "1999-01-01" }, "PATCH"), params(String(id)));
     expect(response.status).toBe(200);
-    expect(db.select().from(schema.stockPicks).get()).toMatchObject({ id, createdAt, status: "bought", boughtDate: "2026-12-09" });
+    expect((await db.select().from(schema.stockPicks).limit(1))[0]).toMatchObject({ id, createdAt, status: "bought", boughtDate: "2026-12-09" });
   });
   it("rejects a bad id or bad fields", async () => {
     expect((await patchPick(request("/api/picks/abc", { status: "sold" }, "PATCH"), params("abc"))).status).toBe(400);
@@ -135,7 +135,7 @@ describe("POST /api/watchlist", () => {
   it("saves a valid entry and ignores extra fields", async () => {
     const response = await postWatch(request("/api/watchlist", { ticker: "wow", whyWatching: "Cheap", id: 9, addedAt: "1999-01-01" }));
     expect(response.status).toBe(200);
-    const row = db.select().from(schema.watchlist).get()!;
+    const row = (await db.select().from(schema.watchlist).limit(1))[0]!;
     expect(row).toMatchObject({ ticker: "WOW.AX", whyWatching: "Cheap" });
     expect(row.id).not.toBe(9);
     expect(row.addedAt).not.toBe("1999-01-01");
@@ -146,7 +146,7 @@ describe("POST /api/watchlist", () => {
     const again = await postWatch(request("/api/watchlist", { ticker: "wow.ax" }));
     expect(again.status).toBe(409);
     expect(await error(again)).toBe("WOW.AX is already on the watchlist");
-    expect(db.select().from(schema.watchlist).all()).toHaveLength(1);
+    expect(await db.select().from(schema.watchlist)).toHaveLength(1);
   });
 
   it("answers 400 for bad input", async () => {

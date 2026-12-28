@@ -30,12 +30,12 @@ export async function loadDigest(weeksBack: number, now = new Date()): Promise<L
   const [log, entryRows, screen, jobs, unread] = await Promise.all([
     attempt("Inbox history", unavailable, [] as DigestInput["log"], () => getAlertLog({ includeDismissed: true })),
     attempt("Entry prices", unavailable, [] as DigestInput["entryRows"], () => loadEntryRows(alerts, now)),
-    attempt("Screener runs", unavailable, { runs: [] as DigestInput["screenRuns"], names: {} as DigestInput["screenNames"] }, () => {
+    attempt("Screener runs", unavailable, { runs: [] as DigestInput["screenRuns"], names: {} as DigestInput["screenNames"] }, async () => {
       ensureScreenTables(db.$client);
-      const runs = db.select().from(screenRuns).orderBy(desc(screenRuns.id)).all()
+      const runs = (await db.select().from(screenRuns).orderBy(desc(screenRuns.id)))
         .map(r => ({ id: r.id, finishedAt: r.finishedAt, passing: runPassingTickers(r) }));
-      const names = Object.fromEntries(db.select({ ticker: screenResults.ticker, name: screenResults.companyName })
-        .from(screenResults).all().map(r => [r.ticker, r.name]));
+      const names = Object.fromEntries((await db.select({ ticker: screenResults.ticker, name: screenResults.companyName })
+        .from(screenResults)).map(r => [r.ticker, r.name]));
       return { runs, names };
     }),
     attempt("Scheduled job status", unavailable, [] as DigestInput["jobs"], () => getJobHealth(now)),

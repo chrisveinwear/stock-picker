@@ -16,12 +16,12 @@ const when = (iso: string | null | undefined) => iso
 export default async function ScreenPage() {
   const db = getDb();
   const universe = getUniverse();
-  const state = getScreenState(db);
+  const state = await getScreenState(db);
   const now = new Date();
-  const morningstar = morningstarView(getAllLatestMorningstar(), now);
+  const morningstar = morningstarView(await getAllLatestMorningstar(), now);
 
   const reports = new Map<string, { verdict: string | null; reportDate: string }>();
-  for (const r of db.select().from(researchReports).orderBy(desc(researchReports.reportDate), desc(researchReports.id)).all()) {
+  for (const r of await db.select().from(researchReports).orderBy(desc(researchReports.reportDate), desc(researchReports.id))) {
     if (!reports.has(r.ticker)) reports.set(r.ticker, { verdict: r.verdict, reportDate: r.reportDate });
   }
 

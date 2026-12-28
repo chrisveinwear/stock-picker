@@ -7,7 +7,7 @@ import { isUniqueViolation, parseNewWatchlistEntry, readJson } from "@/lib/list-
 
 export async function GET() {
   const db = getDb();
-  const items = db.select().from(watchlist).orderBy(desc(watchlist.addedAt)).all();
+  const items = await db.select().from(watchlist).orderBy(desc(watchlist.addedAt));
 
   const alerts = new Map((await getResearchAlerts()).map(row => [row.ticker, row]));
   const enriched = items.map(w => ({
@@ -27,9 +27,9 @@ export async function POST(req: NextRequest) {
   const { ticker } = parsed.values;
   const duplicate = () => NextResponse.json({ error: `${ticker} is already on the watchlist` }, { status: 409 });
   const db = getDb();
-  if (db.select({ id: watchlist.id }).from(watchlist).where(eq(watchlist.ticker, ticker)).get()) return duplicate();
+  if ((await db.select({ id: watchlist.id }).from(watchlist).where(eq(watchlist.ticker, ticker)).limit(1))[0]) return duplicate();
   try {
-    db.insert(watchlist).values(parsed.values).run();
+    await db.insert(watchlist).values(parsed.values);
   } catch (error) {
     if (isUniqueViolation(error)) return duplicate();
     throw error;

@@ -14,7 +14,7 @@ export default async function EntryPage() {
   catch (err) { alertsError = err instanceof Error ? err.message : String(err); }
 
   const rows = await loadEntryRows(alerts, now);
-  const morningstar = morningstarView(getAllLatestMorningstar(), now);
+  const morningstar = morningstarView(await getAllLatestMorningstar(), now);
   const atEntry = rows.filter(r => r.fallToEntryPct != null && r.fallToEntryPct <= 0).length;
 
   return (

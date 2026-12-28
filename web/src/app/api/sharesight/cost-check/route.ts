@@ -15,9 +15,9 @@ export async function GET(req: NextRequest) {
   const wanted = req.nextUrl.searchParams.get("ticker")?.trim().toUpperCase() ?? null;
   const db = getDb();
   ensurePortfolioSchema(db);
-  const facts = new Map(db.select().from(holdingFacts).all().map(f => [`${f.ticker}|${f.account}`, f]));
+  const facts = new Map((await db.select().from(holdingFacts)).map(f => [`${f.ticker}|${f.account}`, f]));
   const round = (n: number | null | undefined) => n == null ? null : Math.round(n * 100) / 100;
-  const rows = db.select().from(portfolioHoldings).all()
+  const rows = (await db.select().from(portfolioHoldings))
     .filter(h => h.source !== "manual" && (!wanted || h.ticker === wanted || h.ticker === `${wanted}.AX`))
     .map(h => {
       const f = facts.get(`${h.ticker}|${h.account}`);
